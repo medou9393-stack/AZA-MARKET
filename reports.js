@@ -1,0 +1,107 @@
+'use strict';
+
+const { db } = require('../db/database');
+
+function periodRange(period, anchor) {
+  const end = new Date(`${anchor || new Date().toISOString().slice(0, 10)}T23:59:59`);
+  const start = new Date(end);
+  if (period === 'day') start.setHours(0, 0, 0, 0);
+  else if (period === 'week') { start.setDate(start.getDate() - 6); start.setHours(0, 0, 0, 0); }
+  else { start.setDate(1); start.setHours(0, 0, 0, 0); }
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+function financialSummary(where = '', params = []) {
+  const sales = db.prepare(`SELECT COALESCE(SUM(s.total),0) AS revenue, COALESCE(SUM(s.cost_total),0) AS cogs,
+    COUNT(*) AS count FROM sales s WHERE 1=1 ${where}`).get(...params);
+  const returns = db.prepare(`SELECT COALESCE(SUM(r.amount),0) AS revenue, COALESCE(SUM(r.cost_amount),0) AS cogs
+    FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE 1=1 ${where}`).get(...params);
+  const expenseWhere = where.replace(/s\.created_at/g, 'e.expense_date').replace(/s\.status\s*!=\s*'returned'/g, '1=1');
+  const expenses = db.prepare(`SELECT COALESCE(SUM(e.amount),0) AS total FROM expenses e WHERE 1=1 ${expenseWhere}`).get(...params);
+  const netRevenue = sales.revenue - returns.revenue;
+  const netCogs = sales.cogs - returns.cogs;
+  const gross = netRevenue - netCogs;
+  return {
+    revenue: netRevenue,
+    returns: returns.revenue,
+    cogs: netCogs,
+    gross_profit: gross,
+    expenses: expenses.total,
+    net_profit: gross - expenses.total,
+    sales_count: sales.count,
+    average_sale: sales.count ? netRevenue / sales.count : 0
+  };
+}
+
+function dashboard() {
+  const today = financialSummary("AND date(s.created_at)=date('now')");
+  const month = financialSummary("AND date(s.created_at)>=date('now','start of month')");
+  const summary = db.prepare(`SELECT
+    (SELECT COUNT(*) FROM orders) AS total_orders,
+    (SELECT COUNT(*) FROM orders WHERE status NOT IN ('DELIVERED','CANCELLED')) AS pending_orders,
+    (SELECT COUNT(*) FROM orders WHERE status='NEW') AS new_orders,
+    (SELECT COALESCE(SUM(stock*purchase_price),0) FROM products WHERE active=1) AS inventory_value,
+    (SELECT COUNT(*) FROM products WHERE active=1 AND stock-reserved<=low_stock_threshold) AS low_stock,
+    (SELECT COUNT(*) FROM products WHERE active=1 AND expiry_date IS NOT NULL AND expiry_date<=date('now','+14 days')) AS expiry_alerts,
+    (SELECT COALESCE(SUM(balance),0) FROM suppliers WHERE active=1) AS supplier_balance
+  `).get();
+  const chart = db.prepare(`WITH days(day) AS (
+    SELECT date('now','-6 days') UNION ALL SELECT date('now','-5 days') UNION ALL SELECT date('now','-4 days')
+    UNION ALL SELECT date('now','-3 days') UNION ALL SELECT date('now','-2 days') UNION ALL SELECT date('now','-1 days') UNION ALL SELECT date('now')
+  ) SELECT days.day, COALESCE(SUM(s.total),0) AS total FROM days
+    LEFT JOIN sales s ON date(s.created_at)=days.day GROUP BY days.day ORDER BY days.day`).all();
+  const top = db.prepare(`SELECT si.name_snapshot, SUM(si.quantity) AS qty, SUM(si.line_total) AS revenue
+    FROM sale_items si JOIN sales s ON s.id=si.sale_id
+    WHERE date(s.created_at)=date('now') GROUP BY si.product_id ORDER BY revenue DESC LIMIT 5`).all();
+  const lowProducts = db.prepare(`SELECT * FROM products WHERE active=1 AND stock-reserved<=low_stock_threshold ORDER BY stock-reserved ASC LIMIT 8`).all();
+  const recentOrders = db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 8').all();
+  return { today, month, summary, chart, top, lowProducts, recentOrders };
+}
+
+function report(period = 'day', anchor) {
+  const { start, end } = periodRange(period, anchor);
+  const where = "AND datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)";
+  const summary = financialSummary(where, [start, end]);
+  const byCategory = db.prepare(`WITH product_sales AS (
+      SELECT si.product_id,SUM(si.quantity) AS qty,SUM(si.line_total) AS revenue,SUM(si.line_cost) AS cost
+      FROM sale_items si JOIN sales s ON s.id=si.sale_id
+      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY si.product_id
+    ), product_returns AS (
+      SELECT r.product_id,SUM(r.quantity) AS qty,SUM(r.amount) AS revenue,SUM(r.cost_amount) AS cost
+      FROM sale_returns r JOIN sales s ON s.id=r.sale_id
+      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY r.product_id
+    ), ids AS (SELECT product_id FROM product_sales UNION SELECT product_id FROM product_returns)
+    SELECT c.name_ar,
+      SUM(COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0)) AS revenue,
+      SUM(COALESCE(ps.cost,0)-COALESCE(pr.cost,0)) AS cost,
+      SUM((COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0))-(COALESCE(ps.cost,0)-COALESCE(pr.cost,0))) AS profit,
+      SUM(COALESCE(ps.qty,0)-COALESCE(pr.qty,0)) AS qty
+    FROM ids i JOIN products p ON p.id=i.product_id LEFT JOIN categories c ON c.id=p.category_id
+    LEFT JOIN product_sales ps ON ps.product_id=i.product_id LEFT JOIN product_returns pr ON pr.product_id=i.product_id
+    GROUP BY c.id ORDER BY revenue DESC`).all(start, end, start, end);
+  const topProducts = db.prepare(`WITH product_sales AS (
+      SELECT si.product_id,si.name_snapshot,SUM(si.quantity) AS qty,SUM(si.line_total) AS revenue,SUM(si.line_cost) AS cost
+      FROM sale_items si JOIN sales s ON s.id=si.sale_id
+      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY si.product_id
+    ), product_returns AS (
+      SELECT r.product_id,SUM(r.quantity) AS qty,SUM(r.amount) AS revenue,SUM(r.cost_amount) AS cost
+      FROM sale_returns r JOIN sales s ON s.id=r.sale_id
+      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY r.product_id
+    ), ids AS (SELECT product_id FROM product_sales UNION SELECT product_id FROM product_returns)
+    SELECT ps.name_snapshot,SUM(COALESCE(ps.qty,0)-COALESCE(pr.qty,0)) AS qty,
+      SUM(COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0)) AS revenue,
+      SUM((COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0))-(COALESCE(ps.cost,0)-COALESCE(pr.cost,0))) AS profit
+    FROM ids i LEFT JOIN product_sales ps ON ps.product_id=i.product_id LEFT JOIN product_returns pr ON pr.product_id=i.product_id
+    GROUP BY i.product_id ORDER BY revenue DESC LIMIT 10`).all(start, end, start, end);
+  const daily = db.prepare(`WITH movements AS (
+      SELECT date(s.created_at) AS day,s.total AS revenue,s.gross_profit AS profit FROM sales s
+      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
+      UNION ALL
+      SELECT date(s.created_at),-r.amount,-(r.amount-r.cost_amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id
+      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
+    ) SELECT day,SUM(revenue) AS revenue,SUM(profit) AS profit FROM movements GROUP BY day ORDER BY day`).all(start,end,start,end);
+  const expenseRows = db.prepare(`SELECT * FROM expenses WHERE date(expense_date) BETWEEN date(?) AND date(?) ORDER BY expense_date DESC`).all(start.slice(0, 10), end.slice(0, 10));
+  return { period, anchor: anchor || new Date().toISOString().slice(0, 10), start, end, summary, byCategory, topProducts, daily, expenseRows };
+}
+
+module.exports = { dashboard, report, periodRange };

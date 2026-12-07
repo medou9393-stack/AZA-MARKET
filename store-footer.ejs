@@ -1,0 +1,14 @@
+</main>
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div><a class="brand" href="/"><span class="brand-mark"></span><span><span class="brand-name">AZA <span>MARKET</span></span><span class="brand-tag">FRAIS · LOCAL · QUALITÉ</span></span></a><p class="small mt-2">متجركم الحي للمنتجات الطازجة والمواد الغذائية المختارة بعناية. جودة تستحق ثقتكم، كل يوم.</p></div>
+      <div><h4>تسوق</h4><a href="/products">جميع المنتجات</a><% categories.slice(0,4).forEach(c=>{ %><a href="/products?category=<%= c.slug %>"><%= c.name_ar %></a><% }) %></div>
+      <div><h4>خدمة العملاء</h4><a href="/track">تتبع الطلب</a><a href="/account">طلباتي</a><a href="/cart">سلة التسوق</a><a href="/login">تسجيل الدخول</a></div>
+      <div><h4>تواصل معنا</h4><div class="footer-contact">📍 مراكش، المغرب<br>📞 0612 34 56 78<br>🕘 يومياً من 08:00 إلى 22:00<br>✉ hello@azamarket.ma</div></div>
+    </div>
+    <div class="footer-bottom"><span>© <%= new Date().getFullYear() %> AZA MARKET. جميع الحقوق محفوظة.</span><span>صُنع بعناية في المغرب 🇲🇦</span></div>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,298 @@
+'use strict';
+
+const crypto = require('crypto');
+const { db, transaction } = require('../db/database');
+const { makeOrderToken, verifyOrderToken } = require('./qr');
+
+function round(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
+function deliveryFee(subtotal, fulfillment) {
+  return fulfillment === 'delivery' ? Math.ceil(Number(subtotal) / 600) * 10 : 0;
+}
+function uniqueRef(prefix) {
+  const d = new Date();
+  const date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `${prefix}-${date}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+function event(orderId, status, note, actor) {
+  db.prepare('INSERT INTO order_events (order_id,status,note,actor_name) VALUES (?,?,?,?)')
+    .run(orderId, status, note || '', actor || 'النظام');
+}
+function notifyCustomer(orderId, title, message) {
+  const order = db.prepare('SELECT user_id FROM orders WHERE id=?').get(orderId);
+  if (order?.user_id) db.prepare('INSERT INTO notifications (user_id,order_id,type,title,message) VALUES (?,?,?,?,?)')
+    .run(order.user_id, orderId, 'order', title, message);
+}
+function stockMovement(productId, type, quantity, referenceType, referenceId, note) {
+  const p = db.prepare('SELECT stock,reserved FROM products WHERE id=?').get(productId);
+  db.prepare(`INSERT INTO stock_movements
+    (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note)
+    VALUES (?,?,?,?,?,?,?,?)`).run(productId, type, quantity, p.stock, p.reserved, referenceType, referenceId, note || '');
+}
+
+function createOrder({ user, customerName, phone, address, fulfillment, notes, items }) {
+  if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
+  if (!['pickup', 'delivery'].includes(fulfillment)) throw Object.assign(new Error('طريقة الاستلام غير صحيحة'), { status: 400 });
+  if (fulfillment === 'delivery' && !String(address || '').trim()) throw Object.assign(new Error('عنوان التوصيل مطلوب'), { status: 400 });
+
+  return transaction(() => {
+    const cleanItems = [];
+    for (const raw of items) {
+      const product = db.prepare('SELECT * FROM products WHERE id=? AND active=1').get(Number(raw.product_id ?? raw.id));
+      const quantity = round(raw.quantity);
+      if (!product) throw Object.assign(new Error('أحد المنتجات غير متوفر'), { status: 400 });
+      if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 999) throw Object.assign(new Error('الكمية غير صحيحة'), { status: 400 });
+      const available = round(product.stock - product.reserved);
+      if (available < quantity) throw Object.assign(new Error(`الكمية المتوفرة من ${product.name_ar} هي ${available}`), { status: 409 });
+      cleanItems.push({ product, quantity });
+    }
+    const subtotal = round(cleanItems.reduce((sum, i) => sum + i.product.selling_price * i.quantity, 0));
+    const fee = deliveryFee(subtotal, fulfillment);
+    const total = round(subtotal + fee);
+    const orderNumber = uniqueRef('AZA');
+    const result = db.prepare(`INSERT INTO orders
+      (order_number,user_id,customer_name,phone,address,fulfillment,products_subtotal,delivery_fee,total,notes)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(
+      orderNumber, user?.id || null, customerName || user?.name || '', phone || user?.phone || '',
+      address || user?.address || '', fulfillment, subtotal, fee, total, String(notes || '').slice(0, 1000)
+    );
+    const orderId = result.lastInsertRowid;
+    const insertItem = db.prepare(`INSERT INTO order_items
+      (order_id,product_id,name_snapshot,unit_snapshot,price_snapshot,cost_snapshot,quantity_ordered,quantity_actual)
+      VALUES (?,?,?,?,?,?,?,?)`);
+    cleanItems.forEach(i => insertItem.run(orderId, i.product.id, i.product.name_ar, i.product.unit,
+      i.product.selling_price, i.product.purchase_price, i.quantity, i.quantity));
+    event(orderId, 'NEW', 'تم استلام الطلب', 'العميل');
+    return { id: orderId, order_number: orderNumber, total, subtotal, delivery_fee: fee };
+  });
+}
+
+function confirmOrder(orderId, actorName) {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!order) throw Object.assign(new Error('الطلب غير موجود'), { status: 404 });
+    if (order.status !== 'NEW') throw Object.assign(new Error('لا يمكن تأكيد هذا الطلب في حالته الحالية'), { status: 409 });
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
+    for (const item of items) {
+      const p = db.prepare('SELECT * FROM products WHERE id=?').get(item.product_id);
+      if (!p || p.stock - p.reserved < item.quantity_ordered) {
+        throw Object.assign(new Error(`المخزون غير كافٍ: ${item.name_snapshot}`), { status: 409 });
+      }
+    }
+    for (const item of items) {
+      db.prepare('UPDATE products SET reserved=reserved+?,updated_at=datetime(\'now\') WHERE id=?').run(item.quantity_ordered, item.product_id);
+      stockMovement(item.product_id, 'reservation', item.quantity_ordered, 'order', orderId, 'حجز المخزون للطلب');
+    }
+    const token = makeOrderToken(orderId);
+    db.prepare(`UPDATE orders SET status='CONFIRMED',qr_token=?,confirmed_at=datetime('now'),updated_at=datetime('now') WHERE id=?`).run(token, orderId);
+    event(orderId, 'CONFIRMED', 'تم تأكيد الطلب وحجز المخزون', actorName || 'الإدارة');
+    notifyCustomer(orderId, 'تم تأكيد طلبك', `طلبك ${order.order_number} مؤكد الآن وقيد التحضير.`);
+    return token;
+  });
+}
+
+function cancelOrder(orderId, actorName, reason) {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!order) throw Object.assign(new Error('الطلب غير موجود'), { status: 404 });
+    if (!['NEW', 'CONFIRMED', 'PREPARING'].includes(order.status)) throw Object.assign(new Error('لا يمكن إلغاء الطلب في هذه المرحلة'), { status: 409 });
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
+    for (const item of items) {
+      if (order.status !== 'NEW') {
+        db.prepare('UPDATE products SET reserved=MAX(0,reserved-?),updated_at=datetime(\'now\') WHERE id=?').run(item.quantity_actual, item.product_id);
+        stockMovement(item.product_id, 'release', -item.quantity_actual, 'order', orderId, 'تحرير الحجز بعد الإلغاء');
+      }
+    }
+    db.prepare(`UPDATE orders SET status='CANCELLED',updated_at=datetime('now') WHERE id=?`).run(orderId);
+    event(orderId, 'CANCELLED', reason || 'تم إلغاء الطلب', actorName || 'الإدارة');
+    notifyCustomer(orderId, 'تم إلغاء طلبك', `تم إلغاء الطلب ${order.order_number}.`);
+  });
+}
+
+function updatePicking(orderId, rows, actorName) {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!order) throw Object.assign(new Error('الطلب غير موجود'), { status: 404 });
+    if (!['CONFIRMED', 'PREPARING'].includes(order.status)) throw Object.assign(new Error('الطلب ليس في مرحلة التحضير'), { status: 409 });
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
+    for (const item of items) {
+      const input = rows.find(r => Number(r.id) === item.id);
+      if (!input) continue;
+      const actual = round(input.actual);
+      if (!Number.isFinite(actual) || actual < 0 || actual > item.quantity_ordered) throw Object.assign(new Error('الكمية الفعلية غير صحيحة'), { status: 400 });
+      if (actual < item.quantity_ordered && !String(input.missing_reason || '').trim()) throw Object.assign(new Error('سبب النقص مطلوب'), { status: 400 });
+      if (actual > item.quantity_actual) {
+        const p = db.prepare('SELECT stock,reserved FROM products WHERE id=?').get(item.product_id);
+        if (p.stock - p.reserved < actual - item.quantity_actual) throw Object.assign(new Error(`لا يوجد مخزون إضافي لـ ${item.name_snapshot}`), { status: 409 });
+        db.prepare('UPDATE products SET reserved=reserved+? WHERE id=?').run(actual - item.quantity_actual, item.product_id);
+      } else if (actual < item.quantity_actual) {
+        const difference = item.quantity_actual - actual;
+        db.prepare('UPDATE products SET reserved=MAX(0,reserved-?) WHERE id=?').run(difference, item.product_id);
+        stockMovement(item.product_id, 'release', -difference, 'order', orderId, 'تحرير كمية غير متوفرة');
+      }
+      db.prepare(`UPDATE order_items SET quantity_actual=?,reviewed=1,collected=?,missing_reason=? WHERE id=?`)
+        .run(actual, actual === item.quantity_ordered ? 1 : 0, String(input.missing_reason || '').slice(0, 300), item.id);
+    }
+    const updated = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
+    const subtotal = round(updated.reduce((sum, i) => sum + i.price_snapshot * i.quantity_actual, 0));
+    const fee = deliveryFee(subtotal, order.fulfillment);
+    db.prepare(`UPDATE orders SET products_subtotal=?,delivery_fee=?,total=?,status='PREPARING',updated_at=datetime('now') WHERE id=?`)
+      .run(subtotal, fee, round(subtotal + fee), orderId);
+    if (order.status === 'CONFIRMED') event(orderId, 'PREPARING', 'بدء تحضير الطلب', actorName || 'الإدارة');
+  });
+}
+
+function markReady(orderId, actorName) {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!order || !['CONFIRMED', 'PREPARING'].includes(order.status)) throw Object.assign(new Error('الطلب ليس جاهزاً للمعالجة'), { status: 409 });
+    const unreviewed = db.prepare('SELECT COUNT(*) AS count FROM order_items WHERE order_id=? AND reviewed=0').get(orderId).count;
+    if (unreviewed) throw Object.assign(new Error('يجب مراجعة جميع المنتجات أولاً'), { status: 409 });
+    db.prepare(`UPDATE orders SET status='READY_FOR_PICKUP',ready_at=datetime('now'),updated_at=datetime('now') WHERE id=?`).run(orderId);
+    event(orderId, 'READY_FOR_PICKUP', order.fulfillment === 'delivery' ? 'الطلب جاهز للتوصيل' : 'الطلب جاهز للاستلام', actorName || 'الإدارة');
+    notifyCustomer(orderId, order.fulfillment === 'delivery' ? 'طلبك جاهز للتوصيل' : 'طلبك جاهز للاستلام', `الطلب ${order.order_number} جاهز. اعرض رمز QR عند الاستلام.`);
+  });
+}
+
+function dispatchOrder(orderId, actorName) {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!order || order.status !== 'READY_FOR_PICKUP' || order.fulfillment !== 'delivery') throw Object.assign(new Error('لا يمكن إرسال هذا الطلب للتوصيل'), { status: 409 });
+    db.prepare(`UPDATE orders SET status='OUT_FOR_DELIVERY',updated_at=datetime('now') WHERE id=?`).run(orderId);
+    event(orderId, 'OUT_FOR_DELIVERY', 'خرج الطلب للتوصيل', actorName || 'الإدارة');
+  });
+}
+
+function finalizeOrder(orderId, actorName, viaQr = false) {
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!order) throw Object.assign(new Error('الطلب غير موجود'), { status: 404 });
+    if (order.handover_confirmed_at || order.status === 'DELIVERED') throw Object.assign(new Error('تم تأكيد تسليم هذا الطلب مسبقاً'), { status: 409 });
+    if (!['READY_FOR_PICKUP', 'OUT_FOR_DELIVERY'].includes(order.status)) throw Object.assign(new Error('الطلب غير جاهز للتسليم'), { status: 409 });
+    if (viaQr && order.fulfillment === 'delivery' && order.status !== 'OUT_FOR_DELIVERY') throw Object.assign(new Error('طلب التوصيل لم يُرسل بعد'), { status: 409 });
+    if (viaQr && order.fulfillment === 'pickup' && order.status !== 'READY_FOR_PICKUP') throw Object.assign(new Error('طلب الاستلام ليس جاهزاً'), { status: 409 });
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id=? AND quantity_actual>0').all(orderId);
+    if (items.some(i => !i.reviewed)) throw Object.assign(new Error('يجب إكمال فرز الطلب أولاً'), { status: 409 });
+    let costTotal = 0;
+    for (const item of items) {
+      const p = db.prepare('SELECT stock,reserved FROM products WHERE id=?').get(item.product_id);
+      if (!p || p.stock < item.quantity_actual || p.reserved < item.quantity_actual) throw Object.assign(new Error(`تعذر خصم المخزون: ${item.name_snapshot}`), { status: 409 });
+      db.prepare('UPDATE products SET stock=stock-?,reserved=reserved-?,updated_at=datetime(\'now\') WHERE id=?')
+        .run(item.quantity_actual, item.quantity_actual, item.product_id);
+      costTotal += item.cost_snapshot * item.quantity_actual;
+      stockMovement(item.product_id, 'sale', -item.quantity_actual, 'order', orderId, 'خصم بعد إتمام البيع');
+    }
+    const receipt = uniqueRef('REC');
+    const result = db.prepare(`INSERT INTO sales
+      (receipt_number,order_id,customer_id,subtotal,delivery_fee,total,paid,cost_total,gross_profit,payment_method)
+      VALUES (?,?,?,?,?,?,?,?,?, 'cash')`).run(receipt, orderId, order.user_id, order.products_subtotal,
+      order.delivery_fee, order.total, order.total, round(costTotal), round(order.products_subtotal - costTotal));
+    const insertSaleItem = db.prepare(`INSERT INTO sale_items
+      (sale_id,product_id,name_snapshot,unit_snapshot,quantity,unit_price,unit_cost,line_total,line_cost)
+      VALUES (?,?,?,?,?,?,?,?,?)`);
+    items.forEach(i => insertSaleItem.run(result.lastInsertRowid, i.product_id, i.name_snapshot, i.unit_snapshot,
+      i.quantity_actual, i.price_snapshot, i.cost_snapshot, round(i.price_snapshot * i.quantity_actual), round(i.cost_snapshot * i.quantity_actual)));
+    db.prepare(`UPDATE orders SET status='DELIVERED',payment_status='paid',delivered_at=datetime('now'),handover_confirmed_at=datetime('now'),updated_at=datetime('now') WHERE id=?`).run(orderId);
+    event(orderId, 'DELIVERED', viaQr ? 'تم التسليم عبر مسح رمز QR' : 'تم تأكيد التسليم', actorName || 'الإدارة');
+    return { receipt_number: receipt, sale_id: result.lastInsertRowid };
+  });
+}
+
+function scanOrder(token) {
+  const valid = verifyOrderToken(token);
+  if (!valid) throw Object.assign(new Error('رمز QR غير صالح'), { status: 400 });
+  const order = db.prepare('SELECT * FROM orders WHERE id=? AND qr_token=?').get(valid.orderId, token);
+  if (!order) throw Object.assign(new Error('الرمز غير مرتبط بطلب صالح'), { status: 404 });
+  if (order.status === 'DELIVERED' || order.handover_confirmed_at) throw Object.assign(new Error('تم تسليم هذا الطلب مسبقاً'), { status: 409 });
+  if (order.status === 'CANCELLED') throw Object.assign(new Error('هذا الطلب ملغى'), { status: 409 });
+  return order;
+}
+
+function createPosSale({ items, paid, discount = 0, customerId = null, cashierName }) {
+  return transaction(() => {
+    if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
+    const lines = [];
+    for (const raw of items) {
+      const p = db.prepare('SELECT * FROM products WHERE id=? AND active=1').get(Number(raw.product_id));
+      const qty = round(raw.quantity);
+      if (!p || qty <= 0) throw Object.assign(new Error('منتج غير صالح في السلة'), { status: 400 });
+      if (p.stock < qty) throw Object.assign(new Error(`المخزون غير كافٍ: ${p.name_ar}`), { status: 409 });
+      lines.push({ p, qty });
+    }
+    const subtotal = round(lines.reduce((s, i) => s + i.p.selling_price * i.qty, 0));
+    const safeDiscount = Math.min(subtotal, Math.max(0, round(discount)));
+    const total = round(subtotal - safeDiscount);
+    const cash = round(paid);
+    if (!Number.isFinite(cash) || cash < total) throw Object.assign(new Error('المبلغ المدفوع غير كافٍ'), { status: 400 });
+    const receipt = uniqueRef('REC');
+    const cost = round(lines.reduce((s, i) => s + i.p.purchase_price * i.qty, 0));
+    const result = db.prepare(`INSERT INTO sales
+      (receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method)
+      VALUES (?,?,?,?,?,?,?,?,?, 'cash')`).run(receipt, customerId || null, subtotal, safeDiscount, total, cash,
+      round(cash - total), cost, round(total - cost));
+    const insert = db.prepare(`INSERT INTO sale_items
+      (sale_id,product_id,name_snapshot,unit_snapshot,quantity,unit_price,unit_cost,line_total,line_cost)
+      VALUES (?,?,?,?,?,?,?,?,?)`);
+    lines.forEach(({ p, qty }) => {
+      insert.run(result.lastInsertRowid, p.id, p.name_ar, p.unit, qty, p.selling_price, p.purchase_price, round(qty * p.selling_price), round(qty * p.purchase_price));
+      db.prepare('UPDATE products SET stock=stock-?,updated_at=datetime(\'now\') WHERE id=?').run(qty, p.id);
+      stockMovement(p.id, 'sale', -qty, 'sale', result.lastInsertRowid, 'بيع عبر نقطة البيع');
+    });
+    return { id: result.lastInsertRowid, receipt_number: receipt, total, change: round(cash - total) };
+  });
+}
+
+function returnSale(saleId, productId, quantity, reason, restock, actorName) {
+  return transaction(() => {
+    const sale = db.prepare('SELECT * FROM sales WHERE id=?').get(saleId);
+    if (!sale) throw Object.assign(new Error('البيع غير موجود'), { status: 404 });
+    const item = db.prepare('SELECT * FROM sale_items WHERE sale_id=? AND product_id=?').get(saleId, productId);
+    const qty = round(quantity);
+    if (!item || qty <= 0) throw Object.assign(new Error('منتج الإرجاع غير صالح'), { status: 400 });
+    const already = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty FROM sale_returns WHERE sale_id=? AND product_id=?').get(saleId, productId).qty;
+    if (already + qty > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
+    const amount = round(item.unit_price * qty);
+    db.prepare('INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,reason) VALUES (?,?,?,?,?,?,?)')
+      .run(saleId, productId, qty, amount, round(item.unit_cost * qty), restock ? 1 : 0, String(reason || '').slice(0, 300));
+    if (restock) {
+      db.prepare('UPDATE products SET stock=stock+?,updated_at=datetime(\'now\') WHERE id=?').run(qty, productId);
+      stockMovement(productId, 'return', qty, 'sale_return', saleId, reason || 'إرجاع بيع');
+    }
+    const totalReturned = db.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM sale_returns WHERE sale_id=?').get(saleId).total;
+    const status = totalReturned >= sale.total ? 'returned' : 'partial_return';
+    db.prepare('UPDATE sales SET status=? WHERE id=?').run(status, saleId);
+    return { amount, status };
+  });
+}
+
+function receivePurchase({ supplierId, reference, paid = 0, notes, items }) {
+  return transaction(() => {
+    if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('أضف منتجاً واحداً على الأقل'), { status: 400 });
+    const supplier = db.prepare('SELECT * FROM suppliers WHERE id=? AND active=1').get(supplierId);
+    if (!supplier) throw Object.assign(new Error('المورد غير موجود'), { status: 400 });
+    let total = 0;
+    const lines = items.map(raw => {
+      const p = db.prepare('SELECT * FROM products WHERE id=?').get(Number(raw.product_id));
+      const qty = round(raw.quantity), cost = round(raw.unit_cost);
+      if (!p || qty <= 0 || cost < 0) throw Object.assign(new Error('بيانات شراء غير صحيحة'), { status: 400 });
+      total += qty * cost;
+      return { p, qty, cost };
+    });
+    total = round(total);
+    const cash = Math.min(total, Math.max(0, round(paid)));
+    const result = db.prepare(`INSERT INTO purchases (supplier_id,reference,total,paid,notes) VALUES (?,?,?,?,?)`)
+      .run(supplierId, reference || uniqueRef('PUR'), total, cash, String(notes || '').slice(0, 500));
+    const insert = db.prepare('INSERT INTO purchase_items (purchase_id,product_id,quantity,unit_cost,total) VALUES (?,?,?,?,?)');
+    lines.forEach(({ p, qty, cost }) => {
+      insert.run(result.lastInsertRowid, p.id, qty, cost, round(qty * cost));
+      db.prepare('UPDATE products SET stock=stock+?,purchase_price=?,updated_at=datetime(\'now\') WHERE id=?').run(qty, cost, p.id);
+      stockMovement(p.id, 'purchase', qty, 'purchase', result.lastInsertRowid, 'استلام مشتريات');
+    });
+    db.prepare('UPDATE suppliers SET balance=balance+? WHERE id=?').run(round(total - cash), supplierId);
+    return { id: result.lastInsertRowid, total, balance: round(total - cash) };
+  });
+}
+
+module.exports = {
+  round, deliveryFee, createOrder, confirmOrder, cancelOrder, updatePicking, markReady,
+  dispatchOrder, finalizeOrder, scanOrder, createPosSale, returnSale, receivePurchase
+};

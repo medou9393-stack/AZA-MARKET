@@ -1,0 +1,268 @@
+'use strict';
+
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const { once } = require('events');
+const Database = require('better-sqlite3');
+const { deliveryFee } = require('../lib/commerce');
+
+const ROOT = path.resolve(__dirname, '..');
+const RUNTIME = path.join(__dirname, 'runtime');
+const DB_PATH = path.join(RUNTIME, 'test.db');
+const PORT = 3100;
+const BASE = `http://127.0.0.1:${PORT}`;
+let server;
+let db;
+
+class Client {
+  constructor() { this.cookie = ''; this.csrf = ''; }
+  async request(pathname, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (this.cookie) headers.Cookie = this.cookie;
+    if (this.csrf && options.csrf !== false) headers['X-CSRF-Token'] = this.csrf;
+    if (options.form) {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      options.body = new URLSearchParams({ _csrf: this.csrf, ...options.form });
+    }
+    const response = await fetch(BASE + pathname, { ...options, headers, redirect: 'manual' });
+    for (const raw of response.headers.getSetCookie()) {
+      const pair = raw.split(';')[0];
+      if (pair.startsWith('aza_session=')) this.cookie = pair;
+    }
+    const text = await response.text();
+    if (text.includes('name="_csrf"')) {
+      const match = text.match(/name="_csrf" value="([^"]+)"/);
+      if (match) this.csrf = match[1];
+    }
+    let json = null;
+    try { json = JSON.parse(text); } catch (_) {}
+    return { status: response.status, headers: response.headers, text, json, location: response.headers.get('location') };
+  }
+  get(p, o) { return this.request(p, { method: 'GET', ...o }); }
+  post(p, form, o = {}) { return this.request(p, { method: 'POST', form, ...o }); }
+  json(p, data, o = {}) { return this.request(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), ...o }); }
+}
+
+async function login(email, password) {
+  const c = new Client();
+  await c.get('/login');
+  const r = await c.post('/login', { email, password, next: email.startsWith('admin') ? '/admin' : '/account' });
+  assert.equal(r.status, 302, `login failed for ${email}: ${r.text.slice(0,100)}`);
+  await c.get(email.startsWith('admin') ? '/admin' : '/account');
+  return c;
+}
+
+function waitForServer() {
+  return new Promise((resolve, reject) => {
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const r = await fetch(BASE + '/manifest.webmanifest');
+        if (r.ok) { clearInterval(timer); resolve(); }
+      } catch (_) {}
+      if (tries > 60) { clearInterval(timer); reject(new Error('test server did not start')); }
+    }, 250);
+  });
+}
+
+async function run() {
+  fs.rmSync(RUNTIME, { recursive: true, force: true });
+  fs.mkdirSync(RUNTIME, { recursive: true });
+  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'test-only-secret', NODE_ENV: 'test' };
+  const seed = spawnSync(process.execPath, ['db/seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(seed.status, 0, seed.stderr);
+  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  server.stderr.on('data', d => process.stderr.write(d));
+  await waitForServer();
+  db = new Database(DB_PATH);
+
+  const results = [];
+  const test = (name, fn) => { fn(); results.push(name); console.log('PASS', name); };
+
+  console.log('Running AZA MARKET integration tests...');
+  const customer = await login('customer@example.com', 'Customer@12345');
+  const admin = await login('admin@azamarket.ma', 'Admin@12345');
+
+  test('public storefront, catalog and PWA manifest', () => {});
+  {
+    const home = await new Client().get('/');
+    assert.equal(home.status, 200); assert.match(home.text, /AZA MARKET/);
+    const products = await new Client().get('/api/products?all=1');
+    assert.equal(products.status, 200); assert.ok(products.json.length >= 30);
+    const manifest = await new Client().get('/manifest.webmanifest');
+    assert.equal(manifest.json.dir, 'rtl');
+    const health = await new Client().get('/health');
+    const ready = await new Client().get('/health/ready');
+    assert.equal(health.status, 200); assert.equal(health.json.status, 'ok');
+    assert.equal(ready.status, 200); assert.equal(ready.json.status, 'ready');
+  }
+
+  test('delivery fee formula and free pickup', () => {
+    assert.equal(deliveryFee(100, 'delivery'), 10);
+    assert.equal(deliveryFee(600, 'delivery'), 10);
+    assert.equal(deliveryFee(601, 'delivery'), 20);
+    assert.equal(deliveryFee(1200, 'delivery'), 20);
+    assert.equal(deliveryFee(1800, 'delivery'), 30);
+    assert.equal(deliveryFee(1800, 'pickup'), 0);
+  });
+
+  const p1 = db.prepare('SELECT * FROM products WHERE id=1').get();
+  const created = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 5 }] });
+  test('customer creates pickup order with zero delivery fee', () => {
+    assert.equal(created.status, 201, created.text);
+    assert.equal(created.json.delivery_fee, 0);
+    assert.equal(created.json.total, p1.selling_price * 5);
+  });
+  const orderId = created.json.id;
+  test('new order does not reserve stock before confirmation', () => {
+    const p = db.prepare('SELECT reserved FROM products WHERE id=1').get();
+    assert.equal(p.reserved, p1.reserved);
+    assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'NEW');
+  });
+
+  const confirmed = await admin.post(`/admin/orders/${orderId}/action`, { action: 'confirm' });
+  test('admin confirmation reserves stock and issues signed QR', () => {
+    assert.equal(confirmed.status, 302);
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    assert.equal(order.status, 'CONFIRMED'); assert.ok(order.qr_token);
+    assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, p1.reserved + 5);
+    const payload = JSON.parse(Buffer.from(order.qr_token.split('.')[0], 'base64url').toString('utf8'));
+    assert.equal(payload.oid, orderId);
+    assert.doesNotMatch(order.qr_token, /customer@example|0612345678|0623456789|النخيل/);
+  });
+
+  const token = db.prepare('SELECT qr_token FROM orders WHERE id=?').get(orderId).qr_token;
+  const badScan = await admin.json('/api/admin/scan', { token: 'tampered.token' });
+  const goodScan = await admin.json('/api/admin/scan', { token });
+  test('QR validation rejects tampering and retrieves confirmed order', () => {
+    assert.equal(badScan.status, 400); assert.equal(goodScan.status, 200);
+    assert.equal(goodScan.json.order_number, created.json.order_number);
+  });
+
+  const orderItems = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
+  const pickingForm = {};
+  orderItems.forEach((item, i) => {
+    pickingForm[`rows[${i}][id]`] = item.id;
+    pickingForm[`rows[${i}][actual]`] = item.quantity_ordered;
+    pickingForm[`rows[${i}][missing_reason]`] = '';
+  });
+  const picked = await admin.post(`/admin/picking/${orderId}`, pickingForm);
+  const ready = await admin.post(`/admin/orders/${orderId}/action`, { action: 'ready' });
+  test('picking review and ready transition', () => {
+    assert.equal(picked.status, 302); assert.equal(ready.status, 302);
+    assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM order_items WHERE order_id=? AND reviewed=0').get(orderId).c, 0);
+    assert.ok(db.prepare("SELECT COUNT(*) c FROM notifications WHERE order_id=? AND title LIKE '%جاهز%'").get(orderId).c >= 1);
+  });
+
+  const handover = await admin.json('/api/admin/scan/confirm', { token });
+  test('QR handover deducts actual stock and creates sale exactly once', () => {
+    assert.equal(handover.status, 200, handover.text);
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    assert.equal(order.status, 'DELIVERED'); assert.equal(order.payment_status, 'paid'); assert.ok(order.handover_confirmed_at);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, p1.stock - 5);
+    assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, p1.reserved);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM sales WHERE order_id=?').get(orderId).c, 1);
+  });
+  const duplicate = await admin.json('/api/admin/scan/confirm', { token });
+  test('duplicate delivery confirmation is prevented', () => { assert.equal(duplicate.status, 409); });
+
+  const delivery = await customer.json('/api/orders', { fulfillment: 'delivery', address: 'مراكش، حي النخيل', items: [{ product_id: 1, quantity: 10 }] });
+  test('delivery fee is charged only when delivery is selected', () => {
+    assert.equal(delivery.status, 201); assert.equal(delivery.json.subtotal, 120); assert.equal(delivery.json.delivery_fee, 10); assert.equal(delivery.json.total, 130);
+  });
+  await admin.post(`/admin/orders/${delivery.json.id}/action`, { action: 'confirm' });
+  const beforeCancel = db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved;
+  await admin.post(`/admin/orders/${delivery.json.id}/action`, { action: 'cancel' });
+  test('cancellation releases reserved stock', () => {
+    assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(delivery.json.id).status, 'CANCELLED');
+    assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, beforeCancel - 10);
+  });
+
+  const oversell = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 999 }] });
+  test('overselling is rejected', () => { assert.equal(oversell.status, 409); });
+
+  const p2 = db.prepare('SELECT * FROM products WHERE id=2').get();
+  const pos = await admin.json('/api/admin/pos', { items: [{ product_id: 2, quantity: 2 }], paid: 100, discount: 0 });
+  test('POS cash sale calculates total, payment and change', () => {
+    assert.equal(pos.status, 201, pos.text); assert.equal(pos.json.total, p2.selling_price * 2); assert.equal(pos.json.change, 100 - pos.json.total);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, p2.stock - 2);
+  });
+  const beforeReturn = db.prepare('SELECT stock FROM products WHERE id=2').get().stock;
+  const returned = await admin.post(`/admin/sales/${pos.json.id}/return`, { product_id: 2, quantity: 1, reason: 'اختبار', restock: '1' });
+  test('returns restore stock and record correction', () => {
+    assert.equal(returned.status, 302);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, beforeReturn + 1);
+    assert.equal(db.prepare('SELECT status FROM sales WHERE id=?').get(pos.json.id).status, 'partial_return');
+  });
+
+  const p3 = db.prepare('SELECT * FROM products WHERE id=3').get();
+  const supplierBefore = db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance;
+  const purchase = await admin.post('/admin/purchases', { supplier_id: 1, reference: 'TEST-PUR-1', paid: 0, notes: 'test', 'items[0][product_id]': 3, 'items[0][quantity]': 5, 'items[0][unit_cost]': 15 });
+  test('purchase receiving updates stock, cost and supplier balance', () => {
+    assert.equal(purchase.status, 302);
+    const p = db.prepare('SELECT * FROM products WHERE id=3').get();
+    assert.equal(p.stock, p3.stock + 5); assert.equal(p.purchase_price, 15);
+    assert.equal(db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance, supplierBefore + 75);
+  });
+
+  const unique = Date.now();
+  const register = new Client();
+  await register.get('/register');
+  const registered = await register.post('/register', { name: 'عميل اختبار', email: `test${unique}@example.com`, phone: '0655555555', password: 'Test@12345', address: 'مراكش' });
+  await register.get('/account');
+  test('customer registration creates account and session', () => {
+    assert.equal(registered.status, 302); assert.equal(registered.location, '/account');
+    assert.ok(db.prepare('SELECT id FROM users WHERE email=?').get(`test${unique}@example.com`));
+  });
+  const passwordChanged = await register.post('/account/password', { current_password: 'Test@12345', new_password: 'NewTest@123' });
+  test('password change invalidates other sessions and updates credentials', () => {
+    assert.equal(passwordChanged.status, 302);
+    const row = db.prepare('SELECT password_hash FROM users WHERE email=?').get(`test${unique}@example.com`);
+    assert.ok(require('../lib/auth').verifyPassword('NewTest@123', row.password_hash));
+  });
+
+  const form = new FormData();
+  Object.entries({ sku: `TEST-${unique}`, barcode: `99${unique}`, name_ar: 'منتج اختبار', name_fr: 'Test product', category_id: 1, purchase_price: 2, selling_price: 3, stock: 10, unit: 'piece', low_stock_threshold: 2, active: 1 }).forEach(([k,v]) => form.append(k, String(v)));
+  const productCreated = await admin.request('/admin/products', { method: 'POST', body: form });
+  const testProduct = db.prepare('SELECT * FROM products WHERE sku=?').get(`TEST-${unique}`);
+  const archived = await admin.post(`/admin/products/${testProduct.id}/archive`, {});
+  test('admin product creation and archival', () => {
+    assert.equal(productCreated.status, 302); assert.ok(testProduct); assert.equal(archived.status, 302);
+    assert.equal(db.prepare('SELECT active FROM products WHERE id=?').get(testProduct.id).active, 0);
+  });
+
+  const forbiddenCustomer = await customer.get('/admin');
+  const forbiddenBackup = await customer.get('/admin/backups');
+  const anonymousClient = new Client();
+  await anonymousClient.get('/login');
+  const anonymous = await anonymousClient.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 1 }] });
+  const unsignedMultipart = new FormData(); unsignedMultipart.append('field', 'value');
+  const multipartLogout = await customer.request('/logout', { method: 'POST', body: unsignedMultipart, csrf: false });
+  test('role separation, authentication and multipart CSRF are enforced', () => {
+    assert.equal(forbiddenCustomer.status, 403); assert.equal(forbiddenBackup.status, 403); assert.equal(anonymous.status, 302);
+    assert.equal(multipartLogout.status, 403);
+  });
+
+  const report = await admin.get('/admin/reports?period=week');
+  const backup = await admin.post('/admin/backups', {});
+  test('reports render and database backup is created', () => {
+    assert.equal(report.status, 200, report.text.slice(0,100)); assert.equal(backup.status, 302);
+    assert.ok(fs.readdirSync(path.join(RUNTIME, 'backups')).some(f => f.endsWith('.db')));
+  });
+
+  console.log(`\n${results.length} integration tests passed.`);
+}
+
+run().catch(error => { console.error('\nTEST FAILED:', error); process.exitCode = 1; }).finally(async () => {
+  try { db?.close(); } catch (_) {}
+  if (server && server.exitCode === null) {
+    server.kill('SIGTERM');
+    await Promise.race([once(server, 'exit'), new Promise(resolve => setTimeout(resolve, 2000))]);
+    if (server.exitCode === null) server.kill('SIGKILL');
+  }
+  setTimeout(() => fs.rmSync(RUNTIME, { recursive: true, force: true }), 100);
+});

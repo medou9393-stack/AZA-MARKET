@@ -1,0 +1,203 @@
+'use strict';
+
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const { once } = require('events');
+const { chromium } = require('playwright');
+const QRCode = require('qrcode');
+const Database = require('better-sqlite3');
+
+const ROOT = path.resolve(__dirname, '..');
+const RUNTIME = path.join(__dirname, 'ui-runtime');
+const DB_PATH = path.join(RUNTIME, 'ui.db');
+const PORT = 3200 + Math.floor(Math.random() * 500);
+const BASE = `http://127.0.0.1:${PORT}`;
+let server;
+let db;
+let browser;
+
+function waitForServer() {
+  return new Promise((resolve, reject) => {
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const response = await fetch(BASE + '/health');
+        if (response.ok) { clearInterval(timer); resolve(); }
+      } catch (_) {}
+      if (tries > 80) { clearInterval(timer); reject(new Error('UI test server did not start')); }
+    }, 250);
+  });
+}
+
+async function run() {
+  fs.rmSync(RUNTIME, { recursive: true, force: true });
+  fs.mkdirSync(RUNTIME, { recursive: true });
+  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'ui-test-secret', NODE_ENV: 'test' };
+  const seed = spawnSync(process.execPath, ['db/seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(seed.status, 0, seed.stderr);
+  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  server.stderr.on('data', data => process.stderr.write(data));
+  await waitForServer();
+  db = new Database(DB_PATH);
+
+  browser = await chromium.launch({ headless: true });
+  const errors = [];
+  const customerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const customer = await customerContext.newPage();
+  customer.on('pageerror', error => errors.push(`customer: ${error.message}`));
+
+  console.log('Running AZA MARKET browser journey...');
+  await customer.goto(BASE + '/register');
+  const email = `ui-${Date.now()}@example.com`;
+  await customer.fill('input[name=name]', 'عميل اختبار الواجهة');
+  await customer.fill('input[name=email]', email);
+  await customer.fill('input[name=phone]', '0655555555');
+  await customer.fill('input[name=password]', 'UiTest@12345');
+  await customer.fill('textarea[name=address]', 'مراكش، حي النخيل');
+  await customer.click('button[type=submit]');
+  await customer.waitForLoadState('networkidle');
+  assert.match(customer.url(), /\/account$/, (await customer.locator('body').innerText()).slice(-600));
+  async function ensureCustomerSession() {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const hasSession = (await customerContext.cookies()).some(cookie => cookie.name === 'aza_session');
+      if (hasSession) {
+        await customer.goto(BASE + '/account');
+        await customer.waitForLoadState('networkidle');
+        if ((await customer.title()).includes('حسابي')) return;
+      }
+      await customer.goto(BASE + '/login');
+      await customer.fill('input[name=email]', email);
+      await customer.fill('input[name=password]', 'UiTest@12345');
+      await customer.click('button[type=submit]');
+      await customer.waitForLoadState('networkidle');
+      if (!customer.url().endsWith('/account')) continue;
+    }
+    throw new Error('Customer session did not persist');
+  }
+  await ensureCustomerSession();
+  console.log('PASS registration and login');
+
+  await customer.goto(BASE + '/products');
+  await customer.locator('[data-add]').first().click();
+  assert.equal(await customer.locator('[data-cart-count]').first().innerText(), '1');
+  await customer.goto(BASE + '/cart');
+  await customer.locator('.cart-item').first().waitFor();
+  await ensureCustomerSession();
+  await customer.goto(BASE + '/cart');
+  await customer.locator('#checkout-btn').waitFor();
+  await customer.locator('#checkout-btn').click();
+  await customer.waitForLoadState('networkidle');
+  assert.match(customer.url(), /\/account\/orders\/\d+\?created=1$/, (await customer.locator('body').innerText()).slice(-600));
+  const orderId = Number(customer.url().match(/\/orders\/(\d+)/)[1]);
+  console.log('PASS cart and pickup checkout');
+
+  const adminContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const admin = await adminContext.newPage();
+  admin.on('pageerror', error => errors.push(`admin: ${error.message}`));
+  async function loginAdmin() {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await admin.goto(BASE + '/login');
+      await admin.fill('input[name=email]', 'admin@azamarket.ma');
+      await admin.fill('input[name=password]', 'Admin@12345');
+      await admin.click('button[type=submit]');
+      await admin.waitForLoadState('networkidle');
+      if (!admin.url().endsWith('/admin')) continue;
+      const hasSession = (await admin.context().cookies()).some(cookie => cookie.name === 'aza_session');
+      if (!hasSession) continue;
+      await admin.reload({ waitUntil: 'networkidle' });
+      if ((await admin.title()).includes('لوحة التحكم')) return;
+    }
+    throw new Error('Admin session did not persist');
+  }
+  await loginAdmin();
+  await admin.goto(`${BASE}/admin/orders/${orderId}`);
+  const confirmButton = admin.getByRole('button', { name: 'تأكيد وحجز المخزون' });
+  if (await confirmButton.count() === 0) console.log('ORDER PAGE DEBUG:', admin.url(), (await admin.locator('body').innerText()).slice(-800));
+  await confirmButton.click();
+  await admin.waitForLoadState('networkidle');
+  assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'CONFIRMED');
+  console.log('PASS admin confirmation and stock reservation');
+
+  await admin.goto(`${BASE}/admin/picking/${orderId}`);
+  assert.equal(await admin.locator('input[type=hidden][name*=rows]').count(), 1);
+  await admin.getByRole('button', { name: 'حفظ الفرز' }).click();
+  await admin.waitForLoadState('networkidle');
+  await admin.getByRole('button', { name: 'تحديد كجاهز' }).click();
+  await admin.waitForLoadState('networkidle');
+  assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
+  console.log('PASS picking and ready notification');
+
+  await admin.goto(`${BASE}/admin/orders/${orderId}`);
+  const token = await admin.locator('[data-copy]').getAttribute('data-copy');
+  assert.ok(token && !token.includes('0655555555'));
+  await admin.goto(BASE + '/admin/scanner');
+  await admin.fill('#manual-token', token);
+  await admin.click('#scan-form button[type=submit]');
+  await admin.locator('#scanner-result').waitFor({ state: 'visible' });
+  await admin.click('#confirm-handover');
+  await admin.locator('#scanner-status').filter({ hasText: 'تم تأكيد التسليم' }).waitFor();
+  assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'DELIVERED');
+  console.log('PASS QR scan and handover');
+
+  const fallbackQr = await QRCode.toDataURL('aza-jsqr-fallback-test', { width: 320 });
+  const decoded = await admin.evaluate(async src => {
+    const image = new Image(); image.src = src; await image.decode();
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    return window.jsQR(pixels.data, pixels.width, pixels.height)?.data;
+  }, fallbackQr);
+  assert.equal(decoded, 'aza-jsqr-fallback-test');
+  console.log('PASS jsQR browser fallback decoder');
+
+  await ensureCustomerSession();
+  await customer.goto(`${BASE}/account/orders/${orderId}`);
+  assert.equal(await customer.locator('.qr-box img').count(), 1);
+  assert.match(await customer.locator('.badge').first().innerText(), /مكتمل/);
+  console.log('PASS customer completed order and QR');
+
+  const sku = `UI-${Date.now()}`;
+  await admin.goto(BASE + '/admin/products/new');
+  await admin.fill('input[name=name_ar]', 'منتج اختبار الصورة');
+  await admin.fill('input[name=sku]', sku);
+  await admin.fill('input[name=barcode]', `99${Date.now()}`);
+  await admin.fill('input[name=purchase_price]', '2');
+  await admin.fill('input[name=selling_price]', '3');
+  await admin.fill('input[name=stock]', '5');
+  await admin.fill('input[name=low_stock_threshold]', '1');
+  await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'public/icons/icon-192.png'));
+  await admin.locator('.admin-form button[type=submit]').click();
+  await admin.waitForLoadState('networkidle');
+  assert.match(admin.url(), /\/admin\/products\?created=1$/, (await admin.locator('body').innerText()).slice(-600));
+  const uploaded = db.prepare('SELECT * FROM products WHERE sku=?').get(sku);
+  assert.ok(uploaded.image.startsWith('/uploads/'));
+  assert.ok(fs.existsSync(path.join(RUNTIME, 'uploads', path.basename(uploaded.image))));
+  console.log('PASS product image upload');
+
+  await customer.setViewportSize({ width: 390, height: 844 });
+  await customer.goto(BASE + '/');
+  assert.equal(await customer.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  console.log('PASS mobile layout');
+
+  const health = await fetch(BASE + '/health').then(response => response.json());
+  assert.equal(health.status, 'ok');
+  assert.deepEqual(errors, []);
+  console.log('PASS health endpoint and no browser JavaScript errors');
+
+  await browser.close();
+  console.log('\nBrowser journey completed successfully.');
+}
+
+run().catch(error => { console.error('\nUI TEST FAILED:', error); process.exitCode = 1; }).finally(async () => {
+  try { await browser?.close(); } catch (_) {}
+  try { db?.close(); } catch (_) {}
+  if (server && server.exitCode === null) {
+    server.kill('SIGTERM');
+    await Promise.race([once(server, 'exit'), new Promise(resolve => setTimeout(resolve, 2000))]);
+    if (server.exitCode === null) server.kill('SIGKILL');
+  }
+  setTimeout(() => fs.rmSync(RUNTIME, { recursive: true, force: true }), 100);
+});

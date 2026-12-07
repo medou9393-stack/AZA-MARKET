@@ -1,0 +1,286 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+
+const ROOT = path.resolve(__dirname, '..');
+const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'aza-market.db');
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(DATA_DIR, 'uploads');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+
+for (const dir of [DATA_DIR, UPLOAD_DIR, BACKUP_DIR]) fs.mkdirSync(dir, { recursive: true });
+try {
+  fs.chmodSync(DATA_DIR, 0o700);
+  fs.chmodSync(UPLOAD_DIR, 0o750);
+  fs.chmodSync(BACKUP_DIR, 0o700);
+} catch (_) { /* Windows development */ }
+
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = FULL');
+db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  phone TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'customer' CHECK(role IN ('customer','staff','admin')),
+  address TEXT DEFAULT '',
+  balance REAL NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  csrf_token TEXT NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name_ar TEXT NOT NULL,
+  name_fr TEXT NOT NULL DEFAULT '',
+  slug TEXT NOT NULL UNIQUE,
+  icon TEXT NOT NULL DEFAULT '🛒',
+  image TEXT DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sku TEXT NOT NULL UNIQUE,
+  barcode TEXT UNIQUE,
+  name_ar TEXT NOT NULL,
+  name_fr TEXT NOT NULL DEFAULT '',
+  description TEXT DEFAULT '',
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  image TEXT DEFAULT '',
+  purchase_price REAL NOT NULL DEFAULT 0 CHECK(purchase_price >= 0),
+  selling_price REAL NOT NULL DEFAULT 0 CHECK(selling_price >= 0),
+  stock REAL NOT NULL DEFAULT 0 CHECK(stock >= 0),
+  reserved REAL NOT NULL DEFAULT 0 CHECK(reserved >= 0 AND reserved <= stock),
+  unit TEXT NOT NULL DEFAULT 'piece' CHECK(unit IN ('piece','kg','gram','liter','box')),
+  low_stock_threshold REAL NOT NULL DEFAULT 5,
+  expiry_date TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
+CREATE INDEX IF NOT EXISTS idx_products_active ON products(active);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_number TEXT NOT NULL UNIQUE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  customer_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  address TEXT NOT NULL DEFAULT '',
+  fulfillment TEXT NOT NULL CHECK(fulfillment IN ('pickup','delivery')),
+  status TEXT NOT NULL DEFAULT 'NEW' CHECK(status IN ('NEW','CONFIRMED','PREPARING','READY_FOR_PICKUP','OUT_FOR_DELIVERY','DELIVERED','CANCELLED')),
+  payment_method TEXT NOT NULL DEFAULT 'cash',
+  payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK(payment_status IN ('unpaid','paid')),
+  products_subtotal REAL NOT NULL DEFAULT 0,
+  delivery_fee REAL NOT NULL DEFAULT 0,
+  total REAL NOT NULL DEFAULT 0,
+  qr_token TEXT UNIQUE,
+  notes TEXT DEFAULT '',
+  confirmed_at TEXT,
+  ready_at TEXT,
+  delivered_at TEXT,
+  handover_confirmed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+  name_snapshot TEXT NOT NULL,
+  unit_snapshot TEXT NOT NULL,
+  price_snapshot REAL NOT NULL,
+  cost_snapshot REAL NOT NULL,
+  quantity_ordered REAL NOT NULL CHECK(quantity_ordered > 0),
+  quantity_actual REAL NOT NULL DEFAULT 0,
+  reviewed INTEGER NOT NULL DEFAULT 0,
+  collected INTEGER NOT NULL DEFAULT 0,
+  missing_reason TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+
+CREATE TABLE IF NOT EXISTS order_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  note TEXT DEFAULT '',
+  actor_name TEXT NOT NULL DEFAULT 'النظام',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+  type TEXT NOT NULL DEFAULT 'order',
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,read);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+  type TEXT NOT NULL CHECK(type IN ('purchase','sale','reservation','release','return','adjustment','waste')),
+  quantity REAL NOT NULL,
+  stock_after REAL,
+  reserved_after REAL,
+  reference_type TEXT DEFAULT '',
+  reference_id INTEGER,
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_stock_product ON stock_movements(product_id);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  balance REAL NOT NULL DEFAULT 0,
+  notes TEXT DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  reference TEXT NOT NULL UNIQUE,
+  total REAL NOT NULL DEFAULT 0,
+  paid REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'received' CHECK(status IN ('received','draft')),
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS purchase_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purchase_id INTEGER NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  quantity REAL NOT NULL CHECK(quantity > 0),
+  unit_cost REAL NOT NULL CHECK(unit_cost >= 0),
+  total REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  amount REAL NOT NULL CHECK(amount > 0),
+  method TEXT NOT NULL DEFAULT 'cash',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  receipt_number TEXT NOT NULL UNIQUE,
+  order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+  customer_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  subtotal REAL NOT NULL,
+  discount REAL NOT NULL DEFAULT 0,
+  delivery_fee REAL NOT NULL DEFAULT 0,
+  total REAL NOT NULL,
+  paid REAL NOT NULL,
+  change_amount REAL NOT NULL DEFAULT 0,
+  cost_total REAL NOT NULL DEFAULT 0,
+  gross_profit REAL NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'cash',
+  status TEXT NOT NULL DEFAULT 'completed' CHECK(status IN ('completed','returned','partial_return')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sales_created ON sales(created_at);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+  product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+  name_snapshot TEXT NOT NULL,
+  unit_snapshot TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  unit_price REAL NOT NULL,
+  unit_cost REAL NOT NULL,
+  line_total REAL NOT NULL,
+  line_cost REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sale_returns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  quantity REAL NOT NULL CHECK(quantity > 0),
+  amount REAL NOT NULL,
+  cost_amount REAL NOT NULL DEFAULT 0,
+  restock INTEGER NOT NULL DEFAULT 1,
+  reason TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS customer_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount REAL NOT NULL CHECK(amount > 0),
+  method TEXT NOT NULL DEFAULT 'cash',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  amount REAL NOT NULL CHECK(amount > 0),
+  category TEXT NOT NULL DEFAULT 'other',
+  expense_date TEXT NOT NULL DEFAULT (date('now')),
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
+
+try { fs.chmodSync(DB_PATH, 0o600); } catch (_) {}
+
+function transaction(fn) {
+  // better-sqlite3 wraps the function in BEGIN/COMMIT and rolls back on error.
+  // .immediate() acquires the write lock before reading, preventing overselling.
+  return db.transaction(fn).immediate();
+}
+
+function backup(filename) {
+  const safe = (filename || `aza-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`)
+    .replace(/[^a-zA-Z0-9._-]/g, '-');
+  const target = path.join(BACKUP_DIR, safe);
+  return db.backup(target).then(() => target);
+}
+
+function dailyBackupIfNeeded() {
+  const stamp = new Date().toISOString().slice(0, 10);
+  if (!fs.readdirSync(BACKUP_DIR).some(name => name.includes(stamp))) {
+    backup(`daily-${stamp}.db`).catch(error => console.error('Backup failed:', error.message));
+  }
+}
+
+module.exports = { db, transaction, backup, dailyBackupIfNeeded, DB_PATH, DATA_DIR, UPLOAD_DIR, BACKUP_DIR, ROOT };
