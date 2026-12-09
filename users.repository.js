@@ -160,6 +160,55 @@ async function getUserById(id) {
     });
   }
 
+  async function listStaff({ query = '', limit = 100 } = {}) {
+    const q = String(query || '').trim().slice(0, 120);
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
+    return database.many(
+      "SELECT id,name,email,phone,role,active,created_at FROM aza_app.users WHERE role IN ('staff','admin') AND ($1='' OR name ILIKE $2 OR email ILIKE $2 OR phone ILIKE $2) ORDER BY role DESC,name,id LIMIT $3",
+      [q, '%' + q + '%', safeLimit]
+    );
+  }
+
+  async function updateStaff(id, { name, phone, role, actorUserId } = {}) {
+    const userId = Number(id), actorId = Number(actorUserId);
+    const cleanName = String(name || '').trim(), cleanPhone = String(phone || '').trim();
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isSafeInteger(actorId) || actorId <= 0) throw new TypeError('Valid user and actor IDs are required');
+    if (cleanName.length < 2 || cleanName.length > 120 || !cleanPhone || cleanPhone.length > 32) throw new TypeError('Valid employee name and phone are required');
+    if (!['staff','admin'].includes(role)) throw new TypeError('Unsupported employee role');
+    if (userId === actorId && role !== 'admin') throw new TypeError('You cannot change your own administrator role');
+    return database.transaction(async tx => {
+      await tx.query("SELECT id FROM aza_app.users WHERE role='admin' AND active=TRUE FOR UPDATE");
+      const current = await tx.one("SELECT id,role,active FROM aza_app.users WHERE id=$1 FOR UPDATE", [userId]);
+      if (!current || !['staff','admin'].includes(current.role) || !current.active) return null;
+      if (current.role === 'admin' && role !== 'admin') {
+        const admins = await tx.many("SELECT id FROM aza_app.users WHERE role='admin' AND active=TRUE FOR UPDATE");
+        if (admins.length <= 1) throw new Error('LAST_ACTIVE_ADMIN');
+      }
+      const updated = await tx.one("UPDATE aza_app.users SET name=$2,phone=$3,role=$4 WHERE id=$1 RETURNING id,name,email,phone,role,active,created_at", [userId,cleanName,cleanPhone,role]);
+      await audit.recordInTransaction(tx, { actorUserId: actorId, action: 'staff.updated', entityType: 'user', entityId: userId, details: { role } });
+      return updated;
+    });
+  }
+
+  async function deactivateStaff(id, actorUserId) {
+    const userId = Number(id), actorId = Number(actorUserId);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isSafeInteger(actorId) || actorId <= 0) throw new TypeError('Valid user and actor IDs are required');
+    if (userId === actorId) throw new TypeError('You cannot deactivate your own account');
+    return database.transaction(async tx => {
+      await tx.query("SELECT id FROM aza_app.users WHERE role='admin' AND active=TRUE FOR UPDATE");
+      const current = await tx.one("SELECT id,role,active FROM aza_app.users WHERE id=$1 FOR UPDATE", [userId]);
+      if (!current || !['staff','admin'].includes(current.role) || !current.active) return false;
+      if (current.role === 'admin') {
+        const admins = await tx.many("SELECT id FROM aza_app.users WHERE role='admin' AND active=TRUE FOR UPDATE");
+        if (admins.length <= 1) throw new Error('LAST_ACTIVE_ADMIN');
+      }
+      await tx.query('UPDATE aza_app.users SET active=FALSE WHERE id=$1', [userId]);
+      await tx.query('DELETE FROM aza_app.sessions WHERE user_id=$1', [userId]);
+      await audit.recordInTransaction(tx, { actorUserId: actorId, action: 'staff.deactivated', entityType: 'user', entityId: userId, details: { previousRole: current.role, sessionsRevoked: true } });
+      return true;
+    });
+  }
+
   async function createSession({ tokenHash, csrfToken, userId = null, expiresAt } = {}) {
     if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(tokenHash)) throw new TypeError('A SHA-256 session token hash is required');
     if (typeof csrfToken !== 'string' || csrfToken.length < 24 || csrfToken.length > 256) throw new TypeError('A CSRF token is required');
@@ -216,7 +265,7 @@ async function getUserById(id) {
   }
 
   return Object.freeze({
-    createUser, createUserWithSession, getUserByEmail, getUserById, listCustomers, updateProfile, updatePasswordHash, updatePasswordHashAndRevokeSessions,
+    createUser, createUserWithSession, getUserByEmail, getUserById, listCustomers, listStaff, updateStaff, deactivateStaff, updateProfile, updatePasswordHash, updatePasswordHashAndRevokeSessions,
     createSession, getSession, deleteSession, deleteUserSessions, deleteOtherUserSessions, deleteExpiredSessions
   });
 }
