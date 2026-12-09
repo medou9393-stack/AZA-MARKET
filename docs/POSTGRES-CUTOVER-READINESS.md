@@ -1,0 +1,43 @@
+# PostgreSQL cutover readiness
+
+## Current state
+
+- The PostgreSQL schema, adapter, repositories, auth service, async session middleware, and isolated authentication routes are implemented on the work branch.
+- The async auth routes are tested independently but are intentionally not mounted in `server.js`.
+- The live Express application remains SQLite-backed. Do not set a database-mode flag or point the production app at PostgreSQL until the request lifecycle and all route dependencies have been migrated and tested.
+- No Supabase/public-schema migration or live database write is part of this work.
+
+## Why auth-only mounting is unsafe
+
+The current `server.js` still contains roughly 79 direct `db.prepare(...)` call sites. They cover:
+
+1. Request bootstrap: sessions, user hydration, unread notification counts, and active categories.
+2. Storefront: featured products, catalog search, product detail, recommendations, and public order tracking.
+3. Account: order history/details, payments, notifications, profile, password, and order cancellation/final-price responses.
+4. Admin catalog and inventory: product/category management, stock adjustments, movement history, and low-stock views.
+5. Orders: order queues, preparation/review, picking, ready/delivery/delivery confirmation, and related order events/items.
+6. POS: sales, sale details, line items, and returns.
+7. Suppliers and purchasing: supplier records, supplier payments, purchase lists and receiving.
+8. Customer accounts and balances: customer list, payment ledger, charges, and account balances.
+9. Expenses and reporting: expense CRUD and summary/report queries.
+10. Health/readiness: SQLite-specific probes and table checks.
+
+Changing only the session store would make PostgreSQL user IDs flow into SQLite account and commerce queries. This could show incorrect accounts or mutate the wrong records. It would also leave request locals and CSRF/session behavior split across two databases.
+
+## Required cutover sequence
+
+1. Build an async request-context loader for categories, notifications, and user/session data using PostgreSQL repositories.
+2. Migrate storefront read routes and templates to the PostgreSQL catalog repository; add browser tests for search, detail, and category navigation.
+3. Migrate customer account/order/payment/notification routes and verify ownership checks end to end.
+4. Migrate admin catalog and stock operations; preserve audit records and transactional stock invariants.
+5. Migrate order lifecycle, picking/final-price approval, POS, returns, supplier/purchase, customer ledger, expenses, and reports.
+6. Replace SQLite-specific health/readiness and backup assumptions with database-aware implementations.
+7. Add an explicit opt-in runtime mode only after all route groups pass isolated PostgreSQL integration and browser tests.
+8. Perform a separately approved, read-only reconciliation of the target database, then a separately approved migration and deployment plan. Never auto-delete existing public-schema data.
+
+## Authentication modules
+
+- `postgres-auth-middleware.js`: async cookie/session resolution and guest-session creation.
+- `postgres-auth-routes.js`: login, registration, logout, profile, and password routes.
+- Both are dependency-injected and tested without mounting into the current SQLite application.
+- The route stack must be mounted after the PostgreSQL session middleware and CSRF guard, and only after the rest of the application has a consistent PostgreSQL request/data boundary.
