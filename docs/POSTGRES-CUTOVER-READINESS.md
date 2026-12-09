@@ -124,3 +124,24 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - Added an administrative category query that can include inactive categories, plus a product detail query for edit workflows.
 - Exposed staff/admin-gated API routes for category lists and individual product details; existing product/category mutations remain audited and inventory remains separate from catalog editing.
 - Tests cover active/inactive category filtering and the new API route dispatch.
+
+## Runtime bootstrap audit (2026-12-09)
+
+A follow-up review of the live entry point, package manifest, Docker image, environment example, and CI workflow confirms additional blockers that must be resolved before any PostgreSQL runtime switch:
+
+- `server.js` imports `./database` at process startup. `database.js` immediately creates the SQLite data directories, opens the SQLite file, applies SQLite schema upgrades, and exports synchronous database operations. This happens before any route can be delegated to the isolated PostgreSQL router.
+- `server.js` still owns the global SQLite session creation/resolution, CSRF handling, request locals, SQLite health probes, scheduled SQLite backup, and the complete legacy route set. Mounting the PostgreSQL router alongside these handlers would not replace those dependencies and would create competing route/session/data boundaries.
+- `package.json` does not declare the `pg` driver. The PostgreSQL CI job installs `pg` into a temporary directory solely for the isolated integration test via `NODE_PATH`; that does not make the driver available to a deployed application.
+- `postgres-runtime.js` accepts an injected pool and deliberately does not create or own it. There is not yet a production pool/bootstrap module, validated PostgreSQL environment configuration, connection timeout/retry policy, or graceful pool shutdown lifecycle.
+- `.env.example` currently documents SQLite and optional object-storage settings, but no PostgreSQL connection configuration. The Docker image still starts `server.js` and its health check targets the SQLite-backed `/health` route.
+
+### Safe next implementation sequence
+
+1. Keep the live app on SQLite. Do not add a runtime flag or mount the isolated router as a partial workaround.
+2. Design and test a standalone PostgreSQL bootstrap module that validates configuration, lazily creates a bounded pool, verifies connectivity, and closes the pool on graceful shutdown. Keep secrets out of logs and never provide a service-role key to browser code.
+3. Decide and review the runtime dependency strategy for `pg` (application dependency and lockfile update) before changing the Docker image or deployment configuration.
+4. Build a dedicated integration harness that starts the complete PostgreSQL runtime with real Express middleware and a disposable PostgreSQL database, then tests session cookies, guest sessions, CSRF (including multipart upload handling), login/logout, static assets, error handling, readiness, and shutdown.
+5. Only after route/template parity and those tests are complete should the entry point be refactored to select one coherent database runtime. SQLite initialization must not run in PostgreSQL mode, and PostgreSQL sessions must never coexist with SQLite commerce routes.
+6. Keep production deployment, Supabase DDL/DML, data migration, and `main` merge as separate approval gates.
+
+These are newly documented release blockers, not a claim that the PostgreSQL runtime is production-ready. The PostgreSQL schema CI job remains a disposable test only; it does not connect to the owner's Supabase project.
