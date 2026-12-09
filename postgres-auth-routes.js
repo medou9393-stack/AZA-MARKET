@@ -46,6 +46,14 @@ function createPostgresAuthRouter({
   const clearSessionCookie = res => res.clearCookie(COOKIE_NAME, { path: '/' });
   const validMoroccanPhone = phone => /^(\+212|0)[5-7]\d{8}$/.test(phone);
 
+  router.get('/login', (req, res) => res.render('login', {
+    title: 'تسجيل الدخول', error: null, next: safeNext(req.query?.next)
+  }));
+
+  router.get('/register', (_req, res) => res.render('register', {
+    title: 'إنشاء حساب', error: null
+  }));
+
   router.post('/login', authRateLimit, asyncRoute(async (req, res) => {
     const result = await authService.login({
       email: String(req.body?.email || '').trim().toLowerCase(),
