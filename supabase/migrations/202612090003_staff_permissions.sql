@@ -3,7 +3,7 @@ ALTER TABLE aza_app.users
   ADD COLUMN IF NOT EXISTS permissions TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
 
 ALTER TABLE aza_app.users
-  ALTER COLUMN permissions SET DEFAULT ARRAY['pos','cash']::TEXT[];
+  ALTER COLUMN permissions SET DEFAULT ARRAY[]::TEXT[];
 
 DO $body$ BEGIN
   IF NOT EXISTS (
