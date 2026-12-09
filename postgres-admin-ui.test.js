@@ -45,6 +45,11 @@ assert.match(admin.body, /keys:\['name_ar','type','quantity','stock_after','crea
 assert.doesNotMatch(admin.body, /keys:\['product_name','type','quantity'/);
 assert.match(admin.body, /data-edit-id/);
 assert.match(admin.body, /data-toggle-id/);
+assert.match(admin.body, /data-payment-id/);
+assert.match(admin.body, /data-receive-id/);
+assert.match(admin.body, /\/payments/);
+assert.match(admin.body, /\/receive/);
+assert.match(admin.body, /editorOverride\|\|createViews\[current\]/);
 assert.match(admin.body, /الحالة \(true أو false\)/);
 assert.match(admin.body, /data.active=String\(data.active\).toLowerCase\(\)==='true'/);
 assert.match(admin.body, /\/active/);
