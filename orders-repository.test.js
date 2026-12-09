@@ -146,8 +146,22 @@ async function main() {
     orderNumber: 'AZA-TEST-4', customerName: 'Test', phone: '0600000000',
     fulfillment: 'pickup', items: [{ productId: 1, quantity: 999 }]
   }), error => error.status === 409);
-  assert.equal(db.rollbackCount, 5);
-  assert.equal(db.state.orders.length, 2, 'failed orders leave no partial records');
+  await assert.rejects(repo.createOrder({
+    orderNumber: 'AZA-TEST-TINY', customerName: 'Test', phone: '0600000000',
+    fulfillment: 'pickup', items: [{ productId: 1, quantity: 0.0001 }]
+  }), error => error.status === 400);
+  await assert.rejects(repo.createOrder({
+    orderNumber: 'AZA-TEST-COMBINED', customerName: 'Test', phone: '0600000000',
+    fulfillment: 'pickup', items: [{ productId: 1, quantity: 600 }, { productId: 1, quantity: 400 }]
+  }), error => error.status === 400);
+  db.products[0].selling_price = 'not-a-number';
+  await assert.rejects(repo.createOrder({
+    orderNumber: 'AZA-TEST-PRICE', customerName: 'Test', phone: '0600000000',
+    fulfillment: 'pickup', items: [{ productId: 1, quantity: 1 }]
+  }), error => error.status === 409);
+  db.products[0].selling_price = '12.50';
+  assert.equal(db.rollbackCount, 8);
+  assert.equal(db.state.orders.length, 2, 'invalid quantities and catalog pricing leave no partial records');
   console.log('PASS PostgreSQL orders repository tests');
 }
 
