@@ -97,18 +97,24 @@ function createPostgresOperationsRouter({
     from: req.query.from || null, to: req.query.to || null,
     status: req.query.status || null, limit: req.query.limit
   })));
-  staffPost('/admin/api/sales', async (req, res) => send(res, await sales.createSale({
-    ...(req.body || {}), ...actor(req)
-  }), 201));
+  staffPost('/admin/api/sales', async (req, res) => {
+    const session = await cashRegister.getOpenSession();
+    if (!session) return res.status(409).json({ ok: false, error: 'Open a cash register shift before recording sales' });
+    return send(res, await sales.createSale({ ...(req.body || {}), cashSessionId: session.id, ...actor(req) }), 201);
+  });
   staffGet('/admin/api/sales/:id', async (req, res) => {
     const sale = await sales.getSale(req.params.id);
     if (!sale) return res.status(404).json({ ok: false, error: 'Sale not found' });
     return send(res, sale);
   });
-  staffPost('/admin/api/sales/:id/returns', async (req, res) => send(res, await sales.returnSale(
-    req.params.id, req.body?.productId, req.body?.quantity,
-    { restock: req.body?.restock !== false, reason: req.body?.reason || '', actorUserId: req.user.id }
-  ), 201));
+  staffPost('/admin/api/sales/:id/returns', async (req, res) => {
+    const session = await cashRegister.getOpenSession();
+    if (!session) return res.status(409).json({ ok: false, error: 'Open a cash register shift before recording cash returns' });
+    return send(res, await sales.returnSale(
+      req.params.id, req.body?.productId, req.body?.quantity,
+      { restock: req.body?.restock !== false, reason: req.body?.reason || '', cashSessionId: session.id, actorUserId: req.user.id }
+    ), 201);
+  });
 
   adminGet('/admin/api/suppliers', async (req, res) => send(res, await suppliers.listSuppliers({ includeInactive: true, limit: req.query.limit })));
   adminPost('/admin/api/suppliers', async (req, res) => send(res, await suppliers.createSupplier({ ...(req.body || {}), ...actor(req) }), 201));
