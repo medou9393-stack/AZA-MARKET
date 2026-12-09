@@ -26,7 +26,7 @@ function createAuditRepository(database) {
     return JSON.parse(encoded);
   }
 
-  async function record(input = {}) {
+  function normalizeEvent(input = {}) {
     const actorUserId = positiveId(input.actorUserId ?? input.actor_user_id, 'actor user id');
     const action = String(input.action || '').trim();
     const entityType = String(input.entityType ?? input.entity_type ?? '').trim();
@@ -38,13 +38,30 @@ function createAuditRepository(database) {
         (ipAddress != null && ipAddress.length > 64)) {
       throw Object.assign(new Error('Invalid audit event'), { status: 400 });
     }
-    return database.one(
+    return [actorUserId, action, entityType, entityId, JSON.stringify(details), ipAddress];
+  }
+
+  async function writeRecord(executor, input) {
+    if (!executor || typeof executor.one !== 'function') {
+      throw new TypeError('A PostgreSQL query executor is required');
+    }
+    return executor.one(
       `INSERT INTO aza_app.audit_log
        (actor_user_id,action,entity_type,entity_id,details,ip_address)
        VALUES ($1,$2,$3,$4,$5::jsonb,$6)
        RETURNING id,actor_user_id,action,entity_type,entity_id,details,ip_address,created_at`,
-      [actorUserId, action, entityType, entityId, JSON.stringify(details), ipAddress]
+      normalizeEvent(input)
     );
+  }
+
+  async function record(input = {}) {
+    return writeRecord(database, input);
+  }
+
+  // Use this inside an existing transaction so the audit entry commits or
+  // rolls back together with the business operation.
+  async function recordInTransaction(transaction, input = {}) {
+    return writeRecord(transaction, input);
   }
 
   async function list(options = {}) {
@@ -72,7 +89,7 @@ function createAuditRepository(database) {
     );
   }
 
-  return Object.freeze({ record, list });
+  return Object.freeze({ record, recordInTransaction, list });
 }
 
 module.exports = { createAuditRepository };
