@@ -61,6 +61,15 @@ async function main() {
     assert.equal(Number(inventory.reserved), 2);
     const saleDetail = await sales.getSale(sale.id);
     assert.equal(saleDetail.returns.length, 1);
+    await cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'in', amount: 5, reason: 'CI cash in', actorUserId: userId });
+    await cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'out', amount: 3, reason: 'CI cash out', actorUserId: userId });
+    const openCash = await cashRegister.getOpenSession();
+    assert.equal(Number(openCash.expected_cash), 102, 'expected cash includes opening float, net cash sales and manual movements');
+    assert.equal((await cashRegister.listMovements(cashSession.id)).length, 2);
+    const closedCash = await cashRegister.closeSession({ sessionId: cashSession.id, countedCash: 101, actorUserId: userId });
+    assert.equal(Number(closedCash.expected_cash), 102);
+    assert.equal(Number(closedCash.variance), -1);
+    await assert.rejects(() => cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'in', amount: 1, reason: 'closed shift', actorUserId: userId }), error => error.status === 409);
 
     const charge = await accounts.recordCharge(userId, { amount: 50, actorUserId: userId });
     assert.equal(Number(charge.balance), 50);
@@ -151,7 +160,8 @@ async function main() {
 
     console.log('PASS real PostgreSQL sales, returns, cash register reconciliation, customer payments, auth and purchase lifecycle integration');
   } finally {
-    if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);\n    if (userId !== null) await database.query('DELETE FROM aza_app.cash_sessions WHERE opened_by=$1', [userId]);
+    if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
+    if (userId !== null) await database.query('DELETE FROM aza_app.cash_sessions WHERE opened_by=$1', [userId]);\n    if (userId !== null) await database.query('DELETE FROM aza_app.cash_sessions WHERE opened_by=$1', [userId]);
     if (purchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [purchaseReference]);
     if (paidPurchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [paidPurchaseReference]);
     if (supplierId !== null) await database.query('DELETE FROM aza_app.supplier_payments WHERE supplier_id=$1', [supplierId]);
