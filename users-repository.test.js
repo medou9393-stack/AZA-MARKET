@@ -51,6 +51,21 @@ async function main() {
   assert.deepEqual(auditRows[0].details, { role: 'customer' });
   assert.ok(!calls[0].sql.includes('test@example.com'), 'email is parameterized');
 
+  await repo.createUser({
+    name: 'Warehouse Staff', email: 'warehouse@example.com', phone: '+212600000002',
+    passwordHash: 'another-scrypt-hash-with-length', role: 'staff', permissions: ['inventory.read','inventory.adjust'], actorUserId: 1
+  });
+  const staffInsert = calls.find(call => call.sql.includes('INSERT INTO aza_app.users') && call.values[4] === 'staff');
+  assert.deepEqual(staffInsert.values[6], ['inventory.read','inventory.adjust']);
+  await assert.rejects(() => repo.createUser({
+    name: 'Invalid Staff', email: 'invalid@example.com', phone: '+212600000003',
+    passwordHash: 'another-scrypt-hash-with-length', role: 'staff', permissions: ['root.access'], actorUserId: 1
+  }), /permission/);
+  await repo.listStaff();
+  assert.ok(calls.at(-1).sql.includes('permissions'), 'employee listing returns assigned permissions');
+  await repo.getUserByEmail('warehouse@example.com');
+  assert.ok(calls.at(-1).sql.includes('permissions'), 'login lookup returns assigned permissions');
+
   await assert.rejects(() => repo.createUser({ name: 'x', email: 'bad', phone: '1', passwordHash: 'scrypt-hash-with-sufficient-length' }), /name|email/);
   await assert.rejects(() => repo.createUser({ name: 'Test', email: 'a@b.com', phone: '1', passwordHash: 'scrypt-hash-with-sufficient-length', role: 'owner' }), /role/);
   assert.equal((await repo.getUserByEmail(' TEST@Example.COM ')).id, 12);
