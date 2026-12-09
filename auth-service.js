@@ -135,6 +135,7 @@ function createAuthService({
 
   return Object.freeze({
     createGuestSession,
+    register,
     login,
     resolveSession,
     logout,
