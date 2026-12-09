@@ -61,6 +61,16 @@ function createNotificationsRepository(database) {
     );
   }
 
+
+  async function countUnread(userId) {
+    const id = validUserId(userId);
+    const row = await database.one(
+      'SELECT COUNT(*)::int AS count FROM aza_app.notifications WHERE user_id=$1 AND read=FALSE',
+      [id]
+    );
+    return Number(row?.count || 0);
+  }
+
   async function markRead(notificationId, userId) {
     const id = Number(notificationId);
     const ownerId = validUserId(userId);
@@ -84,7 +94,7 @@ function createNotificationsRepository(database) {
     return { updated: Number(result.rowCount || 0) };
   }
 
-  return Object.freeze({ createNotification, listNotifications, markRead, markAllRead });
+  return Object.freeze({ createNotification, listNotifications, countUnread, markRead, markAllRead });
 }
 
 module.exports = { createNotificationsRepository };
