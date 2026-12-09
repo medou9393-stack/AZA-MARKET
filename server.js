@@ -679,6 +679,9 @@ app.use((err,req,res,_next) => {
 });
 
 dailyBackupIfNeeded();
+if (isProduction && developmentSecret) {
+  throw new Error('QR_SECRET must be configured with a unique random value before starting AZA MARKET in production.');
+}
 if (developmentSecret) console.warn('WARNING: QR_SECRET is not set. Configure it before production deployment.');
 app.listen(PORT,HOST,()=>console.log(`AZA MARKET running at http://${HOST}:${PORT}`));
 
