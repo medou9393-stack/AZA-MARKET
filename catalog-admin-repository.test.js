@@ -13,6 +13,7 @@ function fakeDatabase() {
     },
     async many(sql, values = []) {
       if (sql.includes('FROM aza_app.products p LEFT JOIN')) return state.products.slice(0, values[4] || 100);
+      if (sql.includes('FROM aza_app.categories')) return state.categories.filter(x => values[0] || x.active);
       throw new Error('Unexpected database.many: ' + sql);
     },
     async transaction(work) {
@@ -79,6 +80,8 @@ async function main() {
   const renamed = await repo.updateCategory(category.id, { nameAr: 'الفواكه', sortOrder: 2, actorUserId: 4 });
   assert.equal(renamed.name_ar, 'الفواكه');
   await repo.setCategoryActive(category.id, false, { actorUserId: 4 });
+  assert.equal((await repo.listCategories({ includeInactive: false })).length, 0);
+  assert.equal((await repo.listCategories({ includeInactive: true })).length, 1);
   await assert.rejects(repo.createCategory({ nameAr: 'خطأ', slug: 'Bad Slug' }), /Slug/);
 
   await repo.setCategoryActive(category.id, true, { actorUserId: 4 });
