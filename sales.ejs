@@ -1,4 +1,4 @@
-<%- include('../partials/admin-header') %>
+<%- include('admin-header') %>
 <div class="admin-toolbar"><div class="small muted"><%= sales.length %> عملية بيع</div><a class="btn btn-primary btn-sm" href="/admin/pos">+ نقطة البيع</a></div>
 <div class="table-wrap"><table><thead><tr><th>الإيصال</th><th>التاريخ</th><th>العميل</th><th>المجموع</th><th>مدفوع</th><th>الباقي</th><th>الربح</th><th>الحالة</th><th></th></tr></thead><tbody><% if(!sales.length){ %><tr><td colspan="9" class="text-center muted">لا توجد مبيعات بعد.</td></tr><% } %><% sales.forEach(s=>{ %><tr><td><a href="/admin/sales/<%= s.id %>"><b dir="ltr"><%= s.receipt_number %></b></a><% if(s.order_id){ %><div class="tiny muted">طلب أونلاين</div><% } %></td><td class="small muted"><%= datetime(s.created_at) %></td><td><%= s.customer_name||'عميل نقدي' %></td><td class="price"><%= mad(s.total) %></td><td><%= mad(s.paid) %></td><td><%= mad(s.change_amount) %></td><td class="green"><%= mad(s.gross_profit) %></td><td><span class="badge <%= s.status==='completed'?'paid':s.status==='returned'?'cancelled':'low' %>"><%= ({completed:'مكتمل',returned:'مرتجع',partial_return:'إرجاع جزئي'})[s.status] %></span></td><td><a class="btn btn-outline btn-sm" href="/admin/sales/<%= s.id %>">عرض</a></td></tr><% }) %></tbody></table></div>
-<%- include('../partials/admin-footer') %>
+<%- include('admin-footer') %>
