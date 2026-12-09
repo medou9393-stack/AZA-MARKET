@@ -78,6 +78,9 @@ async function main() {
   assert.equal(denied.statusCode, 403);
   assert.equal(calls.length, callsBeforeDenied, 'unauthorized customers cannot change order preparation');
 
+  const scannerDenied = await invoke(router, '/admin/api/orders/scan', { user: { id: 10, role: 'staff', permissions: ['orders'] }, body: { token: qrToken } });
+  assert.equal(scannerDenied.statusCode, 403, 'order permission does not implicitly grant QR handover permission');
+
   const invalidQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: 'forged.token' } });
   assert.equal(invalidQr.statusCode, 400);
   assert.equal(invalidQr.body.ok, false);
