@@ -29,7 +29,8 @@ async function invoke(router, path, req = {}) {
   await handler({
     path: req.path || path,
     params: req.params || {},
-    query: req.query || {}
+    query: req.query || {},
+    user: req.user || null
   }, res, error => { forwarded = error || 'next'; });
   return { res, forwarded };
 }
@@ -52,6 +53,12 @@ async function main() {
   assert.equal(home.res.rendered.view, 'home');
   assert.equal(home.res.rendered.data.featured.length, 1);
   assert.equal(home.res.locals.categories[0].slug, 'fruits');
+
+  const guestCart = await invoke(router, '/cart', { path: '/cart' });
+  assert.equal(guestCart.res.rendered.view, 'cart');
+  assert.equal(guestCart.res.rendered.data.user, null);
+  const customerCart = await invoke(router, '/cart', { path: '/cart', user: { id: 7, name: 'Customer' } });
+  assert.equal(customerCart.res.rendered.data.user.id, 7);
 
   const listing = await invoke(router, '/products', {
     path: '/products', query: { q: 'تفاح', category: 'fruits', sort: 'price_asc' }
