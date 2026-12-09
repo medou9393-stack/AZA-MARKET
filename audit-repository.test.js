@@ -34,11 +34,16 @@ async function main() {
     actorUserId: 4, action: 'product.updated', entityType: 'product',
     entityId: 17, details: { changed: ['price'], source: 'admin' }, ipAddress: '127.0.0.1'
   });
+  const transactional = await repo.recordInTransaction(db, {
+    actorUserId: 4, action: 'product.stock_adjusted', entityType: 'product',
+    entityId: 17, details: { quantity: 3 }
+  });
+  assert.equal(transactional.action, 'product.stock_adjusted');
   assert.equal(created.actor_user_id, 4);
   assert.deepEqual(created.details, { changed: ['price'], source: 'admin' });
   await repo.record({ action: 'order.created', entityType: 'order', entityId: 22 });
   await repo.record({ actorUserId: 5, action: 'product.updated', entityType: 'product', entityId: 18 });
-  assert.equal((await repo.list()).length, 3);
+  assert.equal((await repo.list()).length, 4);
   assert.equal((await repo.list({ actorUserId: 4 })).length, 1);
   assert.equal((await repo.list({ action: 'product.updated', entityType: 'product' })).length, 2);
   assert.equal((await repo.list({ limit: 500 })).length, 3);
