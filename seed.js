@@ -1,7 +1,7 @@
 'use strict';
 
 const { db, transaction } = require('./database');
-const { hashPassword } = require('../lib/auth');
+const { hashPassword } = require('./auth');
 
 const categories = [
   ['الفواكه', 'Fruits', 'fruits', '🍊', '/images/category-fruits.jpg'],
