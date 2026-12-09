@@ -49,10 +49,11 @@ The audit repository is covered by automated tests and is now called atomically 
 - Expense creation (`expense.created`).
 - Purchase creation as received or draft (`purchase.received`, `purchase.draft_created`).
 - Receiving a draft purchase (`purchase.received`).
+- Supplier profile creation and updates (`supplier.created`, `supplier.updated`).
 - Supplier payments (`supplier.payment_recorded`).
 - Order creation (`order.created`).
 - Order confirmation and stock reservation (`order.confirmed`).
 - Order cancellation and reservation release (`order.cancelled`).
 - Order lifecycle transitions through preparation, pickup/delivery, and delivery completion (`order.status_changed`).
 
-These PostgreSQL repositories are still not connected to the Express routes or the running SQLite application. Supplier profile creation/updates remain future integration work. Order audit events are now written inside the same transaction as each order operation; failed order operations roll back their audit entries as well. The isolated baseline has not been applied to the live Supabase project. Do not expose audit listing to customers; it must be restricted to authorized administrators.
+These PostgreSQL repositories are still not connected to the Express routes or the running SQLite application. Supplier profile creation/updates and order audit events are written inside the same transaction as each business operation; failed operations roll back their audit entries as well. The isolated baseline has not been applied to the live Supabase project. Do not expose audit listing to customers; it must be restricted to authorized administrators.
