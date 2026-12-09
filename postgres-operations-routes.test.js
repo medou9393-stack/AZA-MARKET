@@ -1,0 +1,110 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createPostgresOperationsRouter } = require('./postgres-operations-routes');
+
+function fakeExpress() {
+  const routes = new Map();
+  return { Router() { return {
+    routes,
+    get(path, ...handlers) { routes.set('GET ' + path, handlers); },
+    post(path, ...handlers) { routes.set('POST ' + path, handlers); }
+  }; } };
+}
+
+async function invoke(router, key, req = {}) {
+  const handlers = router.routes.get(key);
+  assert.ok(handlers, 'missing route ' + key);
+  const res = {
+    statusCode: 200, body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.body = value; return this; }
+  };
+  let error;
+  const next = e => { if (e) error = e; };
+  for (const handler of handlers) {
+    await handler(req, res, next);
+    if (error || res.statusCode >= 400 || res.body) break;
+  }
+  if (error) throw error;
+  return res;
+}
+
+async function main() {
+  const calls = [];
+  const stub = name => new Proxy({}, { get(_target, method) {
+    return async (...args) => { calls.push([name, method, ...args]); return { method, args }; };
+  }});
+  const repos = {
+    catalog: stub('catalog'), inventory: stub('inventory'), sales: stub('sales'),
+    suppliers: stub('suppliers'), purchases: stub('purchases'),
+    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports')
+  };
+  const requireStaff = (req, res, next) => {
+    if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).json({ ok: false });
+    next();
+  };
+  const requireAdmin = (req, res, next) => {
+    if (!req.user || req.user.role !== 'admin') return res.status(403).json({ ok: false });
+    next();
+  };
+  const router = createPostgresOperationsRouter({ express: fakeExpress(), ...repos, requireStaff, requireAdmin });
+  const admin = { id: 2, role: 'admin', name: 'Admin' };
+  const staff = { id: 3, role: 'staff', name: 'Staff' };
+
+  let response = await invoke(router, 'POST /admin/api/products', { user: admin, body: { nameAr: 'تفاح' } });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[1], 'createProduct');
+  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+
+  response = await invoke(router, 'POST /admin/api/inventory/reserve', {
+    user: admin, body: { items: [{ productId: 1, quantity: 2 }] }
+  });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+
+  response = await invoke(router, 'POST /admin/api/sales', {
+    user: staff, body: { receiptNumber: 'AZA-POS-1', paid: 20, items: [{ productId: 1, quantity: 1 }] }
+  });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[1], 'createSale');
+  assert.equal(calls.at(-1)[2].actorUserId, staff.id);
+
+  response = await invoke(router, 'POST /admin/api/purchases', {
+    user: admin, body: { supplierId: 1, reference: 'PO-1', items: [{ productId: 1, quantity: 3, unitCost: 4 }] }
+  });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+
+  response = await invoke(router, 'POST /admin/api/purchases/:id/receive', {
+    user: admin, params: { id: '8' }
+  });
+  assert.equal(calls.at(-1)[1], 'receiveDraft');
+  assert.equal(calls.at(-1)[3], admin.id);
+
+  response = await invoke(router, 'POST /admin/api/expenses', {
+    user: admin, body: { title: 'كهرباء', amount: 120 }
+  });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+
+  response = await invoke(router, 'GET /admin/api/reports/summary', { user: admin, query: { from: '2026-12-01' } });
+  assert.equal(response.statusCode, 200);
+  assert.equal(calls.at(-1)[1], 'summary');
+
+  const before = calls.length;
+  response = await invoke(router, 'POST /admin/api/products', { user: staff, body: {} });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, before, 'staff cannot access admin-only catalog changes');
+
+  response = await invoke(router, 'POST /admin/api/sales', { user: { id: 4, role: 'customer' }, body: {} });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, before, 'customers cannot access POS');
+
+  console.log('PASS PostgreSQL operations API authorization and actor tests');
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
