@@ -76,7 +76,7 @@ function createUsersRepository(database) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail) return null;
     return database.one(
-      'SELECT id,name,email,phone,password_hash,role,address,balance,active,created_at FROM aza_app.users WHERE lower(email)=lower($1) LIMIT 1',
+      'SELECT id,name,email,phone,password_hash,role,permissions,address,balance,active,created_at FROM aza_app.users WHERE lower(email)=lower($1) LIMIT 1',
       [cleanEmail]
     );
   }
@@ -167,7 +167,7 @@ async function getUserById(id) {
     const q = String(query || '').trim().slice(0, 120);
     const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
     return database.many(
-      "SELECT id,name,email,phone,role,active,created_at FROM aza_app.users WHERE role IN ('staff','admin') AND ($1='' OR name ILIKE $2 OR email ILIKE $2 OR phone ILIKE $2) ORDER BY role DESC,name,id LIMIT $3",
+      "SELECT id,name,email,phone,role,permissions,active,created_at FROM aza_app.users WHERE role IN ('staff','admin') AND ($1='' OR name ILIKE $2 OR email ILIKE $2 OR phone ILIKE $2) ORDER BY role DESC,name,id LIMIT $3",
       [q, '%' + q + '%', safeLimit]
     );
   }
