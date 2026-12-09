@@ -69,9 +69,10 @@ async function main() {
   const pickingJson = await invoke(router, '/admin/picking/:id', { user: staff, params: { id: '8' }, body: { rows: [] }, headers: { accept: 'application/json' } });
   assert.equal(pickingJson.body.ok, true, 'picking action supports the PostgreSQL admin UI JSON workflow');
 
+  const callsBeforeDenied = calls.length;
   const denied = await invoke(router, '/admin/picking/:id', { user: { id: 9, role: 'customer' }, params: { id: '8' }, body: {} });
   assert.equal(denied.statusCode, 403);
-  assert.equal(calls.length, 3, 'unauthorized customers cannot change order preparation');
+  assert.equal(calls.length, callsBeforeDenied, 'unauthorized customers cannot change order preparation');
 
   const invalidQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: 'forged.token' } });
   assert.equal(invalidQr.statusCode, 400);
