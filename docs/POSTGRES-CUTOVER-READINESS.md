@@ -149,7 +149,7 @@ A follow-up review of the live entry point, package manifest, Docker image, envi
 - The integration test exercises database-independent liveness, database/schema readiness, guest-session creation and persistence, HttpOnly/SameSite cookie attributes, public storefront settings, CSRF rejection for a state-changing request, and logout revocation of the guest session.
 - CI runs this test after applying the isolated migrations and installing the PostgreSQL driver into its temporary test-only directory.
 - This is an integration harness, not a production bootstrap: it does not mount PostgreSQL into `server.js`, alter the live SQLite path, connect to the owner's Supabase project, or apply migrations outside the disposable CI database.
-- Full customer login/registration, multipart upload CSRF, static asset parity, graceful process shutdown, and route/template parity remain separate cutover gates.
+- Customer registration and login are now exercised end to end through the real Express router and disposable PostgreSQL database: guest-to-customer registration, password hashing, secure cookie flags, session rotation/revocation, invalid-password rejection, and case-insensitive email login all pass in CI. Duplicate-email and inactive-account scenarios, multipart upload CSRF, static asset parity, graceful process shutdown, and complete route/template parity remain separate gates.
 
 ### Safe next implementation sequence
 
