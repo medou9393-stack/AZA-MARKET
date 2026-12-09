@@ -66,6 +66,15 @@ function createOrdersRepository(database) {
     }
 
     return database.transaction(async tx => {
+      const storeSettings = await tx.one(
+        'SELECT delivery_fee_per_600,free_delivery_threshold,delivery_enabled,pickup_enabled FROM aza_app.store_settings WHERE id=1'
+      ) || { delivery_fee_per_600: 10, free_delivery_threshold: null, delivery_enabled: true, pickup_enabled: true };
+      if (fulfillment === 'delivery' && storeSettings.delivery_enabled === false) {
+        throw Object.assign(new Error('Delivery is currently unavailable'), { status: 409 });
+      }
+      if (fulfillment === 'pickup' && storeSettings.pickup_enabled === false) {
+        throw Object.assign(new Error('Store pickup is currently unavailable'), { status: 409 });
+      }
       const ids = items.map(item => item.productId);
       const products = await tx.many(
         'SELECT id, sku, name_ar, unit, selling_price, purchase_price, stock, reserved, active FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
@@ -91,7 +100,10 @@ function createOrdersRepository(database) {
       }
 
       const subtotal = round(snapshots.reduce((sum, item) => sum + item.price * item.quantity, 0));
-      const deliveryFee = fulfillment === 'delivery' ? Math.ceil(subtotal / 600) * 10 : 0;
+      const freeThreshold = storeSettings.free_delivery_threshold == null ? null : Number(storeSettings.free_delivery_threshold);
+      const feePer600 = Number(storeSettings.delivery_fee_per_600);
+      const deliveryFee = fulfillment !== 'delivery' ? 0
+        : (freeThreshold !== null && subtotal >= freeThreshold ? 0 : Math.ceil(subtotal / 600) * feePer600);
       const total = round(subtotal + deliveryFee);
       const order = await tx.one(
         `INSERT INTO aza_app.orders
