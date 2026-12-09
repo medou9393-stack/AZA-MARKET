@@ -600,14 +600,14 @@ function createOrdersRepository(database) {
           const stock = product ? Number(product.stock) : 0;
           const reserved = product ? Number(product.reserved) : 0;
           const extraNeeded = Math.max(0, quantity.actual - quantity.ordered);
-          if (!product || reserved < quantity.ordered || stock - reserved < extraNeeded || stock < quantity.actual) {
+          if (!product || reserved < quantity.actual || stock - reserved < extraNeeded || stock < quantity.actual) {
             throw Object.assign(new Error('Reserved or available stock is insufficient to complete order'), { status: 409, productId });
           }
         }
         for (const [productId, quantity] of quantities) {
           const product = byId.get(productId);
           const stock = Number(product.stock) - quantity.actual;
-          const reserved = Number(product.reserved) - quantity.ordered;
+          const reserved = Number(product.reserved) - quantity.actual;
           await tx.query(
             'UPDATE aza_app.products SET stock = $1, reserved = $2, updated_at = NOW() WHERE id = $3',
             [stock, reserved, productId]
