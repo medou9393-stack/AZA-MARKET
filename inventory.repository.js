@@ -60,7 +60,7 @@ async function listStockLevels({ lowStockOnly = false, limit = 500 } = {}) {
     if (reason.length < 3) throw Object.assign(new Error('A reason is required for stock adjustment'), { status: 400 });
     return database.transaction(async tx => {
       const rows = await tx.many(
-        'SELECT id, stock, reserved, active FROM aza_app.products WHERE id = $1 FOR UPDATE',
+        'SELECT id, stock, reserved, active, low_stock_threshold, name_ar FROM aza_app.products WHERE id = $1 FOR UPDATE',
         [id]
       );
       const product = rows[0];
@@ -76,6 +76,18 @@ async function listStockLevels({ lowStockOnly = false, limit = 500 } = {}) {
       if (delta === 0) return { productId: id, stock, reserved, available: stock - reserved, changed: false };
       await tx.query('UPDATE aza_app.products SET stock = $1, updated_at = NOW() WHERE id = $2', [counted, id]);
       await writeMovement(tx, id, 'adjustment', delta, counted, reserved, 'stocktake', null, reason);
+      const threshold = Number(product.low_stock_threshold);
+      const previousAvailable = stock - reserved;
+      const available = counted - reserved;
+      if (Number.isFinite(threshold) && previousAvailable > threshold && available <= threshold) {
+        await tx.query(
+          `INSERT INTO aza_app.notifications (user_id,type,title,message)
+           SELECT u.id,'stock',$1,$2 FROM aza_app.users u
+           WHERE u.active=TRUE AND (u.role='admin' OR
+             (u.role='staff' AND (u.permissions @> ARRAY['inventory.read']::text[] OR u.permissions @> ARRAY['inventory.adjust']::text[])))`,
+          ['تنبيه: مخزون منخفض — ' + String(product.name_ar || 'منتج'), 'وصل المخزون المتاح إلى ' + available + '، وهو عند أو أقل من حد التنبيه (' + threshold + ').']
+        );
+      }
       await audit.recordInTransaction(tx, {
         actorUserId, action: 'inventory.stock_count_adjusted', entityType: 'product', entityId: id,
         details: { previousStock: stock, countedStock: counted, delta, reserved, reason }
