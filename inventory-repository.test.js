@@ -29,7 +29,8 @@ function fakeDatabase(initialRows) {
         },
         async many(sql, values) {
           assert.match(sql, /FOR UPDATE/);
-          return values[0].map(id => state.get(Number(id))).filter(Boolean).sort((a, b) => a.id - b.id);
+          const ids = Array.isArray(values[0]) ? values[0] : [values[0]];
+          return ids.map(id => state.get(Number(id))).filter(Boolean).sort((a, b) => a.id - b.id);
         },
         async query(sql, values) {
           if (sql.startsWith('UPDATE aza_app.products')) {
@@ -93,6 +94,26 @@ async function main() {
   assert.equal(db.state.get(1).reserved, 2);
   assert.equal(db.movements.at(-1)[1], 'sale');
   assert.equal(db.auditRows.at(-1).action, 'inventory.fulfilled');
+
+  const adjusted = await repo.adjustStockCount(1, 9.5, { note: 'جرد فعلي', actorUserId: 7 });
+  assert.equal(adjusted.stock, 9.5);
+  assert.equal(adjusted.reserved, 2);
+  assert.equal(adjusted.available, 7.5);
+  assert.equal(adjusted.delta, 1.5);
+  assert.equal(db.movements.at(-1)[1], 'adjustment');
+  assert.equal(db.movements.at(-1)[2], 1.5);
+  assert.equal(db.auditRows.at(-1).action, 'inventory.stock_count_adjusted');
+  assert.equal(db.auditRows.at(-1).actor_user_id, 7);
+
+  const unchanged = await repo.adjustStockCount(1, 9.5, { note: 'مراجعة الجرد' });
+  assert.equal(unchanged.changed, false);
+  assert.equal(db.movements.at(-1)[1], 'adjustment', 'unchanged count creates no extra movement');
+
+  await assert.rejects(repo.adjustStockCount(1, 1, { note: 'فرق جرد' }), error => error.status === 409);
+  await assert.rejects(repo.adjustStockCount(1, -1, { note: 'فرق جرد' }), error => error.status === 400);
+  await assert.rejects(repo.adjustStockCount(1, 2, { note: 'x' }), error => error.status === 400);
+  await assert.rejects(repo.adjustStockCount(999, 1, { note: 'فرق جرد' }), error => error.status === 404);
+  assert.equal(db.rollbackCount, 5, 'invalid count attempts roll back without stock changes');
 
   await assert.rejects(repo.reserveItems([{ productId: 999, quantity: 1 }]), error => error.status === 404);
   await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0 }]), /Invalid product/);
