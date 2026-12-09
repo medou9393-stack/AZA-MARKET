@@ -16,7 +16,8 @@ function createExpensesRepository(database) {
   function validDate(value) {
     if (!value) return null;
     const s = String(value);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s + 'T00:00:00Z'))) throw fail('Invalid expense date');
+    const parsed = new Date(s + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== s) throw fail('Invalid expense date');
     return s;
   }
 
