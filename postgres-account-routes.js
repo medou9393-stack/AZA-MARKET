@@ -8,7 +8,7 @@ function createPostgresAccountRouter({
   requireAuth
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  if (!orders || typeof orders.listCustomerOrders !== 'function' || typeof orders.getCustomerOrder !== 'function' || typeof orders.cancelCustomerOrder !== 'function') {
+  if (!orders || typeof orders.listCustomerOrders !== 'function' || typeof orders.getCustomerOrder !== 'function' || typeof orders.cancelCustomerOrder !== 'function' || typeof orders.respondToFinalPrice !== 'function') {
     throw new TypeError('A PostgreSQL orders repository is required');
   }
   if (!notifications || typeof notifications.listNotifications !== 'function' || typeof notifications.markAllRead !== 'function') {
@@ -53,6 +53,16 @@ function createPostgresAccountRouter({
       qr: null
     });
   }));
+
+  router.post('/account/orders/:id/final-price', requireAuth, asyncRoute(async (req, res) => {
+    const decision = String(req.body?.decision || '');
+    if (!['approve', 'reject'].includes(decision)) {
+      return res.status(400).redirect('/account/orders/' + encodeURIComponent(req.params.id) + '?error=invalid_decision');
+    }
+    const result = await orders.respondToFinalPrice(req.params.id, req.user.id, decision === 'approve');
+    return res.redirect('/account/orders/' + encodeURIComponent(req.params.id) + (result.approved ? '?approved=1' : '?cancelled=1'));
+  }));
+
 
   router.post('/account/orders/:id/cancel', requireAuth, asyncRoute(async (req, res) => {
     await orders.cancelCustomerOrder(req.params.id, req.user.id);
