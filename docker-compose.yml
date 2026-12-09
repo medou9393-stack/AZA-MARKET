@@ -10,6 +10,9 @@ services:
       TZ: ${TZ:-Africa/Casablanca}
       DATA_DIR: /app/data
       QR_SECRET: ${QR_SECRET:?Set QR_SECRET in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      CUSTOMER_PASSWORD: ${CUSTOMER_PASSWORD:-}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:-}
       S3_BUCKET: ${S3_BUCKET:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
