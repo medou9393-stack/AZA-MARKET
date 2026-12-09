@@ -36,7 +36,8 @@ async function main() {
   const calls = [];
   const orders = {
     async listCustomerOrders(id, limit) { calls.push(['orders', id, limit]); return [{ id: 3 }]; },
-    async getCustomerOrder(id, owner) { calls.push(['detail', id, owner]); return owner === 7 ? { order: { id: 3, order_number: 'AZA-3' }, items: [], events: [] } : null; }
+    async getCustomerOrder(id, owner) { calls.push(['detail', id, owner]); return owner === 7 ? { order: { id: 3, order_number: 'AZA-3' }, items: [], events: [] } : null; },
+    async cancelCustomerOrder(id, owner) { calls.push(['cancel', id, owner]); return { status: 'CANCELLED' }; }
   };
   const notifications = {
     async listNotifications(id, options) { calls.push(['notifications', id, options]); return [{ id: 5, read: false }]; },
@@ -68,6 +69,10 @@ async function main() {
   const denied = await invoke(router, 'GET /account/orders/:id', { user: { id: 8 }, params: { id: '3' } });
   assert.equal(denied.statusCode, 404);
   assert.equal(denied.rendered.view, 'error');
+
+  const cancelled = await invoke(router, 'POST /account/orders/:id/cancel', { user: { id: 7 }, params: { id: '3' } });
+  assert.equal(cancelled.redirectTo, '/account/orders/3?cancelled=1');
+  assert.ok(calls.some(x => x[0] === 'cancel' && x[2] === 7));
 
   const read = await invoke(router, 'POST /account/notifications/read', { user: { id: 7 } });
   assert.equal(read.redirectTo, '/account#notifications');
