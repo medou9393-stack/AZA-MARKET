@@ -51,7 +51,7 @@ function buildEditor(item=null){
 const config=editorOverride||createViews[current];if(!config||!createButton)return;
 editingId=item?.id??null;editorTitle.textContent=editingId?'تعديل '+config.title.replace('إضافة ','') : config.title;editorFields.replaceChildren();editorError.textContent='';
 config.fields.forEach(([name,label,type,required])=>{const wrap=document.createElement('label');wrap.style.display='grid';wrap.style.gap='5px';wrap.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');input.name=name;if(type!=='textarea')input.type=type;input.required=Boolean(required);if(type==='number')input.step='any';if(name==='active')input.placeholder='true أو false';if(name==='itemsJson'){input.rows=7;input.dir='ltr';input.placeholder='[{"productId":1,"quantity":2,"unitCost":5},{"productId":2,"quantity":1.5,"unitCost":8}]';input.style.width='100%'}input.style.cssText='background:#080d0b;color:white;border:1px solid #405647;border-radius:8px;padding:10px;min-width:180px';if(item&&item[name]!=null)input.value=String(item[name]);wrap.append(input);editorFields.append(wrap)});
-if(current==='purchases'&&!editingId){const purchaseStatus=editorFields.querySelector('[name="status"]');if(purchaseStatus)purchaseStatus.value='draft';const itemsInput=editorFields.querySelector('[name="itemsJson"]');if(itemsInput)itemsInput.value='[{\"productId\":1,\"quantity\":1,\"unitCost\":0}]';}
+if(current==='purchases'&&!editingId){const purchaseStatus=editorFields.querySelector('[name="status"]');if(purchaseStatus)purchaseStatus.value='draft';}
 editor.hidden=false;
 }
 function openEditor(){buildEditor()}
