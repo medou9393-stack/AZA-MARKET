@@ -42,3 +42,12 @@ Do not simply replace `better-sqlite3` with `pg`, add a connection string, or po
 ## Current status
 
 No PostgreSQL driver has been added. No application code has been switched to PostgreSQL. No Supabase secrets are stored in the repository. Existing SQLite behavior remains the active implementation.
+
+
+## Users and sessions repository foundation
+
+A first isolated PostgreSQL users/sessions repository now exists in `users.repository.js`. It provides parameterized async operations for user creation and lookup, profile/password-hash updates, hashed-token session creation and lookup, session deletion, and expiry cleanup. Password hashing remains in the existing application auth module; the repository accepts only an already-derived password hash and never receives or stores a raw password. Session tokens are accepted only as SHA-256 hashes, not raw browser tokens.
+
+The isolated baseline adds a unique index on `lower(email)` so email uniqueness is case-insensitive, matching the current SQLite behavior. Repository tests cover validation, parameterization, session handling, and user lookups.
+
+This is a repository foundation only. It is deliberately not wired into Express, and no live Supabase schema or data was changed. The SQLite auth/session path remains active until all domain repositories, async route refactoring, auth/authorization tests, and migration rehearsals are complete.
