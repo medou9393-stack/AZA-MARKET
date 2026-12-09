@@ -28,6 +28,10 @@ function createPostgresStorefrontRouter({ express, catalog } = {}) {
     return res.render('home', { title: 'AZA MARKET | تسوق يومك بثقة', categories, featured });
   }));
 
+  router.get('/cart', (req, res) => res.render('cart', {
+    title: 'سلة التسوق', user: req.user || null
+  }));
+
   router.get('/products', asyncRoute(async (req, res) => {
     const q = String(req.query?.q || '').trim().slice(0, 120);
     const category = String(req.query?.category || '').trim().slice(0, 100);
