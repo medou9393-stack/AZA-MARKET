@@ -9,7 +9,7 @@ WHERE role = 'staff' AND permissions IS NULL;
 ALTER TABLE aza_app.users
   ALTER COLUMN permissions SET DEFAULT ARRAY['pos','cash']::TEXT[];
 
-DO $ BEGIN
+DO $body$ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
     WHERE conname = 'users_permissions_allowed'
@@ -23,4 +23,4 @@ DO $ BEGIN
         'customers.manage','expenses.manage','reports.view'
       ]::TEXT[]);
   END IF;
-END $;
+END $body$;
