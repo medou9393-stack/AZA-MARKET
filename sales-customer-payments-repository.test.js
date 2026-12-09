@@ -1,0 +1,132 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createSalesRepository } = require('./sales.repository');
+const { createCustomerPaymentsRepository } = require('./customer-payments.repository');
+
+function fakeDatabase() {
+  const state = {
+    users: [{ id: 7, role: 'customer', active: true, balance: 0 }],
+    products: [{ id: 1, name_ar: 'تفاح', unit: 'kg', stock: 10, reserved: 2, selling_price: 12, purchase_price: 7, active: true }],
+    sales: [], saleItems: [], returns: [], movements: [], audit: [], payments: []
+  };
+  let nextSale = 1, nextItem = 1, nextReturn = 1, nextPayment = 1, nextAudit = 1, rollbacks = 0;
+  const executor = {
+    async one(sql, values = []) {
+      if (sql.includes('FROM aza_app.users') && sql.includes('balance')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer') || null;
+      if (sql.includes('FROM aza_app.sales WHERE id=$1')) return state.sales.find(s => s.id === Number(values[0])) || null;
+      throw new Error('Unexpected database.one: ' + sql);
+    },
+    async many(sql, values = []) {
+      if (sql.includes('FROM aza_app.sales WHERE')) return state.sales.slice(0, values[3] || 100);
+      if (sql.includes('FROM aza_app.customer_payments')) return state.payments.filter(p => p.customer_id === Number(values[0]));
+      throw new Error('Unexpected database.many: ' + sql);
+    },
+    async transaction(work) {
+      const snapshot = structuredClone(state);
+      const tx = {
+        async one(sql, values = []) {
+          if (sql.startsWith('SELECT id FROM aza_app.users')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer' && u.active) || null;
+          if (sql.startsWith('SELECT id,balance FROM aza_app.users')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer' && u.active) || null;
+          if (sql.startsWith('INSERT INTO aza_app.sales')) {
+            const [receipt_number, customer_id, subtotal, discount, total, paid, change_amount, cost_total, gross_profit, payment_method] = values;
+            const row = { id: nextSale++, receipt_number, customer_id, subtotal, discount, total, paid, change_amount, cost_total, gross_profit, payment_method, status: 'completed' };
+            state.sales.push(row); return row;
+          }
+          if (sql.startsWith('INSERT INTO aza_app.audit_log')) {
+            const [actor_user_id, action, entity_type, entity_id, details, ip_address] = values;
+            const row = { id: nextAudit++, actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
+            state.audit.push(row); return row;
+          }
+          if (sql.startsWith('SELECT id,product_id,quantity,unit_price,unit_cost FROM aza_app.sale_items')) return state.saleItems.find(i => i.sale_id === Number(values[0]) && i.product_id === Number(values[1])) || null;
+          if (sql.startsWith('SELECT COALESCE(SUM(quantity)')) return { quantity: state.returns.filter(r => r.sale_id === Number(values[0]) && r.product_id === Number(values[1])).reduce((s,r) => s+r.quantity,0) };
+          if (sql.startsWith('INSERT INTO aza_app.sale_returns')) {
+            const [sale_id, product_id, quantity, amount, cost_amount, restock, reason] = values;
+            const row = { id: nextReturn++, sale_id, product_id, quantity, amount, cost_amount, restock, reason };
+            state.returns.push(row); return row;
+          }
+          if (sql.startsWith('SELECT id,stock,reserved FROM aza_app.products')) return state.products.find(p => p.id === Number(values[0])) || null;
+          if (sql.startsWith('SELECT COALESCE(SUM(amount)')) return { amount: state.returns.filter(r => r.sale_id === Number(values[0])).reduce((s,r) => s+r.amount,0) };
+          if (sql.startsWith('SELECT id,receipt_number,total,status FROM aza_app.sales')) return state.sales.find(s => s.id === Number(values[0])) || null;
+          if (sql.startsWith('INSERT INTO aza_app.customer_payments')) {
+            const [customer_id, amount, method, note] = values;
+            const row = { id: nextPayment++, customer_id, amount, method, note };
+            state.payments.push(row); return row;
+          }
+          throw new Error('Unexpected tx.one: ' + sql);
+        },
+        async many(sql, values = []) {
+          if (sql.includes('FROM aza_app.products')) return values[0].map(id => state.products.find(p => p.id === Number(id))).filter(Boolean);
+          throw new Error('Unexpected tx.many: ' + sql);
+        },
+        async query(sql, values = []) {
+          if (sql.startsWith('INSERT INTO aza_app.sale_items')) {
+            const [sale_id, product_id, name_snapshot, unit_snapshot, quantity, unit_price, unit_cost, line_total, line_cost] = values;
+            state.saleItems.push({ id: nextItem++, sale_id, product_id, name_snapshot, unit_snapshot, quantity, unit_price, unit_cost, line_total, line_cost });
+          } else if (sql.startsWith('UPDATE aza_app.products SET stock=')) {
+            const p = state.products.find(x => x.id === Number(values[1])); p.stock = values[0];
+          } else if (sql.startsWith('INSERT INTO aza_app.stock_movements')) {
+            state.movements.push({ values });
+          } else if (sql.startsWith('UPDATE aza_app.sales SET status=')) {
+            state.sales.find(s => s.id === Number(values[1])).status = values[0];
+          } else if (sql.startsWith('UPDATE aza_app.users SET balance=')) {
+            state.users.find(u => u.id === Number(values[1])).balance = values[0];
+          } else throw new Error('Unexpected tx.query: ' + sql);
+          return { rowCount: 1 };
+        }
+      };
+      try { return await work(tx); }
+      catch (error) { Object.assign(state, snapshot); rollbacks++; throw error; }
+    }
+  };
+  return { ...executor, state, get rollbacks() { return rollbacks; } };
+}
+
+async function main() {
+  const db = fakeDatabase();
+  const sales = createSalesRepository(db);
+  const accounts = createCustomerPaymentsRepository(db);
+  assert.throws(() => createSalesRepository({}), /transactional/);
+  assert.throws(() => createCustomerPaymentsRepository({}), /transactional/);
+
+  const sale = await sales.createSale({
+    receiptNumber: 'REC-TEST-001', customerId: 7, items: [
+      { productId: 1, quantity: 1 }, { productId: 1, quantity: 1 }
+    ], discount: 2, paid: 30, actorUserId: 9
+  });
+  assert.equal(sale.subtotal, 24);
+  assert.equal(sale.total, 22);
+  assert.equal(sale.change_amount, 8);
+  assert.equal(sale.items.length, 1, 'duplicate product lines are combined');
+  assert.equal(db.state.products[0].stock, 8);
+  assert.equal(db.state.movements.length, 1);
+  assert.equal(db.state.audit.at(-1).action, 'sale.created');
+  await assert.rejects(sales.createSale({ receiptNumber: 'REC-OVER', items: [{ productId: 1, quantity: 7 }], paid: 100 }), e => e.status === 409);
+  assert.equal(db.state.products[0].stock, 8, 'failed sale does not change stock');
+
+  const firstReturn = await sales.returnSale(sale.id, 1, 1, { reason: 'تجربة', restock: true, actorUserId: 9 });
+  assert.equal(firstReturn.amount, 12);
+  assert.equal(firstReturn.status, 'partial_return');
+  assert.equal(db.state.products[0].stock, 9);
+  await assert.rejects(sales.returnSale(sale.id, 1, 2), e => e.status === 409);
+  const finalReturn = await sales.returnSale(sale.id, 1, 1, { restock: false });
+  assert.equal(finalReturn.status, 'returned');
+  assert.equal(db.state.products[0].stock, 9, 'non-restocked returns do not increase inventory');
+  assert.equal(db.state.audit.filter(x => x.action === 'sale.returned').length, 2);
+  assert.equal((await sales.getSale(sale.id)).returns.length, 2);
+
+  const charge = await accounts.recordCharge(7, { amount: 100, actorUserId: 9 });
+  assert.equal(charge.balance, 100);
+  const payment = await accounts.recordPayment(7, { amount: 35, method: 'cash', note: 'تسديد', actorUserId: 9 });
+  assert.equal(payment.balance, 65);
+  assert.equal((await accounts.getBalance(7)).balance, 65);
+  assert.equal((await accounts.listPayments(7)).length, 1);
+  assert.equal(db.state.audit.filter(x => x.action === 'customer.charged').length, 1);
+  assert.equal(db.state.audit.filter(x => x.action === 'customer.payment_recorded').length, 1);
+  await assert.rejects(accounts.recordPayment(999, { amount: 5 }), e => e.status === 404);
+  await assert.rejects(accounts.recordCharge(7, { amount: -1 }), e => e.status === 400);
+  assert.equal(db.rollbacks, 3);
+  console.log('PASS PostgreSQL sales and customer payments repository tests');
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
