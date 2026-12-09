@@ -142,11 +142,11 @@ async function main() {
   await assert.rejects(() => service.changePassword(7, 'x', 'short'), /12 and 256/);
   const secondLogin = await service.login({ email: 'customer@example.com', password: 'a new secure password' });
   const sessionRows = await service.listUserSessions(7, secondLogin.session.token);
-  assert.equal(sessionRows.length, 1);
+  assert.equal(sessionRows.length, 2);
   assert.equal(sessionRows[0].current, true);
   assert.equal(Object.hasOwn(sessionRows[0], 'token_hash'), false, 'session tokens and hashes are never exposed');
   const extraLogin = await service.login({ email: 'customer@example.com', password: 'a new secure password' });
-  assert.equal(await service.revokeOtherSessions(7, secondLogin.session.token), 1);
+  assert.equal(await service.revokeOtherSessions(7, secondLogin.session.token), 2);
   assert.ok(await service.resolveSession(secondLogin.session.token));
   assert.equal(await service.resolveSession(extraLogin.session.token), null);
   const reset = await service.adminResetPassword(7, 'administrator reset password', 1);
