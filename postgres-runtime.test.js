@@ -35,7 +35,7 @@ async function main() {
   assert.ok(runtime.database);
   for (const name of [
     'catalog', 'catalogAdmin', 'inventory', 'orders', 'users', 'notifications',
-    'suppliers', 'purchases', 'sales', 'customerPayments', 'expenses', 'reports', 'cashRegister', 'audit'
+    'suppliers', 'purchases', 'sales', 'customerPayments', 'expenses', 'reports', 'cashRegister', 'audit', 'storeSettings'
   ]) assert.ok(runtime.repositories[name], 'missing repository ' + name);
 
   assert.equal(runtime.router.stack.length, 11);
