@@ -153,7 +153,7 @@ function createSalesRepository(database) {
   async function getSale(saleId) {
     const saleKey = id(saleId, 'sale id');
     const sale = await database.one(
-      'SELECT id,receipt_number,order_id,customer_id,subtotal,discount,delivery_fee,total,paid,change_amount,cost_total,gross_profit,payment_method,status,created_at FROM aza_app.sales WHERE id=$1',
+      'SELECT s.id,s.receipt_number,s.order_id,s.customer_id,u.name AS customer_name,u.phone AS customer_phone,s.subtotal,s.discount,s.delivery_fee,s.total,s.paid,s.change_amount,s.cost_total,s.gross_profit,s.payment_method,s.status,s.created_at FROM aza_app.sales s LEFT JOIN aza_app.users u ON u.id=s.customer_id WHERE s.id=$1',
       [saleKey]
     );
     if (!sale) return null;
