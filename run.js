@@ -71,7 +71,8 @@ function waitForServer() {
 async function run() {
   fs.rmSync(RUNTIME, { recursive: true, force: true });
   fs.mkdirSync(RUNTIME, { recursive: true });
-  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'test-only-secret', NODE_ENV: 'test' };
+  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'test-only-secret', NODE_ENV: 'test',
+    ADMIN_PASSWORD: 'test-admin-password-123', CUSTOMER_PASSWORD: 'test-customer-password-123', STAFF_PASSWORD: 'test-staff-password-123' };
   const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
