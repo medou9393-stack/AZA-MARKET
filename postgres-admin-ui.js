@@ -41,7 +41,7 @@ const createButton=document.getElementById('pg-create'),editor=document.getEleme
 const createViews={
 products:{title:'إضافة منتج',url:'/admin/api/products',fields:[['sku','SKU','text',true],['name_ar','اسم المنتج بالعربية','text',true],['name_fr','الاسم بالفرنسية','text'],['barcode','الباركود','text'],['category_id','رقم الفئة','number'],['purchase_price','ثمن الشراء','number'],['selling_price','ثمن البيع','number',true],['unit','الوحدة (piece/kg/gram/liter/box)','text',true],['low_stock_threshold','حد التنبيه للمخزون','number']]},
 categories:{title:'إضافة فئة',url:'/admin/api/categories',fields:[['name_ar','اسم الفئة بالعربية','text',true],['name_fr','الاسم بالفرنسية','text'],['slug','الرابط المختصر بالإنجليزية','text',true],['icon','الأيقونة','text'],['sort_order','الترتيب','number']]},
-suppliers:{title:'إضافة مورد',url:'/admin/api/suppliers',fields:[['name','اسم المورد','text',true],['phone','الهاتف','tel'],['address','العنوان','text'],['notes','ملاحظات','text']]},
+suppliers:{title:'إضافة مورد',url:'/admin/api/suppliers',fields:[['name','اسم المورد','text',true],['phone','الهاتف','tel'],['address','العنوان','text'],['notes','ملاحظات','text'],['active','الحالة (true أو false)','text']]},
 purchases:{title:'تسجيل مشتريات',url:'/admin/api/purchases',fields:[['supplierId','رقم المورد','number',true],['reference','مرجع الفاتورة','text',true],['productId','رقم المنتج','number',true],['quantity','الكمية','number',true],['unitCost','ثمن الوحدة','number',true],['paid','المبلغ المؤدى','number'],['status','الحالة (draft أو received)','text',true]]},
 expenses:{title:'إضافة مصروف',url:'/admin/api/expenses',fields:[['title','وصف المصروف','text',true],['category','التصنيف','text'],['amount','المبلغ بالدرهم','number',true],['expense_date','التاريخ','date'],['notes','ملاحظات','text']]}
 };
@@ -49,7 +49,7 @@ if(createButton)createButton.hidden=!createViews[current];
 function buildEditor(item=null){
 const config=createViews[current];if(!config||!createButton)return;
 editingId=item?.id??null;editorTitle.textContent=editingId?'تعديل '+config.title.replace('إضافة ','') : config.title;editorFields.replaceChildren();editorError.textContent='';
-config.fields.forEach(([name,label,type,required])=>{const wrap=document.createElement('label');wrap.style.display='grid';wrap.style.gap='5px';wrap.textContent=label;const input=document.createElement('input');input.name=name;input.type=type;input.required=Boolean(required&&!editingId);if(type==='number')input.step='any';input.style.cssText='background:#080d0b;color:white;border:1px solid #405647;border-radius:8px;padding:10px;min-width:180px';if(item&&item[name]!=null)input.value=String(item[name]);wrap.append(input);editorFields.append(wrap)});
+config.fields.forEach(([name,label,type,required])=>{const wrap=document.createElement('label');wrap.style.display='grid';wrap.style.gap='5px';wrap.textContent=label;const input=document.createElement('input');input.name=name;input.type=type;input.required=Boolean(required&&!editingId);if(type==='number')input.step='any';if(name==='active')input.placeholder='true أو false';input.style.cssText='background:#080d0b;color:white;border:1px solid #405647;border-radius:8px;padding:10px;min-width:180px';if(item&&item[name]!=null)input.value=String(item[name]);wrap.append(input);editorFields.append(wrap)});
 if(current==='purchases')editorFields.querySelector('[name="status"]').value='received';
 editor.hidden=false;
 }
@@ -61,6 +61,7 @@ editor.addEventListener('submit',async event=>{
 event.preventDefault();const config=createViews[current];if(!config)return;
 const data=Object.fromEntries(new FormData(editor).entries());
 for(const [key,value] of Object.entries(data)){if(value==='')delete data[key];else if(['supplierId','productId','quantity','unitCost','paid','category_id','purchase_price','selling_price','low_stock_threshold','sort_order','amount'].includes(key))data[key]=Number(value);}
+if(data.active!==undefined)data.active=String(data.active).toLowerCase()==='true';
 if(current==='purchases'){data.items=[{productId:data.productId,quantity:data.quantity,unitCost:data.unitCost}];delete data.productId;delete data.quantity;delete data.unitCost;}
 const token=document.querySelector('meta[name="csrf-token"]')?.content||'';
 editorError.textContent='جارٍ الحفظ…';
