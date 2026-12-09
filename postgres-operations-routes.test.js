@@ -51,23 +51,6 @@ async function main() {
   };
   const router = createPostgresOperationsRouter({ express: fakeExpress(), ...repos, requireStaff, requireAdmin });
   const admin = { id: 2, role: 'admin', name: 'Admin' };
-  response = await invoke(router, 'GET /admin/api/employees', { user: admin, query: { q: 'staff' } });
-  assert.equal(calls.at(-1)[1], 'listStaff');
-  response = await invoke(router, 'POST /admin/api/employees', { user: admin, body: { name: 'New Staff', email: 'new@example.com', phone: '+212600000001', password: 'long-secure-password', role: 'staff' } });
-  assert.equal(response.statusCode, 201);
-  assert.equal(calls.at(-1)[0], 'authService');
-  assert.equal(calls.at(-1)[1], 'createStaff');
-  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
-  response = await invoke(router, 'POST /admin/api/employees/:id', { user: admin, params: { id: '8' }, body: { name: 'Updated Staff', phone: '+212600000002', role: 'staff' } });
-  assert.equal(calls.at(-1)[1], 'updateStaff');
-  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
-  response = await invoke(router, 'POST /admin/api/employees/:id/deactivate', { user: admin, params: { id: '8' } });
-  assert.equal(calls.at(-1)[1], 'deactivateStaff');
-  assert.equal(calls.at(-1)[2], admin.id);
-  const beforeEmployeeRead = calls.length;
-  response = await invoke(router, 'GET /admin/api/employees', { user: staff });
-  assert.equal(response.statusCode, 403);
-  assert.equal(calls.length, beforeEmployeeRead);
   const staff = { id: 3, role: 'staff', name: 'Staff' };
 
   let response = await invoke(router, 'POST /admin/api/products', { user: admin, body: { nameAr: 'تفاح' } });
@@ -209,6 +192,23 @@ async function main() {
   assert.equal(calls.at(-1)[2].includeInactive, true);
 
   const before = calls.length;
+  response = await invoke(router, 'GET /admin/api/employees', { user: admin, query: { q: 'staff' } });
+  assert.equal(calls.at(-1)[1], 'listStaff');
+  response = await invoke(router, 'POST /admin/api/employees', { user: admin, body: { name: 'New Staff', email: 'new@example.com', phone: '+212600000001', password: 'long-secure-password', role: 'staff' } });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[0], 'authService');
+  assert.equal(calls.at(-1)[1], 'createStaff');
+  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+  response = await invoke(router, 'POST /admin/api/employees/:id', { user: admin, params: { id: '8' }, body: { name: 'Updated Staff', phone: '+212600000002', role: 'staff' } });
+  assert.equal(calls.at(-1)[1], 'updateStaff');
+  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+  response = await invoke(router, 'POST /admin/api/employees/:id/deactivate', { user: admin, params: { id: '8' } });
+  assert.equal(calls.at(-1)[1], 'deactivateStaff');
+  assert.equal(calls.at(-1)[2], admin.id);
+  const beforeEmployeeRead = calls.length;
+  response = await invoke(router, 'GET /admin/api/employees', { user: staff });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, beforeEmployeeRead);
   response = await invoke(router, 'POST /admin/api/products', { user: staff, body: {} });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, before, 'staff cannot access admin-only catalog changes');
