@@ -43,6 +43,7 @@ async function main() {
   await assert.rejects(repo.createExpense({ title: 'مصروف', amount: -5 }), error => error.status === 400);
   await assert.rejects(repo.listExpenses({ from: '2026-12-31', to: '2026-12-01' }), error => error.status === 400);
   await assert.rejects(repo.listExpenses({ from: 'not-a-date' }), error => error.status === 400);
+  await assert.rejects(repo.listExpenses({ from: '2026-02-31' }), error => error.status === 400);
   console.log('PASS PostgreSQL expenses repository tests');
 }
 
