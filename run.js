@@ -20,6 +20,9 @@ class Client {
   constructor() { this.cookie = ''; this.csrf = ''; }
   async request(pathname, options = {}) {
     const headers = { ...(options.headers || {}) };
+    // Node's fetch does not automatically attach a browser Origin header.
+    // Model a same-origin browser submission for multipart integration tests.
+    if (typeof FormData !== 'undefined' && options.body instanceof FormData && !headers.Origin) headers.Origin = BASE;
     if (this.cookie) headers.Cookie = this.cookie;
     if (this.csrf && options.csrf !== false) headers['X-CSRF-Token'] = this.csrf;
     if (options.form) {
