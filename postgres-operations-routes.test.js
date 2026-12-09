@@ -57,6 +57,18 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'createProduct');
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
 
+  response = await invoke(router, 'POST /admin/api/products/:id/active', {
+    user: admin, params: { id: '5' }, body: { active: false }
+  });
+  assert.equal(calls.at(-1)[1], 'setProductActive');
+  assert.equal(calls.at(-1)[4].actorUserId, admin.id);
+
+  response = await invoke(router, 'POST /admin/api/categories/:id/active', {
+    user: admin, params: { id: '2' }, body: { active: false }
+  });
+  assert.equal(calls.at(-1)[1], 'setCategoryActive');
+  assert.equal(calls.at(-1)[4].actorUserId, admin.id);
+
   response = await invoke(router, 'POST /admin/api/inventory/reserve', {
     user: admin, body: { items: [{ productId: 1, quantity: 2 }] }
   });
