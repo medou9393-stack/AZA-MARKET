@@ -90,7 +90,7 @@ function createPostgresRuntime({
     orderAdmin: createPostgresOrderAdminRouter({ express, orders: repositories.orders, requireStaff }),
     operations: createPostgresOperationsRouter({
       express, catalog: repositories.catalogAdmin, inventory: repositories.inventory,
-      sales: repositories.sales, suppliers: repositories.suppliers, purchases: repositories.purchases,
+      orders: repositories.orders, users: repositories.users, sales: repositories.sales, suppliers: repositories.suppliers, purchases: repositories.purchases,
       customerPayments: repositories.customerPayments, expenses: repositories.expenses,
       reports: repositories.reports, requireStaff, requireAdmin
     })
