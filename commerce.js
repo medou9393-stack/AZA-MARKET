@@ -148,12 +148,23 @@ function updatePicking(orderId, rows, actorName) {
 }
 
 function respondToFinalPrice(orderId, userId, approved) {
-  if (!approved) return cancelOrder(orderId, 'الزبون', 'رفض الزبون المبلغ النهائي بعد الوزن');
   return transaction(() => {
     const order = db.prepare('SELECT * FROM orders WHERE id=? AND user_id=?').get(orderId, userId);
     if (!order) throw Object.assign(new Error('الطلب غير موجود'), { status: 404 });
     if (order.customer_approval_status !== 'pending' || !['CONFIRMED', 'PREPARING'].includes(order.status)) {
       throw Object.assign(new Error('لا توجد موافقة معلقة على هذا الطلب'), { status: 409 });
+    }
+    if (!approved) {
+      const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
+      for (const item of items) {
+        db.prepare("UPDATE products SET reserved=MAX(0,reserved-?),updated_at=datetime('now') WHERE id=?")
+          .run(item.quantity_actual, item.product_id);
+        stockMovement(item.product_id, 'release', -item.quantity_actual, 'order', orderId, 'تحرير الحجز بعد رفض الثمن النهائي');
+      }
+      db.prepare("UPDATE orders SET status='CANCELLED',customer_approval_status='rejected',updated_at=datetime('now') WHERE id=?").run(orderId);
+      event(orderId, 'CANCELLED', 'رفض الزبون المبلغ النهائي بعد الوزن', 'الزبون');
+      notifyCustomer(orderId, 'تم إلغاء الطلب', 'تم إلغاء الطلب وتحرير المخزون بعد رفض المبلغ النهائي.');
+      return true;
     }
     db.prepare("UPDATE orders SET customer_approval_status='approved',customer_approved_at=datetime('now'),updated_at=datetime('now') WHERE id=?").run(orderId);
     event(orderId, 'PREPARING', `وافق الزبون على المبلغ النهائي ${order.total} درهم`, 'الزبون');
