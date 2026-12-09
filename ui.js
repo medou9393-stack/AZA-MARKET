@@ -17,6 +17,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 let server;
 let db;
 let browser;
+let serverOutput = '';
 
 function waitForServer() {
   return new Promise((resolve, reject) => {
@@ -27,7 +28,8 @@ function waitForServer() {
         const response = await fetch(BASE + '/health');
         if (response.ok) { clearInterval(timer); resolve(); }
       } catch (_) {}
-      if (tries > 80) { clearInterval(timer); reject(new Error('UI test server did not start')); }
+      if (server && server.exitCode !== null) { clearInterval(timer); reject(new Error(`UI test server exited (${server.exitCode}): ${serverOutput.slice(-5000)}`)); }
+      if (tries > 80) { clearInterval(timer); reject(new Error('UI test server did not start: ' + serverOutput.slice(-5000))); }
     }, 250);
   });
 }
@@ -35,11 +37,12 @@ function waitForServer() {
 async function run() {
   fs.rmSync(RUNTIME, { recursive: true, force: true });
   fs.mkdirSync(RUNTIME, { recursive: true });
-  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'ui-test-secret', NODE_ENV: 'test', ADMIN_PASSWORD: 'UiAdmin@12345', CUSTOMER_PASSWORD: 'UiCustomer@12345', STAFF_PASSWORD: 'UiStaff@12345' };
+  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), HOST: '127.0.0.1', QR_SECRET: 'ui-test-secret', NODE_ENV: 'test', ADMIN_PASSWORD: 'UiAdmin@12345', CUSTOMER_PASSWORD: 'UiCustomer@12345', STAFF_PASSWORD: 'UiStaff@12345' };
   const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  server.stderr.on('data', data => process.stderr.write(data));
+  server.stdout.on('data', data => { serverOutput += data.toString(); });
+  server.stderr.on('data', data => { serverOutput += data.toString(); process.stderr.write(data); });
   await waitForServer();
   db = new Database(DB_PATH);
 
