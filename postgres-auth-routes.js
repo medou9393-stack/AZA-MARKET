@@ -5,7 +5,7 @@ const SESSION_DAYS = 30;
 
 function safeNext(value, fallback = '/account') {
   const target = String(value || fallback);
-  return target.startsWith('/') && !target.startsWith('//') && !target.includes('\\\\')
+  return target.startsWith('/') && !target.startsWith('//') && !target.includes('\\')
     ? target : fallback;
 }
 
@@ -44,7 +44,7 @@ function createPostgresAuthRouter({
     res.locals.csrfToken = session.csrfToken;
   };
   const clearSessionCookie = res => res.clearCookie(COOKIE_NAME, { path: '/' });
-  const validMoroccanPhone = phone => /^(\\+212|0)[5-7]\\d{8}$/.test(phone);
+  const validMoroccanPhone = phone => /^(\+212|0)[5-7]\d{8}$/.test(phone);
 
   router.post('/login', authRateLimit, asyncRoute(async (req, res) => {
     const result = await authService.login({
@@ -64,12 +64,12 @@ function createPostgresAuthRouter({
   router.post('/register', authRateLimit, asyncRoute(async (req, res) => {
     const name = String(req.body?.name || '').trim();
     const email = String(req.body?.email || '').trim().toLowerCase();
-    const phone = String(req.body?.phone || '').replace(/[\\s-]/g, '');
+    const phone = String(req.body?.phone || '').replace(/[\s-]/g, '');
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const address = String(req.body?.address || '').trim();
     let error = null;
     if (name.length < 2 || name.length > 120) error = 'الاسم الكامل مطلوب.';
-    else if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) error = 'البريد الإلكتروني غير صحيح.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'البريد الإلكتروني غير صحيح.';
     else if (!validMoroccanPhone(phone)) error = 'رقم الهاتف المغربي غير صحيح.';
     else if (password.length < 12 || password.length > 256) error = 'كلمة المرور يجب أن تحتوي على 12 حرفاً على الأقل.';
     if (error) return res.status(400).render('register', { title: 'إنشاء حساب', error });
@@ -92,7 +92,7 @@ function createPostgresAuthRouter({
   router.post('/account/profile', asyncRoute(async (req, res) => {
     if (!req.user) return res.redirect('/login?next=%2Faccount');
     const name = String(req.body?.name || '').trim();
-    const phone = String(req.body?.phone || '').replace(/[\\s-]/g, '');
+    const phone = String(req.body?.phone || '').replace(/[\s-]/g, '');
     const address = String(req.body?.address || '').trim();
     if (name.length < 2 || name.length > 120 || !validMoroccanPhone(phone) || address.length > 1000) {
       return res.redirect('/account?error=invalid');
