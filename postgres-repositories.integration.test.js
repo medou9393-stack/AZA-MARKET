@@ -161,6 +161,7 @@ async function main() {
     console.log('PASS real PostgreSQL sales, returns, cash register reconciliation, customer payments, auth and purchase lifecycle integration');
   } finally {
     if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
+    if (userId !== null) await database.query('DELETE FROM aza_app.cash_movements WHERE session_id IN (SELECT id FROM aza_app.cash_sessions WHERE opened_by=$1)', [userId]);
     if (userId !== null) await database.query('DELETE FROM aza_app.cash_sessions WHERE opened_by=$1', [userId]);
     if (purchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [purchaseReference]);
     if (paidPurchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [paidPurchaseReference]);
