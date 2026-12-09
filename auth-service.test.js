@@ -10,6 +10,21 @@ async function main() {
   const calls = [];
   let nextToken = 0;
   const users = {
+    async createUser(input) {
+      if (records.has(input.email)) {
+        const error = new Error('duplicate');
+        error.code = '23505';
+        throw error;
+      }
+      const user = {
+        id: records.size + 1, name: input.name, email: input.email, phone: input.phone,
+        role: input.role, address: input.address, balance: 0, active: true,
+        password_hash: input.passwordHash
+      };
+      records.set(input.email, user);
+      const { password_hash, ...safeUser } = user;
+      return safeUser;
+    },
     async getUserByEmail(email) {
       calls.push(['getUserByEmail', email]);
       return records.get(email) || null;
