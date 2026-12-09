@@ -69,7 +69,7 @@ jobs:
         with:
           node-version: 22
       - name: Install temporary PostgreSQL driver
-        run: npm install --prefix /tmp/aza-market-pg --no-save pg express@^5.1.0
+        run: npm install --prefix /tmp/aza-market-pg --no-save pg express@^5.1.0 qrcode@^1.5.4
       - name: Test POS and customer payments against real PostgreSQL
         env:
           NODE_PATH: /tmp/aza-market-pg/node_modules
