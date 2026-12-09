@@ -35,6 +35,8 @@ function fakeDatabase() {
     },
     async many(sql, values = []) {
       if (sql.includes('FROM aza_app.products')) return values[0].map(id => state.products.find(p => p.id === Number(id))).filter(Boolean);
+      if (sql.includes('FROM aza_app.suppliers WHERE')) return state.suppliers.filter(s => values[0] === true || s.active === true).slice(0, values[1]);
+      if (sql.includes('FROM aza_app.supplier_payments')) return state.payments.filter(p => p.supplier_id === Number(values[0])).slice(0, values[1]);
       if (sql.includes('FROM aza_app.purchases p JOIN')) return state.purchases.filter(p => values[0] == null || p.supplier_id === values[0]).filter(p => values[1] == null || p.status === values[1]);
       throw new Error('Unexpected database.many: ' + sql);
     },
