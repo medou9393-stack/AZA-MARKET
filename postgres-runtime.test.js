@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { createPostgresRuntime } = require('./postgres-runtime');
+const { normalizePermissions, DEFAULT_STAFF_PERMISSIONS } = require('./staff-permissions');
 
 function fakeExpress() {
   return {
@@ -19,6 +20,10 @@ function fakeExpress() {
 
 async function main() {
   assert.throws(() => createPostgresRuntime({}), /Express/);
+  assert.deepEqual(normalizePermissions(undefined), [...DEFAULT_STAFF_PERMISSIONS]);
+  assert.deepEqual(normalizePermissions([]), []);
+  assert.deepEqual(normalizePermissions(['orders','orders']), ['orders']);
+  assert.throws(() => normalizePermissions(['root.access']), /permission/);
   const express = fakeExpress();
   const pool = { async connect() { return { async query() { return { rows: [], rowCount: 0 }; }, release() {} }; } };
   const csrf = (_req, _res, next) => next();
