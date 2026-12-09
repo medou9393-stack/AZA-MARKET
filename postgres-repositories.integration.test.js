@@ -43,6 +43,7 @@ async function main() {
       restock: true, reason: 'CI integration return', actorUserId: userId
     });
     assert.equal(returned.status, 'returned');
+    assert.equal(Number(returned.amount), 22, 'full return refunds the discounted sale total');
     inventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
     assert.equal(Number(inventory.stock), 10);
     assert.equal(Number(inventory.reserved), 2);
