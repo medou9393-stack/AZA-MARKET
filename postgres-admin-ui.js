@@ -46,6 +46,7 @@ suppliers:{title:'إضافة مورد',url:'/admin/api/suppliers',fields:[['name
 purchases:{title:'تسجيل مشتريات',url:'/admin/api/purchases',fields:[['supplierId','رقم المورد','number',true],['reference','مرجع الفاتورة','text',true],['productId','رقم المنتج','number',true],['quantity','الكمية','number',true],['unitCost','ثمن الوحدة','number',true],['paid','المبلغ المؤدى','number'],['status','الحالة (draft أو received)','text',true]]},
 expenses:{title:'إضافة مصروف',url:'/admin/api/expenses',fields:[['title','وصف المصروف','text',true],['category','التصنيف','text'],['amount','المبلغ بالدرهم','number',true],['expense_date','التاريخ','date'],['notes','ملاحظات','text']]}
 };
+if(createButton)createButton.hidden=!createViews[current];
 function openEditor(){
 const config=createViews[current];if(!config||!createButton)return;
 editorTitle.textContent=config.title;editorFields.replaceChildren();editorError.textContent='';
