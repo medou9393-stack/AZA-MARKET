@@ -90,3 +90,11 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - The middleware requires the PostgreSQL session middleware to have run first, avoids querying notification counts for guests, preserves pre-existing response locals, and forwards database errors.
 - Unit tests cover authenticated and guest requests, local values, middleware ordering, and database error propagation.
 - The module is not mounted in `server.js`; doing so before all remaining handlers and templates are switched would still mix PostgreSQL sessions with SQLite-backed routes.
+
+## PostgreSQL runtime composition (implemented, not activated)
+
+- Added `postgres-runtime.js` to wire the PostgreSQL pool adapter, all repositories, auth service, session middleware, request-context middleware, CSRF guard, and storefront/account/order/admin/operations routers into one isolated Express router.
+- The composition enforces middleware order: PostgreSQL session, async request context, CSRF, then application routes. It provides explicit authentication, staff, and admin guards.
+- A caller must provide a configured pool, Express, and CSRF middleware. The factory does not open connections during import, apply migrations, mutate Supabase, or mount itself into the live app.
+- Tests verify all repositories and routers are composed, middleware order is correct, and role guards reject unauthorized users.
+- The runtime remains unmounted. The live app still has SQLite-specific route handlers, templates, readiness checks, and backup logic; activating this router without replacing those paths would create split-brain behavior.
