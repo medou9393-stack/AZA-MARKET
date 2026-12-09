@@ -51,13 +51,13 @@ async function main() {
   };
   const router = createPostgresOperationsRouter({ express: fakeExpress(), ...repos, requireStaff, requireAdmin });
   const admin = { id: 2, role: 'admin', name: 'Admin' };
-  response = await invoke(router, 'GET /admin/api/audit', { user: admin, query: { q: 'cash', actor_id: '2', limit: '25' } });
+  let response = await invoke(router, 'GET /admin/api/audit', { user: admin, query: { q: 'cash', actor_id: '2', limit: '25' } });
   assert.equal(calls.at(-1)[0], 'audit');
   assert.equal(calls.at(-1)[1], 'list');
   assert.deepEqual(calls.at(-1)[2], { actorUserId: '2', action: null, entityType: null, query: 'cash', limit: '25' });
   const staff = { id: 3, role: 'staff', name: 'Staff' };
 
-  let response = await invoke(router, 'POST /admin/api/products', { user: admin, body: { nameAr: 'تفاح' } });
+  response = await invoke(router, 'POST /admin/api/products', { user: admin, body: { nameAr: 'تفاح' } });
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[1], 'createProduct');
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
