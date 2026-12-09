@@ -9,8 +9,8 @@
     "dev": "node --watch server.js",
     "seed": "node seed.js",
     "backup": "node backup.js",
-    "test": "node postgres-adapter.test.js && node run.js",
-    "test:postgres-adapter": "node postgres-adapter.test.js",
+    "test": "node postgres-adapter.test.js && node catalog-repository.test.js && node run.js",
+    "test:postgres-adapter": "node postgres-adapter.test.js && node catalog-repository.test.js",
     "test:ui": "node ui.js"
   },
   "engines": {
