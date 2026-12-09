@@ -6,10 +6,10 @@
  */
 function createPostgresOperationsRouter({
   express, catalog, inventory, orders, users, sales, suppliers, purchases, customerPayments,
-  expenses, reports, requireStaff, requireAdmin
+  expenses, reports, cashRegister, requireStaff, requireAdmin
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  const required = { catalog, inventory, orders, users, sales, suppliers, purchases, customerPayments, expenses, reports };
+  const required = { catalog, inventory, orders, users, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
@@ -24,6 +24,13 @@ function createPostgresOperationsRouter({
   const staffPost = (path, handler) => router.post(path, requireStaff, asyncRoute(handler));
   const actor = req => ({ actorUserId: req.user.id });
   const send = (res, data, status = 200) => res.status(status).json({ ok: true, data });
+
+  staffGet('/admin/api/cash/open', async (_req, res) => send(res, await cashRegister.getOpenSession()));
+  staffPost('/admin/api/cash/open', async (req, res) => send(res, await cashRegister.openSession({ openingCash: req.body?.openingCash, ...actor(req) }), 201));
+  staffPost('/admin/api/cash/movements', async (req, res) => send(res, await cashRegister.recordMovement({ ...req.body, ...actor(req) }), 201));
+  staffGet('/admin/api/cash/:id/movements', async (req, res) => send(res, await cashRegister.listMovements(req.params.id)));
+  staffPost('/admin/api/cash/:id/close', async (req, res) => send(res, await cashRegister.closeSession({ sessionId: req.params.id, countedCash: req.body?.countedCash, ...actor(req) })));
+  adminGet('/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
 
   // Catalog and stock are deliberately separate: catalog writes never accept stock.
   adminGet('/admin/api/products', async (req, res) => send(res, await catalog.listProducts({
