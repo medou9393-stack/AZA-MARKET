@@ -14,7 +14,7 @@ function fakeDatabase() {
   const executor = {
     async one(sql, values = []) {
       if (sql.includes('FROM aza_app.users') && sql.includes('balance')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer') || null;
-      if (sql.includes('FROM aza_app.sales WHERE id=$1')) return state.sales.find(s => s.id === Number(values[0])) || null;
+      if (sql.includes('FROM aza_app.sales WHERE id=$1') || sql.includes('FROM aza_app.sales s LEFT JOIN aza_app.users')) return state.sales.find(s => s.id === Number(values[0])) || null;
       throw new Error('Unexpected database.one: ' + sql);
     },
     async many(sql, values = []) {
