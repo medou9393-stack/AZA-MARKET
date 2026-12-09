@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { createPostgresOrderAdminRouter } = require('./postgres-order-admin-routes');
+const { makeOrderToken } = require('./qr');
 
 function fakeExpress() {
   const routes = new Map();
@@ -19,8 +20,9 @@ async function invoke(router, path, req = {}) {
   const handlers = router.routes.get(path);
   assert.ok(handlers);
   const res = {
-    statusCode: 200, redirectTo: null,
+    statusCode: 200, redirectTo: null, body: null,
     status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
     redirect(url) { this.redirectTo = url; return this; }
   };
   let error = null;
@@ -32,10 +34,13 @@ async function invoke(router, path, req = {}) {
 
 async function main() {
   const calls = [];
+  const qrToken = makeOrderToken(8);
+  let scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'pickup', status: 'READY_FOR_PICKUP' } };
   const orders = {
     async updatePicking(...args) { calls.push(['picking', ...args]); },
     async confirmOrder(...args) { calls.push(['confirm', ...args]); },
-    async advanceOrder(...args) { calls.push(['advance', ...args]); }
+    async advanceOrder(...args) { calls.push(['advance', ...args]); return { id: 8, status: 'DELIVERED' }; },
+    async getAdminOrder(id) { calls.push(['getAdminOrder', id]); return scanOrder; }
   };
   const requireStaff = (req, res, next) => {
     if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).redirect('/');
@@ -61,6 +66,24 @@ async function main() {
   const denied = await invoke(router, '/admin/picking/:id', { user: { id: 9, role: 'customer' }, params: { id: '8' }, body: {} });
   assert.equal(denied.statusCode, 403);
   assert.equal(calls.length, 3, 'unauthorized customers cannot change order preparation');
+
+  const invalidQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: 'forged.token' } });
+  assert.equal(invalidQr.statusCode, 400);
+  assert.equal(invalidQr.body.ok, false);
+
+  const mismatchedQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: makeOrderToken(9) } });
+  assert.equal(mismatchedQr.statusCode, 404, 'a valid signature for a different order cannot pass');
+
+  scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'pickup', status: 'PREPARING' } };
+  const earlyQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
+  assert.equal(earlyQr.statusCode, 409, 'QR cannot complete handover before pickup is ready');
+
+  scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'pickup', status: 'READY_FOR_PICKUP' } };
+  const handover = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
+  assert.equal(handover.body.ok, true);
+  assert.equal(calls.at(-1)[0], 'advance');
+  assert.equal(calls.at(-1)[1], 8);
+  assert.equal(calls.at(-1)[3], staff.id);
 
   console.log('PASS PostgreSQL staff order route tests');
 }
