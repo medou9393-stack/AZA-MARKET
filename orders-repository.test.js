@@ -105,7 +105,7 @@ async function main() {
     orderNumber: 'AZA-TEST-4', customerName: 'Test', phone: '0600000000',
     fulfillment: 'pickup', items: [{ productId: 1, quantity: 999 }]
   }), error => error.status === 409);
-  assert.equal(db.rollbackCount, 2);
+  assert.equal(db.rollbackCount, 3);
   assert.equal(db.state.orders.length, 1, 'failed orders leave no partial records');
   console.log('PASS PostgreSQL orders repository tests');
 }
