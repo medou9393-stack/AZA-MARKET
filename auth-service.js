@@ -16,7 +16,7 @@ function createAuthService({
   sessionDays = SESSION_DAYS,
   now = () => new Date()
 } = {}) {
-  const requiredMethods = ['createUser', 'getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'deleteUserSessions', 'updatePasswordHash', 'updateProfile'];
+  const requiredMethods = ['createUserWithSession', 'getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'deleteUserSessions', 'updatePasswordHashAndRevokeSessions', 'updateProfile'];
   if (!users || requiredMethods.some(method => typeof users[method] !== 'function')) {
     throw new TypeError('A compatible users repository is required');
   }
@@ -61,16 +61,24 @@ function createAuthService({
       return { ok: false, reason: 'invalid_registration' };
     }
     try {
-      const user = await users.createUser({
+      const token = tokenGenerator(32);
+      const csrfToken = tokenGenerator(24);
+      const expiresAt = new Date(now().getTime() + sessionDays * 86400000).toISOString();
+      const created = await users.createUserWithSession({
         name: cleanName,
         email: cleanEmail,
         phone: cleanPhone,
         address,
         passwordHash: passwordHasher(password),
-        role: 'customer'
+        tokenHash: tokenHasher(token),
+        csrfToken,
+        expiresAt
       });
-      const session = await issueSession(user.id);
-      return { ok: true, user, session };
+      return {
+        ok: true,
+        user: created.user,
+        session: Object.freeze({ token, csrfToken, expiresAt })
+      };
     } catch (error) {
       if (error && error.code === '23505') return { ok: false, reason: 'email_exists' };
       throw error;
@@ -128,9 +136,7 @@ function createAuthService({
     // intentionally restricted credential-bearing read.
     const credential = await users.getUserByEmail(user.email);
     if (!credential || !passwordVerifier(currentPassword, credential.password_hash)) return false;
-    const updated = await users.updatePasswordHash(userId, passwordHasher(newPassword));
-    if (updated) await users.deleteUserSessions(userId);
-    return updated;
+    return users.updatePasswordHashAndRevokeSessions(userId, passwordHasher(newPassword));
   }
 
   return Object.freeze({
