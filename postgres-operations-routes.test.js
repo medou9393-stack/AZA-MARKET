@@ -34,7 +34,7 @@ async function main() {
   const calls = [];
   let cashShiftOpen = true;
   const stub = name => new Proxy({}, { get(_target, method) {
-    return async (...args) => { calls.push([name, method, ...args]); if (name === 'cashRegister' && method === 'getOpenSession') return cashShiftOpen ? { id: 9 } : null; return { method, args }; };
+    return async (...args) => { calls.push([name, method, ...args]); if (name === 'cashRegister' && method === 'getOpenSession') return cashShiftOpen ? { id: 9 } : null; if (name === 'users' && method === 'getUserById') return { id: Number(args[0]), role: 'staff', active: true }; return { method, args }; };
   }});
   const repos = {
     catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), authService: stub('authService'), audit: stub('audit'), sales: stub('sales'),
