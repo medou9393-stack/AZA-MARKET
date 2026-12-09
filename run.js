@@ -182,6 +182,7 @@ async function run() {
     assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, beforeCancel - 10);
   });
 
+  const availableBeforeReservation = db.prepare('SELECT stock-reserved AS available FROM products WHERE id=1').get().available;
   const reservedOrder = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 5 }] });
   await admin.post(`/admin/orders/${reservedOrder.json.id}/action`, { action: 'confirm' });
   const reservedPos = await admin.json('/api/admin/pos', { items: [{ product_id: 1, quantity: 41 }], paid: 1000, discount: 0 });
@@ -190,7 +191,7 @@ async function run() {
     assert.equal(reservedPos.status, 409, reservedPos.text);
     assert.equal(duplicateReservedPos.status, 409, duplicateReservedPos.text);
     const product = db.prepare('SELECT stock,reserved FROM products WHERE id=1').get();
-    assert.equal(product.stock - product.reserved, 40);
+    assert.equal(product.stock - product.reserved, availableBeforeReservation - 5);
   });
 
   const oversell = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 999 }] });
