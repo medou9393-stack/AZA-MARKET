@@ -5,11 +5,11 @@
  * middleware and CSRF guard; never mount beside SQLite-backed admin handlers.
  */
 function createPostgresOperationsRouter({
-  express, catalog, inventory, orders, users, sales, suppliers, purchases, customerPayments,
+  express, catalog, inventory, orders, users, authService, sales, suppliers, purchases, customerPayments,
   expenses, reports, cashRegister, requireStaff, requireAdmin
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  const required = { catalog, inventory, orders, users, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister };
+  const required = { catalog, inventory, orders, users, authService, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
@@ -31,6 +31,41 @@ function createPostgresOperationsRouter({
   staffGet('/admin/api/cash/:id/movements', async (req, res) => send(res, await cashRegister.listMovements(req.params.id)));
   staffPost('/admin/api/cash/:id/close', async (req, res) => send(res, await cashRegister.closeSession({ sessionId: req.params.id, countedCash: req.body?.countedCash, ...actor(req) })));
   adminGet('/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
+
+  // Employee accounts retain the existing admin/staff role model.
+  adminGet('/admin/api/employees', async (req, res) => send(res, await users.listStaff({ query: req.query.q || '', limit: req.query.limit })));
+  adminPost('/admin/api/employees', async (req, res) => {
+    try {
+      const data = await authService.createStaff({ ...(req.body || {}), actorUserId: req.user.id });
+      return send(res, data, 201);
+    } catch (error) {
+      if (error?.code === '23505') return res.status(409).json({ ok: false, error: 'البريد الإلكتروني مسجل بالفعل' });
+      if (error instanceof TypeError) return res.status(400).json({ ok: false, error: error.message });
+      throw error;
+    }
+  });
+  adminPost('/admin/api/employees/:id', async (req, res) => {
+    try {
+      const employee = await users.updateStaff(req.params.id, { ...(req.body || {}), actorUserId: req.user.id });
+      if (!employee) return res.status(404).json({ ok: false, error: 'الموظف غير موجود أو غير نشط' });
+      return send(res, employee);
+    } catch (error) {
+      if (error?.message === 'LAST_ACTIVE_ADMIN') return res.status(409).json({ ok: false, error: 'يجب الاحتفاظ بمسؤول نشط واحد على الأقل' });
+      if (error instanceof TypeError) return res.status(400).json({ ok: false, error: error.message });
+      throw error;
+    }
+  });
+  adminPost('/admin/api/employees/:id/deactivate', async (req, res) => {
+    try {
+      const deactivated = await users.deactivateStaff(req.params.id, req.user.id);
+      if (!deactivated) return res.status(404).json({ ok: false, error: 'الموظف غير موجود أو غير نشط' });
+      return send(res, { deactivated: true });
+    } catch (error) {
+      if (error?.message === 'LAST_ACTIVE_ADMIN') return res.status(409).json({ ok: false, error: 'يجب الاحتفاظ بمسؤول نشط واحد على الأقل' });
+      if (error instanceof TypeError) return res.status(400).json({ ok: false, error: error.message });
+      throw error;
+    }
+  });
 
   // Catalog and stock are deliberately separate: catalog writes never accept stock.
   adminGet('/admin/api/products', async (req, res) => send(res, await catalog.listProducts({
