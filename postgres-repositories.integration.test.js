@@ -9,6 +9,7 @@ const { createUsersRepository } = require('./users.repository');
 const { createAuthService } = require('./auth-service');
 const { createSuppliersRepository } = require('./suppliers.repository');
 const { createPurchasesRepository } = require('./purchases.repository');
+const { createCashRegisterRepository } = require('./cash-register.repository');
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for PostgreSQL integration tests');
@@ -34,6 +35,9 @@ async function main() {
     productId = Number(product.id);
 
     const sales = createSalesRepository(database);
+    const cashRegister = createCashRegisterRepository(database);
+    const cashSession = await cashRegister.openSession({ openingCash: 100, actorUserId: userId });
+    assert.equal(cashSession.status, 'open');
     const accounts = createCustomerPaymentsRepository(database);
     const sale = await sales.createSale({
       receiptNumber, customerId: userId,
@@ -145,9 +149,9 @@ async function main() {
     assert.equal(await auth.logout(reauthenticated.session.token), true);
     assert.equal(await auth.resolveSession(reauthenticated.session.token), null);
 
-    console.log('PASS real PostgreSQL sales, returns, customer payments, auth and purchase lifecycle integration');
+    console.log('PASS real PostgreSQL sales, returns, cash register reconciliation, customer payments, auth and purchase lifecycle integration');
   } finally {
-    if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
+    if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);\n    if (userId !== null) await database.query('DELETE FROM aza_app.cash_sessions WHERE opened_by=$1', [userId]);
     if (purchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [purchaseReference]);
     if (paidPurchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [paidPurchaseReference]);
     if (supplierId !== null) await database.query('DELETE FROM aza_app.supplier_payments WHERE supplier_id=$1', [supplierId]);
