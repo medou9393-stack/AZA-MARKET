@@ -8,6 +8,7 @@ function fakeDatabase() {
   let nextCategory = 1, nextProduct = 1, nextAudit = 1;
   const db = {
     async one(sql, values = []) {
+      if (sql.includes('FROM aza_app.store_settings')) return { default_low_stock_threshold: '3.5' };
       if (sql.includes('FROM aza_app.products p LEFT JOIN')) return state.products.find(p => p.id === Number(values[0])) || null;
       throw new Error('Unexpected database.one: ' + sql);
     },
@@ -90,7 +91,7 @@ async function main() {
     purchasePrice: 5.25, sellingPrice: 8.5, actorUserId: 4
   });
   assert.equal(product.barcode, null);
-  assert.equal(product.stock, 0, 'catalog creation never bypasses inventory movements');
+  assert.equal(product.stock, 0, 'catalog creation never bypasses inventory movements');\n  assert.equal(product.low_stock_threshold, 3.5, 'new products inherit the central low-stock default');
   assert.equal(db.state.audits.at(-1).action, 'product.created');
   const changed = await repo.updateProduct(product.id, { sellingPrice: 9, actorUserId: 4 });
   assert.equal(changed.selling_price, 9);
