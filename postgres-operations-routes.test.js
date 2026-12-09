@@ -117,7 +117,6 @@ async function main() {
   assert.equal(response.statusCode, 200);
   assert.equal(calls.at(-1)[1], 'summary');
 
-  const before = calls.length;
   response = await invoke(router, 'GET /admin/api/products/:id', { user: admin, params: { id: '5' } });
   assert.equal(response.statusCode, 200);
   assert.equal(calls.at(-1)[1], 'getProduct');
@@ -127,6 +126,7 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'listCategories');
   assert.equal(calls.at(-1)[2].includeInactive, true);
 
+  const before = calls.length;
   response = await invoke(router, 'POST /admin/api/products', { user: staff, body: {} });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, before, 'staff cannot access admin-only catalog changes');
