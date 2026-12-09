@@ -63,5 +63,5 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - `orders.repository.js` now lists customer orders and loads a single order only when both order ID and authenticated user ID match. Item and event queries run only after that ownership check.
 - `postgres-account-routes.js` provides the account dashboard, owned order detail, and mark-all-notifications-read routes using the PostgreSQL order, notification, and customer-payment repositories.
 - The account page data is assembled asynchronously and reads the balance from the PostgreSQL customer ledger.
-- Tests cover account aggregation, order-detail ownership, denial of another customer's order, and notification read ownership.
+- Tests cover account aggregation, order-detail ownership, denial of another customer's order, and notification read ownership. Customer cancellation is also ownership-checked in the same row-locked transaction, and confirmed orders release their reservations before cancellation.
 - The account router remains isolated until PostgreSQL session/request locals, cart, profile/password, payment UI, cancellation, final-price approval, and all other server route groups can run consistently on PostgreSQL.
