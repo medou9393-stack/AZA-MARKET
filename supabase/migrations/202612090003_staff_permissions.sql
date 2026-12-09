@@ -1,0 +1,18 @@
+-- Fine-grained staff permissions. Admin accounts always bypass this list.
+ALTER TABLE aza_app.users
+  ADD COLUMN IF NOT EXISTS permissions TEXT[] NOT NULL DEFAULT ARRAY['pos','cash']::TEXT[];
+
+UPDATE aza_app.users
+SET permissions = ARRAY['pos','cash']::TEXT[]
+WHERE role = 'staff' AND permissions IS NULL;
+
+ALTER TABLE aza_app.users
+  ALTER COLUMN permissions SET DEFAULT ARRAY['pos','cash']::TEXT[];
+
+ALTER TABLE aza_app.users
+  ADD CONSTRAINT users_permissions_allowed
+  CHECK (permissions <@ ARRAY[
+    'cash','pos','orders','scanner','inventory.read','inventory.adjust',
+    'products.manage','categories.manage','suppliers.manage','purchases.manage',
+    'customers.manage','expenses.manage','reports.view'
+  ]::TEXT[]);
