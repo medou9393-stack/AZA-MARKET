@@ -31,12 +31,12 @@ function createPostgresOperationsRouter({
     active: req.query.active === 'true' ? true : req.query.active === 'false' ? false : null,
     limit: req.query.limit
   })));
-  adminPost('/admin/api/products', async (req, res) => send(res, await catalog.createProduct(req.body || {}), 201));
-  adminPost('/admin/api/products/:id', async (req, res) => send(res, await catalog.updateProduct(req.params.id, req.body || {})));
-  adminPost('/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true)));
-  adminPost('/admin/api/categories', async (req, res) => send(res, await catalog.createCategory(req.body || {}), 201));
-  adminPost('/admin/api/categories/:id', async (req, res) => send(res, await catalog.updateCategory(req.params.id, req.body || {})));
-  adminPost('/admin/api/categories/:id/active', async (req, res) => send(res, await catalog.setCategoryActive(req.params.id, req.body?.active === true)));
+  adminPost('/admin/api/products', async (req, res) => send(res, await catalog.createProduct({ ...(req.body || {}), ...actor(req) }), 201));
+  adminPost('/admin/api/products/:id', async (req, res) => send(res, await catalog.updateProduct(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  adminPost('/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true, req.user.id)));
+  adminPost('/admin/api/categories', async (req, res) => send(res, await catalog.createCategory({ ...(req.body || {}), ...actor(req) }), 201));
+  adminPost('/admin/api/categories/:id', async (req, res) => send(res, await catalog.updateCategory(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  adminPost('/admin/api/categories/:id/active', async (req, res) => send(res, await catalog.setCategoryActive(req.params.id, req.body?.active === true, req.user.id)));
 
   adminPost('/admin/api/inventory/reserve', async (req, res) => send(res, await inventory.reserveItems(req.body?.items, {
     ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
@@ -69,7 +69,7 @@ function createPostgresOperationsRouter({
     { restock: req.body?.restock !== false, reason: req.body?.reason || '', actorUserId: req.user.id }
   ), 201));
 
-  adminGet('/admin/api/suppliers', async (req, res) => send(res, await suppliers.listSuppliers({ query: req.query.q || '', active: null, limit: req.query.limit })));
+  adminGet('/admin/api/suppliers', async (req, res) => send(res, await suppliers.listSuppliers({ includeInactive: true, limit: req.query.limit })));
   adminPost('/admin/api/suppliers', async (req, res) => send(res, await suppliers.createSupplier({ ...(req.body || {}), ...actor(req) }), 201));
   adminPost('/admin/api/suppliers/:id', async (req, res) => send(res, await suppliers.updateSupplier(req.params.id, { ...(req.body || {}), ...actor(req) })));
   adminGet('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.listPayments(req.params.id, { limit: req.query.limit })));
