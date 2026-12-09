@@ -103,6 +103,13 @@ function createOrdersRepository(database) {
           fulfillment, subtotal, deliveryFee, total, String(input.notes || '').slice(0, 1000)]
       );
 
+      await tx.query(
+        `INSERT INTO aza_app.notifications (user_id,order_id,type,title,message)
+         SELECT u.id,$1,'order',$2,$3 FROM aza_app.users u
+         WHERE u.active=TRUE AND (u.role='admin' OR (u.role='staff' AND u.permissions @> ARRAY['orders']::text[]))`,
+        [order.id, 'طلب جديد رقم ' + order.order_number, 'توصل المتجر بطلب جديد. راجع قائمة الطلبات لمعالجته.']
+      );
+
       await audit.recordInTransaction(tx, {
         actorUserId: input.actorUserId ?? input.userId ?? input.user_id ?? null,
         action: 'order.created', entityType: 'order', entityId: order.id,
@@ -220,7 +227,7 @@ async function listCustomerOrders(userId, limit = 100) {
     }
     return database.transaction(async tx => {
       const order = await tx.one(
-        'SELECT id, order_number, status, qr_token FROM aza_app.orders WHERE id = $1 FOR UPDATE',
+        'SELECT id, order_number, status, qr_token, user_id FROM aza_app.orders WHERE id = $1 FOR UPDATE',
         [id]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
@@ -277,6 +284,12 @@ async function listCustomerOrders(userId, limit = 100) {
         "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'CONFIRMED',$2,$3)",
         [id, 'تم تأكيد الطلب وحجز المخزون', String(actorName || 'الإدارة').slice(0, 120)]
       );
+      if (order.user_id) {
+        await tx.query(
+          "INSERT INTO aza_app.notifications (user_id,order_id,type,title,message) VALUES ($1,$2,'order',$3,$4)",
+          [order.user_id, id, 'تم تأكيد طلبك', 'تم تأكيد الطلب ' + order.order_number + ' وحجز المنتجات.']
+        );
+      }
       await audit.recordInTransaction(tx, {
         actorUserId, action: 'order.confirmed', entityType: 'order', entityId: id,
         details: { from: 'NEW', to: 'CONFIRMED', itemCount: items.length }
@@ -580,7 +593,7 @@ async function listCustomerOrders(userId, limit = 100) {
     }
     return database.transaction(async tx => {
       const order = await tx.one(
-        'SELECT id, order_number, status, fulfillment, customer_approval_status FROM aza_app.orders WHERE id = $1 FOR UPDATE',
+        'SELECT id, order_number, status, fulfillment, customer_approval_status, user_id FROM aza_app.orders WHERE id = $1 FOR UPDATE',
         [id]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
@@ -659,6 +672,18 @@ async function listCustomerOrders(userId, limit = 100) {
         'INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,$2,$3,$4)',
         [id, nextStatus, nextStatus === 'DELIVERED' ? 'تم تسليم الطلب وخصم المخزون' : 'تم تحديث مرحلة الطلب', String(actorName || 'الإدارة').slice(0, 120)]
       );
+      if (order.user_id) {
+        const statusLabels = {
+          PREPARING: 'بدأ تحضير طلبك',
+          READY_FOR_PICKUP: 'طلبك واجد للاستلام من المتجر',
+          OUT_FOR_DELIVERY: 'طلبك خرج للتوصيل',
+          DELIVERED: 'تم تسليم طلبك بنجاح'
+        };
+        await tx.query(
+          "INSERT INTO aza_app.notifications (user_id,order_id,type,title,message) VALUES ($1,$2,'order',$3,$4)",
+          [order.user_id, id, statusLabels[nextStatus] || 'تحديث حالة الطلب', 'تم تحديث حالة الطلب ' + order.order_number + ' إلى ' + nextStatus + '.']
+        );
+      }
       await audit.recordInTransaction(tx, {
         actorUserId, action: 'order.status_changed', entityType: 'order', entityId: id,
         details: { from: order.status, to: nextStatus }
