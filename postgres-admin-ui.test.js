@@ -32,7 +32,7 @@ assert.match(staff.body, /data-view="cash"/);
 assert.match(staff.body, /صندوق الكاشير/);
 assert.match(staff.body, /pg-cash-open/);
 assert.match(staff.body, /pg-cash-close-form/);
-assert.match(staff.body, /cash_sessions/);
+assert.match(staff.body, /\/admin\/api\/cash\/open/);
 assert.match(staff.body, /data-view="pos"/);
 assert.match(staff.body, /نقطة البيع POS/);
 assert.match(staff.body, /pg-pos-search/);
