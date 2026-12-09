@@ -1,6 +1,6 @@
 'use strict';
 
-const { backup, DB_PATH, db } = require('../db/database');
+const { backup, DB_PATH, db } = require('./database');
 
 (async () => {
   try {
