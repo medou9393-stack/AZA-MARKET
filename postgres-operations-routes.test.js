@@ -73,7 +73,7 @@ async function main() {
     user: admin, body: { items: [{ productId: 1, quantity: 2 }] }
   });
   assert.equal(response.statusCode, 201);
-  assert.equal(calls.at(-1)[3].actorUserId, admin.id);
+  assert.equal(calls.at(-1)[4].actorUserId, admin.id);
 
   response = await invoke(router, 'GET /admin/api/orders', { user: staff, query: { status: 'NEW' } });
   assert.equal(response.statusCode, 200);
