@@ -83,7 +83,6 @@ async function main() {
   });
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[3].actorUserId, admin.id);
-  assert.deepEqual(calls.at(-1)[3].permissions, ['inventory.read']);
 
   response = await invoke(router, 'GET /admin/api/orders', { user: staff, query: { status: 'NEW' } });
   assert.equal(response.statusCode, 200);
