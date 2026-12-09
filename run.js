@@ -146,15 +146,31 @@ async function run() {
   const pickingForm = {};
   orderItems.forEach((item, i) => {
     pickingForm[`rows[${i}][id]`] = item.id;
-    pickingForm[`rows[${i}][actual]`] = item.quantity_ordered;
-    pickingForm[`rows[${i}][missing_reason]`] = '';
+    pickingForm[`rows[${i}][actual]`] = item.quantity_ordered - 1;
+    pickingForm[`rows[${i}][missing_reason]`] = 'الوزن الفعلي أقل من التقديري';
   });
   const picked = await admin.post(`/admin/picking/${orderId}`, pickingForm);
+  const customerOrderAfterWeighing = await customer.get(`/account/orders/${orderId}`);
+  const readyBeforeApproval = await admin.post(`/admin/orders/${orderId}/action`, { action: 'ready' });
+  const approval = await customer.post(`/account/orders/${orderId}/final-price`, { decision: 'approve' });
   const ready = await admin.post(`/admin/orders/${orderId}/action`, { action: 'ready' });
-  test('picking review and ready transition', () => {
-    assert.equal(picked.status, 302); assert.equal(ready.status, 302);
-    assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
+  test('changed weighed total requires customer approval before ready', () => {
+    assert.equal(picked.status, 302);
+    assert.equal(customerOrderAfterWeighing.status, 200);
+    assert.match(customerOrderAfterWeighing.text, /موافقتك مطلوبة على الثمن بعد الوزن/);
+    assert.equal(readyBeforeApproval.status, 302);
+    let order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    assert.equal(order.status, 'PREPARING');
+    assert.equal(order.customer_approval_status, 'pending');
+    assert.equal(order.total, p1.selling_price * 4);
+    assert.equal(approval.status, 302);
+    order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    assert.equal(order.customer_approval_status, 'approved');
+    assert.ok(order.customer_approved_at);
+    assert.equal(ready.status, 302);
+    assert.equal(order.status, 'PREPARING');
     assert.equal(db.prepare('SELECT COUNT(*) c FROM order_items WHERE order_id=? AND reviewed=0').get(orderId).c, 0);
+    assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
     assert.ok(db.prepare("SELECT COUNT(*) c FROM notifications WHERE order_id=? AND title LIKE '%جاهز%'").get(orderId).c >= 1);
   });
 
@@ -163,7 +179,7 @@ async function run() {
     assert.equal(handover.status, 200, handover.text);
     const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
     assert.equal(order.status, 'DELIVERED'); assert.equal(order.payment_status, 'paid'); assert.ok(order.handover_confirmed_at);
-    assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, p1.stock - 5);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, p1.stock - 4);
     assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, p1.reserved);
     assert.equal(db.prepare('SELECT COUNT(*) c FROM sales WHERE order_id=?').get(orderId).c, 1);
   });
