@@ -29,7 +29,20 @@ function createInventoryRepository(database) {
     return [...combined.entries()].sort((a, b) => a[0] - b[0]).map(([productId, quantity]) => ({ productId, quantity }));
   }
 
-  async function lockProducts(tx, items) {
+  
+  async function listMovements({ productId = null, limit = 100 } = {}) {
+    const key = productId == null || productId === '' ? null : Number(productId);
+    if (key !== null && (!Number.isSafeInteger(key) || key <= 0)) {
+      throw Object.assign(new Error('Invalid product id'), { status: 400 });
+    }
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
+    return database.many(
+      'SELECT m.id,m.product_id,p.name_ar,p.sku,m.type,m.quantity,m.stock_after,m.reserved_after,m.reference_type,m.reference_id,m.note,m.created_at FROM aza_app.stock_movements m LEFT JOIN aza_app.products p ON p.id=m.product_id WHERE ($1::bigint IS NULL OR m.product_id=$1) ORDER BY m.created_at DESC,m.id DESC LIMIT $2',
+      [key, safeLimit]
+    );
+  }
+
+async function lockProducts(tx, items) {
     const ids = items.map(item => item.productId);
     const rows = await tx.many(
       'SELECT id, stock, reserved, active FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
@@ -136,7 +149,7 @@ function createInventoryRepository(database) {
     });
   }
 
-  return Object.freeze({ reserveItems, releaseItems, fulfillItems });
+  return Object.freeze({ reserveItems, releaseItems, fulfillItems, listMovements });
 }
 
 module.exports = { createInventoryRepository };
