@@ -6,14 +6,14 @@
  */
 function createPostgresOperationsRouter({
   express, catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments,
-  expenses, reports, cashRegister, requireStaff, requireAdmin
+  expenses, reports, cashRegister, requireStaff, requireAdmin, requirePermission
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
   const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, audit };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
-  if (typeof requireStaff !== 'function' || typeof requireAdmin !== 'function') {
+  if (typeof requireStaff !== 'function' || typeof requireAdmin !== 'function' || typeof requirePermission !== 'function') {
     throw new TypeError('Staff and admin authorization middleware are required');
   }
   const router = express.Router();
@@ -22,15 +22,17 @@ function createPostgresOperationsRouter({
   const adminPost = (path, handler) => router.post(path, requireAdmin, asyncRoute(handler));
   const staffGet = (path, handler) => router.get(path, requireStaff, asyncRoute(handler));
   const staffPost = (path, handler) => router.post(path, requireStaff, asyncRoute(handler));
+  const permGet = (permission, path, handler) => router.get(path, requirePermission(permission), asyncRoute(handler));
+  const permPost = (permission, path, handler) => router.post(path, requirePermission(permission), asyncRoute(handler));
   const actor = req => ({ actorUserId: req.user.id });
   const send = (res, data, status = 200) => res.status(status).json({ ok: true, data });
 
-  staffGet('/admin/api/cash/open', async (_req, res) => send(res, await cashRegister.getOpenSession()));
-  staffPost('/admin/api/cash/open', async (req, res) => send(res, await cashRegister.openSession({ openingCash: req.body?.openingCash, ...actor(req) }), 201));
-  staffPost('/admin/api/cash/movements', async (req, res) => send(res, await cashRegister.recordMovement({ ...req.body, ...actor(req) }), 201));
-  staffGet('/admin/api/cash/:id/movements', async (req, res) => send(res, await cashRegister.listMovements(req.params.id)));
-  staffPost('/admin/api/cash/:id/close', async (req, res) => send(res, await cashRegister.closeSession({ sessionId: req.params.id, countedCash: req.body?.countedCash, ...actor(req) })));
-  adminGet('/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
+  permGet('cash', '/admin/api/cash/open', async (_req, res) => send(res, await cashRegister.getOpenSession()));
+  permPost('cash', '/admin/api/cash/open', async (req, res) => send(res, await cashRegister.openSession({ openingCash: req.body?.openingCash, ...actor(req) }), 201));
+  permPost('cash', '/admin/api/cash/movements', async (req, res) => send(res, await cashRegister.recordMovement({ ...req.body, ...actor(req) }), 201));
+  permGet('cash', '/admin/api/cash/:id/movements', async (req, res) => send(res, await cashRegister.listMovements(req.params.id)));
+  permPost('cash', '/admin/api/cash/:id/close', async (req, res) => send(res, await cashRegister.closeSession({ sessionId: req.params.id, countedCash: req.body?.countedCash, ...actor(req) })));
+  permGet('cash', '/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
 
   adminGet('/admin/api/audit', async (req, res) => send(res, await audit.list({ actorUserId: req.query.actor_id || null, action: req.query.action || null, entityType: req.query.entity_type || null, query: req.query.q || '', limit: req.query.limit })));
 
@@ -70,81 +72,81 @@ function createPostgresOperationsRouter({
   });
 
   // Catalog and stock are deliberately separate: catalog writes never accept stock.
-  adminGet('/admin/api/products', async (req, res) => send(res, await catalog.listProducts({
+  permGet('products.manage', '/admin/api/products', async (req, res) => send(res, await catalog.listProducts({
     query: req.query.q || '', categoryId: req.query.category_id || null,
     active: req.query.active === 'true' ? true : req.query.active === 'false' ? false : null,
     limit: req.query.limit
   })));
-  adminGet('/admin/api/products/:id', async (req, res) => {
+  permGet('products.manage', '/admin/api/products/:id', async (req, res) => {
     const product = await catalog.getProduct(req.params.id);
     if (!product) return res.status(404).json({ ok: false, error: 'Product not found' });
     return send(res, product);
   });
-  adminGet('/admin/api/categories', async (req, res) => send(res, await catalog.listCategories({
+  permGet('categories.manage', '/admin/api/categories', async (req, res) => send(res, await catalog.listCategories({
     includeInactive: req.query.include_inactive !== 'false'
   })));
-  adminPost('/admin/api/products', async (req, res) => send(res, await catalog.createProduct({ ...(req.body || {}), ...actor(req) }), 201));
-  adminPost('/admin/api/products/:id', async (req, res) => send(res, await catalog.updateProduct(req.params.id, { ...(req.body || {}), ...actor(req) })));
-  adminPost('/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true, actor(req))));
-  adminPost('/admin/api/categories', async (req, res) => send(res, await catalog.createCategory({ ...(req.body || {}), ...actor(req) }), 201));
-  adminPost('/admin/api/categories/:id', async (req, res) => send(res, await catalog.updateCategory(req.params.id, { ...(req.body || {}), ...actor(req) })));
-  adminPost('/admin/api/categories/:id/active', async (req, res) => send(res, await catalog.setCategoryActive(req.params.id, req.body?.active === true, actor(req))));
+  permPost('products.manage', '/admin/api/products', async (req, res) => send(res, await catalog.createProduct({ ...(req.body || {}), ...actor(req) }), 201));
+  permPost('products.manage', '/admin/api/products/:id', async (req, res) => send(res, await catalog.updateProduct(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  permPost('products.manage', '/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true, actor(req))));
+  permPost('categories.manage', '/admin/api/categories', async (req, res) => send(res, await catalog.createCategory({ ...(req.body || {}), ...actor(req) }), 201));
+  permPost('categories.manage', '/admin/api/categories/:id', async (req, res) => send(res, await catalog.updateCategory(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  permPost('categories.manage', '/admin/api/categories/:id/active', async (req, res) => send(res, await catalog.setCategoryActive(req.params.id, req.body?.active === true, actor(req))));
 
-  adminPost('/admin/api/inventory/reserve', async (req, res) => send(res, await inventory.reserveItems(req.body?.items, {
+  permPost('inventory.adjust', '/admin/api/inventory/reserve', async (req, res) => send(res, await inventory.reserveItems(req.body?.items, {
     ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
     note: req.body?.note || 'حجز مخزون إداري'
   }), 201));
-  adminPost('/admin/api/inventory/release', async (req, res) => send(res, await inventory.releaseItems(req.body?.items, {
+  permPost('inventory.adjust', '/admin/api/inventory/release', async (req, res) => send(res, await inventory.releaseItems(req.body?.items, {
     ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
     note: req.body?.note || 'تحرير مخزون إداري'
   })));
-  adminPost('/admin/api/inventory/fulfill', async (req, res) => send(res, await inventory.fulfillItems(req.body?.items, {
+  permPost('inventory.adjust', '/admin/api/inventory/fulfill', async (req, res) => send(res, await inventory.fulfillItems(req.body?.items, {
     ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
     note: req.body?.note || 'صرف مخزون إداري'
   })));
 
-  staffGet('/admin/api/orders', async (req, res) => send(res, await orders.listAdminOrders({
+  permGet('orders', '/admin/api/orders', async (req, res) => send(res, await orders.listAdminOrders({
     status: req.query.status || null, limit: req.query.limit
   })));
-  staffGet('/admin/api/orders/:id', async (req, res) => {
+  permGet('orders', '/admin/api/orders/:id', async (req, res) => {
     const order = await orders.getAdminOrder(req.params.id);
     if (!order) return res.status(404).json({ ok: false, error: 'Order not found' });
     return send(res, order);
   });
-  staffGet('/admin/api/inventory/levels', async (req, res) => send(res, await inventory.listStockLevels({
+  permGet('inventory.read', '/admin/api/inventory/levels', async (req, res) => send(res, await inventory.listStockLevels({
     lowStockOnly: req.query.low_stock_only === 'true', limit: req.query.limit
   })));
-  adminPost('/admin/api/inventory/:id/adjust', async (req, res) => send(res, await inventory.adjustStockCount(
+  permPost('inventory.adjust', '/admin/api/inventory/:id/adjust', async (req, res) => send(res, await inventory.adjustStockCount(
     req.params.id, req.body?.countedStock, { note: req.body?.note, actorUserId: req.user.id }
   )));
-  staffGet('/admin/api/inventory/movements', async (req, res) => send(res, await inventory.listMovements({
+  permGet('inventory.read', '/admin/api/inventory/movements', async (req, res) => send(res, await inventory.listMovements({
     productId: req.query.product_id || null, limit: req.query.limit
   })));
-  staffGet('/admin/api/customers', async (req, res) => send(res, await users.listCustomers({
+  permGet('customers.manage', '/admin/api/customers', async (req, res) => send(res, await users.listCustomers({
     query: req.query.q || '', limit: req.query.limit
   })));
 
   // Cashier lookup exposes active products and available stock to staff.
-  staffGet('/admin/api/pos/products', async (req, res) => send(res, await catalog.searchProducts({
+  permGet('pos', '/admin/api/pos/products', async (req, res) => send(res, await catalog.searchProducts({
     query: req.query.q || '', limit: req.query.limit || 20
   })));
 
   // POS is available to staff, but pricing and stock snapshots are repository-derived.
-  staffGet('/admin/api/sales', async (req, res) => send(res, await sales.listSales({
+  permGet('pos', '/admin/api/sales', async (req, res) => send(res, await sales.listSales({
     from: req.query.from || null, to: req.query.to || null,
     status: req.query.status || null, limit: req.query.limit
   })));
-  staffPost('/admin/api/sales', async (req, res) => {
+  permPost('pos', '/admin/api/sales', async (req, res) => {
     const session = await cashRegister.getOpenSession();
     if (!session) return res.status(409).json({ ok: false, error: 'Open a cash register shift before recording sales' });
     return send(res, await sales.createSale({ ...(req.body || {}), cashSessionId: session.id, ...actor(req) }), 201);
   });
-  staffGet('/admin/api/sales/:id', async (req, res) => {
+  permGet('pos', '/admin/api/sales/:id', async (req, res) => {
     const sale = await sales.getSale(req.params.id);
     if (!sale) return res.status(404).json({ ok: false, error: 'Sale not found' });
     return send(res, sale);
   });
-  staffPost('/admin/api/sales/:id/returns', async (req, res) => {
+  permPost('pos', '/admin/api/sales/:id/returns', async (req, res) => {
     const session = await cashRegister.getOpenSession();
     if (!session) return res.status(409).json({ ok: false, error: 'Open a cash register shift before recording cash returns' });
     return send(res, await sales.returnSale(
@@ -153,37 +155,37 @@ function createPostgresOperationsRouter({
     ), 201);
   });
 
-  adminGet('/admin/api/suppliers', async (req, res) => send(res, await suppliers.listSuppliers({ includeInactive: true, limit: req.query.limit })));
-  adminPost('/admin/api/suppliers', async (req, res) => send(res, await suppliers.createSupplier({ ...(req.body || {}), ...actor(req) }), 201));
-  adminPost('/admin/api/suppliers/:id', async (req, res) => send(res, await suppliers.updateSupplier(req.params.id, { ...(req.body || {}), ...actor(req) })));
-  adminGet('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.listPayments(req.params.id, { limit: req.query?.limit })));
-  adminPost('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+  permGet('suppliers.manage', '/admin/api/suppliers', async (req, res) => send(res, await suppliers.listSuppliers({ includeInactive: true, limit: req.query.limit })));
+  permPost('suppliers.manage', '/admin/api/suppliers', async (req, res) => send(res, await suppliers.createSupplier({ ...(req.body || {}), ...actor(req) }), 201));
+  permPost('suppliers.manage', '/admin/api/suppliers/:id', async (req, res) => send(res, await suppliers.updateSupplier(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  permGet('suppliers.manage', '/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.listPayments(req.params.id, { limit: req.query?.limit })));
+  permPost('suppliers.manage', '/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
 
-  adminGet('/admin/api/purchases/:id', async (req, res) => {
+  permGet('purchases.manage', '/admin/api/purchases/:id', async (req, res) => {
     const purchase = await purchases.getPurchase(req.params.id);
     if (!purchase) return res.status(404).json({ ok: false, error: 'Purchase not found' });
     return send(res, purchase);
   });
-  adminGet('/admin/api/purchases', async (req, res) => send(res, await purchases.listPurchases({
+  permGet('purchases.manage', '/admin/api/purchases', async (req, res) => send(res, await purchases.listPurchases({
     supplierId: req.query?.supplier_id || null, status: req.query?.status || null, limit: req.query?.limit
   })));
-  adminPost('/admin/api/purchases', async (req, res) => send(res, await purchases.createPurchase({ ...(req.body || {}), ...actor(req) }), 201));
-  adminPost('/admin/api/purchases/:id', async (req, res) => send(res, await purchases.updateDraft(req.params.id, { ...(req.body || {}), ...actor(req) })));
-  adminPost('/admin/api/purchases/:id/receive', async (req, res) => send(res, await purchases.receiveDraft(req.params.id, req.user.id)));
+  permPost('purchases.manage', '/admin/api/purchases', async (req, res) => send(res, await purchases.createPurchase({ ...(req.body || {}), ...actor(req) }), 201));
+  permPost('purchases.manage', '/admin/api/purchases/:id', async (req, res) => send(res, await purchases.updateDraft(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  permPost('purchases.manage', '/admin/api/purchases/:id/receive', async (req, res) => send(res, await purchases.receiveDraft(req.params.id, req.user.id)));
 
-  adminPost('/admin/api/customers/:id/charges', async (req, res) => send(res, await customerPayments.recordCharge(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
-  adminPost('/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
-  adminGet('/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.listPayments(req.params.id, { limit: req.query.limit })));
+  permPost('customers.manage', '/admin/api/customers/:id/charges', async (req, res) => send(res, await customerPayments.recordCharge(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+  permPost('customers.manage', '/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+  permGet('customers.manage', '/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.listPayments(req.params.id, { limit: req.query.limit })));
 
-  adminGet('/admin/api/expenses', async (req, res) => send(res, await expenses.listExpenses({
+  permGet('expenses.manage', '/admin/api/expenses', async (req, res) => send(res, await expenses.listExpenses({
     from: req.query.from || null, to: req.query.to || null,
     category: req.query.category || null, limit: req.query.limit
   })));
-  adminPost('/admin/api/expenses', async (req, res) => send(res, await expenses.createExpense({ ...(req.body || {}), ...actor(req) }), 201));
-  adminGet('/admin/api/reports/summary', async (req, res) => send(res, await reports.summary({ from: req.query.from || null, to: req.query.to || null })));
-  adminGet('/admin/api/reports/daily', async (req, res) => send(res, await reports.daily({ from: req.query.from || null, to: req.query.to || null })));
-  adminGet('/admin/api/reports/top-products', async (req, res) => send(res, await reports.topProducts({ from: req.query.from || null, to: req.query.to || null, limit: req.query.limit })));
-  adminGet('/admin/api/reports/categories', async (req, res) => send(res, await reports.byCategory({ from: req.query.from || null, to: req.query.to || null })));
+  permPost('expenses.manage', '/admin/api/expenses', async (req, res) => send(res, await expenses.createExpense({ ...(req.body || {}), ...actor(req) }), 201));
+  permGet('reports.view', '/admin/api/reports/summary', async (req, res) => send(res, await reports.summary({ from: req.query.from || null, to: req.query.to || null })));
+  permGet('reports.view', '/admin/api/reports/daily', async (req, res) => send(res, await reports.daily({ from: req.query.from || null, to: req.query.to || null })));
+  permGet('reports.view', '/admin/api/reports/top-products', async (req, res) => send(res, await reports.topProducts({ from: req.query.from || null, to: req.query.to || null, limit: req.query.limit })));
+  permGet('reports.view', '/admin/api/reports/categories', async (req, res) => send(res, await reports.byCategory({ from: req.query.from || null, to: req.query.to || null })));
 
   return router;
 }
