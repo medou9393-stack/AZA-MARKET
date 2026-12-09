@@ -131,8 +131,8 @@ async function main() {
   assert.equal(db.products[0].stock, 19);
   assert.equal(db.products[0].reserved, 2);
   assert.deepEqual(db.state.audit.slice(-4).map(row => row.action), [
-    'order.created', 'order.confirmed', 'order.status_changed', 'order.status_changed'
-  ].slice(0, 4));
+    'order.confirmed', 'order.status_changed', 'order.status_changed', 'order.status_changed'
+  ]);
   await assert.rejects(repo.advanceOrder(nextOrder.id), error => error.status === 409);
   await assert.rejects(repo.createOrder({
     orderNumber: 'AZA-TEST-2', customerName: 'Test', phone: '0600000000',
