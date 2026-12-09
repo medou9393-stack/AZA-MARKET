@@ -34,7 +34,7 @@ function createUsersRepository(database) {
       await audit.recordInTransaction(tx, {
         actorUserId: actorUserId ?? (role === 'customer' ? user.id : null),
         action: 'user.created', entityType: 'user', entityId: user.id,
-        details: { role }
+        details: { role, permissions: staffPermissions }
       });
       return user;
     });
