@@ -80,13 +80,16 @@ async function listStockLevels({ lowStockOnly = false, limit = 500 } = {}) {
       const previousAvailable = stock - reserved;
       const available = counted - reserved;
       if (Number.isFinite(threshold) && previousAvailable > threshold && available <= threshold) {
-        await tx.query(
-          `INSERT INTO aza_app.notifications (user_id,type,title,message)
-           SELECT u.id,'stock',$1,$2 FROM aza_app.users u
-           WHERE u.active=TRUE AND (u.role='admin' OR
-             (u.role='staff' AND (u.permissions @> ARRAY['inventory.read']::text[] OR u.permissions @> ARRAY['inventory.adjust']::text[])))`,
-          ['تنبيه: مخزون منخفض — ' + String(product.name_ar || 'منتج'), 'وصل المخزون المتاح إلى ' + available + '، وهو عند أو أقل من حد التنبيه (' + threshold + ').']
-        );
+        const alertPrefs = await tx.one('SELECT notify_low_stock FROM aza_app.store_settings WHERE id=1');
+        if (alertPrefs?.notify_low_stock !== false) {
+          await tx.query(
+            `INSERT INTO aza_app.notifications (user_id,type,title,message)
+             SELECT u.id,'stock',$1,$2 FROM aza_app.users u
+             WHERE u.active=TRUE AND (u.role='admin' OR
+               (u.role='staff' AND (u.permissions @> ARRAY['inventory.read']::text[] OR u.permissions @> ARRAY['inventory.adjust']::text[])))`,
+            ['تنبيه: مخزون منخفض — ' + String(product.name_ar || 'منتج'), 'وصل المخزون المتاح إلى ' + available + '، وهو عند أو أقل من حد التنبيه (' + threshold + ').']
+          );
+        }
       }
       await audit.recordInTransaction(tx, {
         actorUserId, action: 'inventory.stock_count_adjusted', entityType: 'product', entityId: id,
