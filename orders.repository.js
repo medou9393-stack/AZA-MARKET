@@ -252,7 +252,7 @@ async function listCustomerOrders(userId, limit = 100) {
       }
       const ids = [...combined.keys()].sort((a, b) => a - b);
       const products = await tx.many(
-        'SELECT id, stock, reserved, active FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        'SELECT id, stock, reserved, active, low_stock_threshold, name_ar FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
         [ids]
       );
       const byId = new Map(products.map(product => [Number(product.id), product]));
@@ -274,6 +274,18 @@ async function listCustomerOrders(userId, limit = 100) {
           "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'reservation',$2,$3,$4,'order',$5,$6)",
           [productId, quantity, Number(product.stock), reserved, id, 'حجز المخزون للطلب']
         );
+        const threshold = Number(product.low_stock_threshold);
+        const previousAvailable = Number(product.stock) - Number(product.reserved);
+        const available = Number(product.stock) - reserved;
+        if (Number.isFinite(threshold) && previousAvailable > threshold && available <= threshold) {
+          await tx.query(
+            `INSERT INTO aza_app.notifications (user_id,type,title,message)
+             SELECT u.id,'stock',$1,$2 FROM aza_app.users u
+             WHERE u.active=TRUE AND (u.role='admin' OR
+               (u.role='staff' AND (u.permissions @> ARRAY['inventory.read']::text[] OR u.permissions @> ARRAY['inventory.adjust']::text[])))`,
+            ['تنبيه: مخزون منخفض — ' + String(product.name_ar || 'منتج'), 'هبط المخزون المتاح إلى ' + available + ' بعد حجز طلب ' + order.order_number + '.']
+          );
+        }
       }
       const qrToken = order.qr_token || makeOrderToken(id);
       await tx.query(
