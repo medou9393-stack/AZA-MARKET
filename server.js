@@ -192,7 +192,7 @@ function csrf(req, res, next) {
   // Reject cross-origin multipart requests before multer buffers uploaded files.
   // The session CSRF token is checked again after multer parses the form.
   const multipart = String(req.get('content-type') || '').toLowerCase().startsWith('multipart/form-data');
-  const productUpload = req.path === '/admin/products' || new RegExp('^/admin/products/[0-9]+/edit
+  const productUpload = req.path === '/admin/products' || /^\/admin\/products\/[0-9]+\/edit$/.test(req.path);
   if (multipart && productUpload) return multipartCsrfOriginGuard(req, res, next);
   return checkCsrf(req, res, next);
 }
