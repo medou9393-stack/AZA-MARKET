@@ -48,7 +48,10 @@ function createPostgresAccountRouter({
     if (!result) return res.status(404).render('error', {
       title: 'الطلب غير موجود', message: 'لم يتم العثور على الطلب أو لا تملك صلاحية عرضه.'
     });
-    const canShowQr = Boolean(result.order.qr_token) && !['NEW', 'CANCELLED'].includes(result.order.status);
+    const qrEligibleStatuses = ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'OUT_FOR_DELIVERY'];
+    const canShowQr = Boolean(result.order.qr_token) &&
+      qrEligibleStatuses.includes(result.order.status) &&
+      !['pending', 'rejected'].includes(result.order.customer_approval_status);
     const qr = canShowQr ? await qrDataUrl(result.order.qr_token) : null;
     return res.render('order', {
       title: 'تفاصيل الطلب ' + result.order.order_number,
