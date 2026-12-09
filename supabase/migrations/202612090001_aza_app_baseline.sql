@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS aza_app.users (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON aza_app.users (lower(email));
 
 CREATE TABLE IF NOT EXISTS aza_app.sessions (
   token_hash TEXT PRIMARY KEY,
