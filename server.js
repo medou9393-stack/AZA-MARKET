@@ -358,6 +358,18 @@ app.post('/account/orders/:id/cancel', requireAuth, (req, res) => {
   catch (e) { res.redirect(`/account/orders/${order.id}?error=${encodeURIComponent(e.message)}`); }
 });
 
+app.post('/account/orders/:id/final-price', requireAuth, (req, res) => {
+  const orderId = Number(req.params.id);
+  const approved = req.body.decision === 'approve';
+  if (!['approve', 'reject'].includes(req.body.decision)) return res.redirect(`/account/orders/${orderId}?error=${encodeURIComponent('اختيار غير صالح')}`);
+  try {
+    commerce.respondToFinalPrice(orderId, req.user.id, approved);
+    res.redirect(`/account/orders/${orderId}?${approved ? 'approved=1' : 'cancelled=1'}`);
+  } catch (e) {
+    res.redirect(`/account/orders/${orderId}?error=${encodeURIComponent(e.message)}`);
+  }
+});
+
 app.post('/api/orders', requireAuth, (req, res) => {
   const result = commerce.createOrder({
     user: req.user, customerName: req.body.customer_name, phone: req.body.phone,
