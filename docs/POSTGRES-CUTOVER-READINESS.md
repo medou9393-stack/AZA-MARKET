@@ -105,3 +105,10 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - Readiness verifies database connectivity and the complete expected `aza_app` table set. It returns HTTP 503 when the database is unavailable or the schema is incomplete, without exposing connection details.
 - Health routes are mounted before session creation and request-context loading so the liveness endpoint remains usable during database outages.
 - Unit tests cover complete and incomplete schemas, connection failures, and safe error responses.
+
+## PostgreSQL admin read models phase (implemented, isolated)
+
+- Added staff-authorized read APIs for filtered order lists and full order details (items and event history), customer lookup, and stock movement history.
+- Added parameterized repository queries with bounded result limits, validated order-status filters, and product ID validation. Customer lists expose only customer account fields and never password/session data.
+- Wired the new queries into the composed PostgreSQL runtime and added route authorization plus repository query tests.
+- These are API endpoints only; the legacy EJS admin pages still submit to SQLite handlers and are not switched over. They must be migrated together with their form actions before the PostgreSQL router can be mounted in the live app.
