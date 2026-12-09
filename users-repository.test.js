@@ -64,6 +64,21 @@ async function main() {
   assert.deepEqual(auditRows.at(-1).details, { passwordChanged: true });
   assert.ok(auditRows.every(row => !JSON.stringify(row).includes('scrypt-hash')), 'audit never stores password hashes');
 
+  const atomicTokenHash = 'b'.repeat(64);
+  const atomic = await repo.createUserWithSession({
+    name: 'Atomic User', email: 'atomic@example.com', phone: '+212600000001',
+    passwordHash: 'scrypt-hash-with-sufficient-length',
+    tokenHash: atomicTokenHash, csrfToken: 'd'.repeat(32),
+    expiresAt: new Date(Date.now() + 60_000).toISOString()
+  });
+  assert.equal(atomic.user.id, 12);
+  assert.equal(atomic.session.token_hash, atomicTokenHash);
+  assert.ok(calls.some(call => call.method === 'one' && call.sql.includes('INSERT INTO aza_app.sessions')));
+  assert.equal(await repo.updatePasswordHashAndRevokeSessions(12, 'another-scrypt-hash-long-enough'), true);
+  assert.ok(calls.some(call => call.method === 'query' && call.sql.includes('DELETE FROM aza_app.sessions WHERE user_id=$1')));
+  assert.equal(auditRows.at(-1).action, 'user.password_changed');
+  assert.deepEqual(auditRows.at(-1).details, { passwordChanged: true, sessionsRevoked: true });
+
   const tokenHash = 'a'.repeat(64);
   const expiry = new Date(Date.now() + 60_000).toISOString();
   await repo.createSession({ tokenHash, csrfToken: 'c'.repeat(32), userId: 12, expiresAt: expiry });
