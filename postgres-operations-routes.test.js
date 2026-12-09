@@ -99,6 +99,11 @@ async function main() {
   response = await invoke(router, 'GET /admin/api/customers', { user: staff, query: { q: 'amina' } });
   assert.equal(calls.at(-1)[1], 'listCustomers');
 
+  response = await invoke(router, 'GET /admin/api/pos/products', { user: staff, query: { q: '123456' } });
+  assert.equal(response.statusCode, 200);
+  assert.equal(calls.at(-1)[1], 'searchProducts');
+  assert.equal(calls.at(-1)[2].query, '123456');
+
   response = await invoke(router, 'POST /admin/api/sales', {
     user: staff, body: { receiptNumber: 'AZA-POS-1', paid: 20, items: [{ productId: 1, quantity: 1 }] }
   });
@@ -186,6 +191,11 @@ async function main() {
   });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, beforeProtectedWrites, 'staff cannot record supplier payments');
+
+  const beforeCustomerLookup = calls.length;
+  response = await invoke(router, 'GET /admin/api/pos/products', { user: { id: 4, role: 'customer' }, query: { q: '123' } });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, beforeCustomerLookup, 'customers cannot use cashier product lookup');
 
   response = await invoke(router, 'POST /admin/api/sales', { user: { id: 4, role: 'customer' }, body: {} });
   assert.equal(response.statusCode, 403);
