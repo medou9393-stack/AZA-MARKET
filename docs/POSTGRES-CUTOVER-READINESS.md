@@ -49,3 +49,11 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - Added unit tests for filter binding, sort allowlisting, result limits, route rendering, missing products, and search API behavior.
 - These routes are intentionally not mounted in the current server yet. The current global request bootstrap and account/order/cart/checkout paths still rely on SQLite; mounting only the public catalog would create a mixed data source where product IDs and stock values could disagree with the cart and order database.
 - Next: migrate cart/checkout/order creation and customer-facing order tracking to the same PostgreSQL catalog and order repositories, then add end-to-end browser coverage before considering a unified PostgreSQL mode.
+
+## Checkout and public tracking phase (implemented, isolated)
+
+- `orders.repository.js` now includes a phone-and-order-number lookup for public tracking. It normalizes spaces and hyphens, requires both exact identifiers, and only then loads that order's line items and event history.
+- `postgres-order-public-routes.js` provides authenticated order creation and public order tracking. Customer identity (user ID, name, phone) is taken from the authenticated request, never trusted from browser fields. Prices and stock remain database-derived inside the transactional order repository.
+- Tests cover checkout identity binding, unauthenticated rejection, successful tracking, and wrong-phone non-disclosure.
+- The routes are not mounted yet: the current browser checkout redirects to `/account/orders/:id`, and the account detail/history pages, notifications, cart and full session/request bootstrap still need their PostgreSQL implementation. Mounting this API alone would leave the user facing SQLite-backed account pages after creating a PostgreSQL order.
+- Next: implement ownership-scoped customer order history/detail and the matching account UI data services, then migrate cancellation and final-weight approval to the PostgreSQL order repository.
