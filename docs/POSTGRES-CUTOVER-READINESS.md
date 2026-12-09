@@ -73,3 +73,12 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - `postgres-account-routes.js` exposes the customer's approve/reject action; `postgres-order-admin-routes.js` exposes staff picking, confirmation, and lifecycle actions behind injected staff authorization.
 - Unit tests cover reservation adjustments, missing-quantity reasons, amount recalculation, approval gating, cross-customer denial, rejection release, and staff-only routes.
 - These routes remain isolated and unmounted until the full server request bootstrap, admin list/detail screens, QR flow, and remaining operations are migrated to the same PostgreSQL database.
+
+## Administrative operations API phase (implemented, isolated)
+
+- Added `postgres-operations-routes.js` as a dependency-injected API for PostgreSQL catalog/category management, inventory reservations/releases/fulfillment, POS sales and returns, suppliers and supplier payments, purchases and receiving, customer charges/payments, expenses, and financial reports.
+- Catalog, stock, supplier, purchase, customer-ledger, expense, and reporting endpoints require the injected admin authorization middleware. POS endpoints require staff authorization. Customer sessions are denied from both groups.
+- The authenticated actor ID is supplied server-side to audited writes; browser-supplied actor IDs are overwritten. Catalog management remains separate from stock mutation, and stock-changing work stays inside transactional repositories.
+- Purchase draft receiving now accepts and records the authenticated staff actor in its audit event.
+- Route tests verify authorization boundaries, actor binding, and representative catalog, inventory, POS, purchasing, expense, and reporting flows.
+- This API is not mounted in the running SQLite app. Before PostgreSQL cutover, remaining tasks include the unified async request-context bootstrap, matching admin/storefront templates and browser flows, CSRF/session integration, health/readiness and backup handling, full PostgreSQL integration coverage for each operation, and an approved data reconciliation/migration.
