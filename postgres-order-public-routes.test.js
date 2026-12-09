@@ -64,13 +64,15 @@ async function main() {
 
   const created = await invoke(router, 'POST /api/orders', {
     user: { id: 7, name: 'Customer', phone: '0612345678' },
-    body: { fulfillment: 'pickup', items: [{ id: 2, quantity: 1 }] }
+    body: { fulfillment: 'pickup', items: [{ product_id: 2, quantity: 1 }], customer_name: 'Impersonated Name', phone: '0999999999' }
   });
   assert.equal(created.statusCode, 201);
   assert.equal(created.jsonBody.order_number, 'AZA-TEST-123');
   assert.equal(created.jsonBody.tracking_url, '/track');
   assert.equal(calls.find(call => call[0] === 'create')[1].userId, 7);
   assert.equal(calls.find(call => call[0] === 'create')[1].customerName, 'Customer');
+  assert.equal(calls.find(call => call[0] === 'create')[1].phone, '0612345678', 'phone comes from the authenticated account, not the browser');
+  assert.equal(calls.find(call => call[0] === 'create')[1].items[0].product_id, 2);
 
   const unauthenticated = await invoke(router, 'POST /api/orders', {
     body: { fulfillment: 'pickup', items: [{ id: 2, quantity: 1 }] }
