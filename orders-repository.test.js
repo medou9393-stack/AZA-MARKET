@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { createOrdersRepository } = require('./orders.repository');
+const { verifyOrderToken } = require('./qr');
 
 function fakeDatabase(initialProducts) {
   const products = structuredClone(initialProducts);
@@ -60,6 +61,7 @@ function fakeDatabase(initialProducts) {
           } else if (sql.includes("UPDATE aza_app.orders SET status='CONFIRMED'")) {
             const order = state.orders.find(row => row.id === Number(values[0]));
             order.status = 'CONFIRMED';
+            order.qr_token = values[1];
           } else if (sql.includes("UPDATE aza_app.orders SET status='CANCELLED'")) {
             const order = state.orders.find(row => row.id === Number(values[0]));
             order.status = 'CANCELLED';
@@ -109,6 +111,8 @@ async function main() {
   assert.equal(db.state.items[0].quantity_ordered, 1.5);
   const confirmed = await repo.confirmOrder(order.id, 'مدير');
   assert.equal(confirmed.status, 'CONFIRMED');
+  assert.equal(verifyOrderToken(confirmed.qr_token)?.orderId, order.id, 'confirmation issues a signed QR token for the order');
+  assert.equal(db.state.orders[0].qr_token, confirmed.qr_token, 'the QR token is persisted with the confirmed order');
   assert.equal(db.products[0].reserved, 3.5);
   assert.equal(db.products[1].reserved, 2);
   assert.equal(db.state.movements.length, 2);
