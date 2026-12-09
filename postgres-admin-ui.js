@@ -12,7 +12,7 @@ function createPostgresAdminUiRouter({ express, requireStaff } = {}) {
     const adminTabs = [['employees','الموظفون والصلاحيات'],['audit','سجل نشاط الموظفين'],['inventory','الجرد ومراقبة المخزون'],['products','المنتجات'],['categories','الفئات'],['suppliers','الموردون'],['purchases','المشتريات'],['customers','العملاء'],['expenses','المصاريف'],['summary','ملخص الأرباح'],['daily','المبيعات اليومية'],['top-products','أفضل المنتجات'],['by-category','المبيعات حسب الفئة']];
     const tabPermission = { cash:'cash', pos:'pos', orders:'orders', scanner:'scanner', sales:'pos', movements:'inventory.read', inventory:'inventory.read', products:'products.manage', categories:'categories.manage', suppliers:'suppliers.manage', purchases:'purchases.manage', customers:'customers.manage', expenses:'expenses.manage', summary:'reports.view', daily:'reports.view', 'top-products':'reports.view', 'by-category':'reports.view' };
     const tabs = [...staffTabs, ...adminTabs]
-      .filter(([id]) => isAdmin || Boolean(tabPermission[id] && req.user?.permissions?.includes(tabPermission[id])))
+      .filter(([id]) => id === 'notifications' || isAdmin || Boolean(tabPermission[id] && req.user?.permissions?.includes(tabPermission[id])))
       .map(([id,label], index) => '<button type="button" data-view="' + id + '" aria-selected="' + (index === 0) + '">' + label + '</button>')
       .join('');
     const canAdjustInventory = isAdmin || req.user?.permissions?.includes('inventory.adjust');
