@@ -6,14 +6,27 @@ const { createInventoryRepository } = require('./inventory.repository');
 function fakeDatabase(initialRows) {
   const state = new Map(initialRows.map(row => [row.id, { ...row }]));
   const movements = [];
+  const auditRows = [];
+  let nextAuditId = 1;
   let rollbackCount = 0;
   return {
-    state, movements,
+    state, movements, auditRows,
+    async one() { return null; },
+    async many() { return []; },
     get rollbackCount() { return rollbackCount; },
     async transaction(work) {
       const snapshot = new Map([...state].map(([id, row]) => [id, { ...row }]));
       const movementCount = movements.length;
+      const auditCount = auditRows.length;
       const tx = {
+        async one(sql, values) {
+          if (sql.startsWith('INSERT INTO aza_app.audit_log')) {
+            const [actor_user_id, action, entity_type, entity_id, details, ip_address] = values;
+            const row = { id: nextAuditId++, actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
+            auditRows.push(row); return row;
+          }
+          throw new Error('Unexpected tx.one: ' + sql);
+        },
         async many(sql, values) {
           assert.match(sql, /FOR UPDATE/);
           return values[0].map(id => state.get(Number(id))).filter(Boolean).sort((a, b) => a.id - b.id);
@@ -36,6 +49,7 @@ function fakeDatabase(initialRows) {
         state.clear();
         for (const [id, row] of snapshot) state.set(id, row);
         movements.length = movementCount;
+        auditRows.length = auditCount;
         rollbackCount++;
         throw error;
       }
@@ -59,22 +73,26 @@ async function main() {
   assert.equal(reserved[0].available, 4.75);
   assert.equal(db.movements.length, 1);
   assert.equal(db.movements[0][1], 'reservation');
+  assert.equal(db.auditRows.at(-1).action, 'inventory.reserved');
 
   await assert.rejects(
     repo.reserveItems([{ productId: 1, quantity: 5 }]),
     error => error.status === 409 && error.available === 4.75
   );
   assert.equal(db.state.get(1).reserved, 5.25, 'failed reservation leaves stock unchanged');
+  assert.equal(db.auditRows.filter(row => row.action === 'inventory.reserved').length, 1, 'failed reservation leaves no audit event');
   assert.equal(db.rollbackCount, 1);
 
   await repo.releaseItems([{ productId: 1, quantity: 1.25 }]);
   assert.equal(db.state.get(1).reserved, 4);
+  assert.equal(db.auditRows.at(-1).action, 'inventory.released');
   await assert.rejects(repo.releaseItems([{ productId: 1, quantity: 5 }]), error => error.status === 409);
 
   await repo.fulfillItems([{ productId: 1, quantity: 2 }]);
   assert.equal(db.state.get(1).stock, 8);
   assert.equal(db.state.get(1).reserved, 2);
   assert.equal(db.movements.at(-1)[1], 'sale');
+  assert.equal(db.auditRows.at(-1).action, 'inventory.fulfilled');
 
   await assert.rejects(repo.reserveItems([{ productId: 999, quantity: 1 }]), error => error.status === 404);
   await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0 }]), /Invalid product/);
