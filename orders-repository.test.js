@@ -17,7 +17,7 @@ function fakeDatabase(initialProducts) {
         async many(sql, values) {
           if (sql.includes('aza_app.order_items')) {
             return state.items.filter(item => item.order_id === Number(values[0]))
-              .map(item => ({ product_id: item.product_id, name_snapshot: item.name_snapshot, quantity_ordered: item.quantity_ordered }));
+              .map(item => ({ product_id: item.product_id, name_snapshot: item.name_snapshot, quantity_ordered: item.quantity_ordered, quantity_actual: item.quantity_actual ?? item.quantity_ordered }));
           }
           assert.match(sql, /FOR UPDATE/);
           assert.match(sql, /ORDER BY id/);
@@ -32,7 +32,7 @@ function fakeDatabase(initialProducts) {
             state.orders.push(row);
             return row;
           }
-          if (sql.includes('SELECT id, order_number, status FROM aza_app.orders')) {
+          if (sql.includes('SELECT id, order_number, status')) {
             return state.orders.find(order => order.id === Number(values[0])) || null;
           }
           throw new Error('Unexpected one query: ' + sql);
@@ -40,7 +40,7 @@ function fakeDatabase(initialProducts) {
         async query(sql, values) {
           if (sql.includes('INSERT INTO aza_app.order_items')) {
             state.items.push({ order_id: values[0], product_id: values[1], name_snapshot: values[2],
-              unit_snapshot: values[3], price_snapshot: values[4], cost_snapshot: values[5], quantity_ordered: values[6] });
+              unit_snapshot: values[3], price_snapshot: values[4], cost_snapshot: values[5], quantity_ordered: values[6], quantity_actual: values[6] });
           } else if (sql.includes('INSERT INTO aza_app.order_events')) {
             state.events.push(values);
           } else if (sql.includes('INSERT INTO aza_app.stock_movements')) {
@@ -54,6 +54,13 @@ function fakeDatabase(initialProducts) {
           } else if (sql.includes("UPDATE aza_app.orders SET status='CANCELLED'")) {
             const order = state.orders.find(row => row.id === Number(values[0]));
             order.status = 'CANCELLED';
+          } else if (sql.includes('UPDATE aza_app.orders SET status=$1')) {
+            const order = state.orders.find(row => row.id === Number(values[1]));
+            order.status = values[0];
+          } else if (sql.includes('UPDATE aza_app.products SET stock = $1, reserved = $2')) {
+            const product = products.find(p => p.id === Number(values[2]));
+            product.stock = Number(values[0]);
+            product.reserved = Number(values[1]);
           }
           return { rowCount: 1 };
         }
@@ -103,6 +110,14 @@ async function main() {
   assert.equal(db.products[1].reserved, 0);
   assert.equal(db.state.movements.length, 4, 'reservation and release movements are audited');
   await assert.rejects(repo.cancelOrder(order.id), error => error.status === 409);
+  const nextOrder = await repo.createOrder({ orderNumber: 'AZA-TEST-LIFE', customerName: 'Test', phone: '0600000000', fulfillment: 'pickup', items: [{ productId: 1, quantity: 1 }] });
+  await repo.confirmOrder(nextOrder.id);
+  assert.equal((await repo.advanceOrder(nextOrder.id)).status, 'PREPARING');
+  assert.equal((await repo.advanceOrder(nextOrder.id)).status, 'READY_FOR_PICKUP');
+  assert.equal((await repo.advanceOrder(nextOrder.id)).status, 'DELIVERED');
+  assert.equal(db.products[0].stock, 19);
+  assert.equal(db.products[0].reserved, 2);
+  await assert.rejects(repo.advanceOrder(nextOrder.id), error => error.status === 409);
   await assert.rejects(repo.createOrder({
     orderNumber: 'AZA-TEST-2', customerName: 'Test', phone: '0600000000',
     fulfillment: 'delivery', address: '', items: [{ productId: 1, quantity: 1 }]
@@ -116,7 +131,7 @@ async function main() {
     fulfillment: 'pickup', items: [{ productId: 1, quantity: 999 }]
   }), error => error.status === 409);
   assert.equal(db.rollbackCount, 4);
-  assert.equal(db.state.orders.length, 1, 'failed orders leave no partial records');
+  assert.equal(db.state.orders.length, 2, 'failed orders leave no partial records');
   console.log('PASS PostgreSQL orders repository tests');
 }
 
