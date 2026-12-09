@@ -1,14 +1,18 @@
 'use strict';
 
+const { createAuditRepository } = require('./audit.repository');
+
 /**
  * Transactional stock operations for the isolated aza_app PostgreSQL schema.
  * All stock-changing operations lock product rows and write an audit movement
  * in the same transaction. This repository is not wired into live routes yet.
  */
 function createInventoryRepository(database) {
-  if (!database || typeof database.transaction !== 'function') {
+  if (!database || typeof database.transaction !== 'function' || typeof database.one !== 'function' || typeof database.many !== 'function') {
     throw new TypeError('A transactional PostgreSQL database adapter is required');
   }
+
+  const audit = createAuditRepository(database);
 
   function normalizeItems(items) {
     if (!Array.isArray(items) || items.length === 0) throw new TypeError('At least one stock item is required');
@@ -51,7 +55,7 @@ function createInventoryRepository(database) {
     );
   }
 
-  async function reserveItems(items, { referenceType = 'order', referenceId = null, note = 'Stock reserved' } = {}) {
+  async function reserveItems(items, { referenceType = 'order', referenceId = null, note = 'Stock reserved', actorUserId = null } = {}) {
     const normalized = normalizeItems(items);
     return database.transaction(async tx => {
       const products = await lockProducts(tx, normalized);
@@ -71,11 +75,15 @@ function createInventoryRepository(database) {
         await writeMovement(tx, item.productId, 'reservation', item.quantity, stock, reserved, referenceType, referenceId, note);
         result.push({ productId: item.productId, stock, reserved, available: stock - reserved });
       }
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'inventory.reserved', entityType: 'stock', entityId: referenceId,
+        details: { referenceType, itemCount: normalized.length, quantities: normalized }
+      });
       return result;
     });
   }
 
-  async function releaseItems(items, { referenceType = 'order', referenceId = null, note = 'Reserved stock released' } = {}) {
+  async function releaseItems(items, { referenceType = 'order', referenceId = null, note = 'Reserved stock released', actorUserId = null } = {}) {
     const normalized = normalizeItems(items);
     return database.transaction(async tx => {
       const products = await lockProducts(tx, normalized);
@@ -93,11 +101,15 @@ function createInventoryRepository(database) {
         await writeMovement(tx, item.productId, 'release', -item.quantity, stock, reserved, referenceType, referenceId, note);
         result.push({ productId: item.productId, stock, reserved, available: stock - reserved });
       }
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'inventory.released', entityType: 'stock', entityId: referenceId,
+        details: { referenceType, itemCount: normalized.length, quantities: normalized }
+      });
       return result;
     });
   }
 
-  async function fulfillItems(items, { referenceType = 'order', referenceId = null, note = 'Reserved stock sold' } = {}) {
+  async function fulfillItems(items, { referenceType = 'order', referenceId = null, note = 'Reserved stock sold', actorUserId = null } = {}) {
     const normalized = normalizeItems(items);
     return database.transaction(async tx => {
       const products = await lockProducts(tx, normalized);
@@ -116,6 +128,10 @@ function createInventoryRepository(database) {
         await writeMovement(tx, item.productId, 'sale', -item.quantity, stock, reserved, referenceType, referenceId, note);
         result.push({ productId: item.productId, stock, reserved, available: stock - reserved });
       }
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'inventory.fulfilled', entityType: 'stock', entityId: referenceId,
+        details: { referenceType, itemCount: normalized.length, quantities: normalized }
+      });
       return result;
     });
   }
