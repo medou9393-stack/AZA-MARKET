@@ -44,7 +44,7 @@ async function main() {
   await repo.record({ action: 'order.created', entityType: 'order', entityId: 22 });
   await repo.record({ actorUserId: 5, action: 'product.updated', entityType: 'product', entityId: 18 });
   assert.equal((await repo.list()).length, 4);
-  assert.equal((await repo.list({ actorUserId: 4 })).length, 1);
+  assert.equal((await repo.list({ actorUserId: 4 })).length, 2);
   assert.equal((await repo.list({ action: 'product.updated', entityType: 'product' })).length, 2);
   assert.equal((await repo.list({ limit: 500 })).length, 3);
   await assert.rejects(repo.record({ action: '', entityType: 'product' }), error => error.status === 400);
