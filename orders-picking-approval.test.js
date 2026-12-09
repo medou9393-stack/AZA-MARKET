@@ -114,13 +114,19 @@ async function main() {
   await assert.rejects(repo.updatePicking(5, [{ id: 11, actual: 2.5, missing_reason: '' }]), error => error.status === 409,
     'picking cannot be edited after customer approval');
 
-  // A second pending-price case verifies rejection releases the remaining reservation.
-  db.state.order.customer_approval_status = 'pending';
-  const rejected = await repo.respondToFinalPrice(5, 7, false);
+  // A separate pending-price case verifies rejection releases the remaining reservation.
+  const rejectionDb = fakeDatabase();
+  rejectionDb.state.order.status = 'PREPARING';
+  rejectionDb.state.order.customer_approval_status = 'pending';
+  rejectionDb.state.order.total = 85;
+  rejectionDb.state.items[0].quantity_actual = 1.5;
+  rejectionDb.state.products[0].reserved = 1.5;
+  const rejectionRepo = createOrdersRepository(rejectionDb);
+  const rejected = await rejectionRepo.respondToFinalPrice(5, 7, false);
   assert.equal(rejected.status, 'CANCELLED');
-  assert.equal(db.state.order.customer_approval_status, 'rejected');
-  assert.equal(db.state.products[0].reserved, 0);
-  assert.equal(db.state.audit.at(-1).action, 'order.final_price_rejected');
+  assert.equal(rejectionDb.state.order.customer_approval_status, 'rejected');
+  assert.equal(rejectionDb.state.products[0].reserved, 0);
+  assert.equal(rejectionDb.state.audit.at(-1).action, 'order.final_price_rejected');
 
   const invalidMissingReasonDb = fakeDatabase();
   const invalidRepo = createOrdersRepository(invalidMissingReasonDb);
