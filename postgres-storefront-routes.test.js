@@ -47,7 +47,14 @@ async function main() {
     async searchProducts(input) { calls.push(['search', input]); return [{ id: 2, available: 5 }]; }
   };
   const express = fakeExpress();
-  const router = createPostgresStorefrontRouter({ express, catalog });
+  const settingsCalls = [];
+  const storeSettings = {
+    async getSettings() {
+      settingsCalls.push('read');
+      return { delivery_fee_per_600: '12.50', free_delivery_threshold: '900', delivery_enabled: true, pickup_enabled: false, notify_new_orders: false, notify_low_stock: false, updated_by: 987, updated_at: 'private' };
+    }
+  };
+  const router = createPostgresStorefrontRouter({ express, catalog, storeSettings });
 
   const home = await invoke(router, '/', { path: '/' });
   assert.equal(home.res.rendered.view, 'home');
@@ -76,6 +83,12 @@ async function main() {
 
   const missing = await invoke(router, '/products/:id', { path: '/products/999', params: { id: '999' } });
   assert.equal(missing.forwarded, 'next');
+
+  const publicSettings = await invoke(router, '/api/store-settings');
+  assert.deepEqual(publicSettings.res.jsonBody, { delivery_fee_per_600: 12.5, free_delivery_threshold: 900, delivery_enabled: true, pickup_enabled: false });
+  assert.deepEqual(settingsCalls, ['read']);
+  assert.equal(JSON.stringify(publicSettings.res.jsonBody).includes('notify_'), false);
+  assert.equal(JSON.stringify(publicSettings.res.jsonBody).includes('updated_by'), false);
 
   const api = await invoke(router, '/api/products', { query: { q: 'تفاح', all: '1' } });
   assert.equal(api.res.jsonBody[0].available, 5);
