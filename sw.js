@@ -1,5 +1,5 @@
-const CACHE='aza-market-v2';
-const SHELL=['/','/products','/cart','/manifest.webmanifest','/css/app.css','/js/store.js','/js/jsqr.js','/icons/icon-192.png','/icons/icon-512.png'];
+const CACHE='aza-market-v3';
+const SHELL=['/','/products','/cart','/manifest.webmanifest','/css/app.css','/js/store.js','/js/jsqr.js','/icons/aza-market.svg','/images/hero-groceries.jpg'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',event=>{
