@@ -43,6 +43,17 @@ async function main() {
     now: () => new Date('2026-12-09T12:00:00.000Z')
   });
 
+  const registered = await service.register({
+    name: 'New Customer', email: 'new@example.com', phone: '+212611111111',
+    password: 'a strong password 123'
+  });
+  assert.equal(registered.ok, true);
+  assert.equal(registered.user.role, 'customer');
+  assert.equal(Object.hasOwn(registered.user, 'password_hash'), false);
+  assert.equal((await service.register({
+    name: 'New Customer', email: 'new@example.com', phone: '+212611111111',
+    password: 'a strong password 123'
+  })).reason, 'email_exists');
   const guest = await service.createGuestSession();
   assert.ok(guest.token);
   assert.equal(guest.csrfToken.length > 0, true);
