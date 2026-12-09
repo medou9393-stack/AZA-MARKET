@@ -254,13 +254,16 @@ function createOrdersRepository(database) {
   }
 
 
-  async function cancelOrder(orderId, actorName = 'الإدارة', reason = 'تم إلغاء الطلب', actorUserId = null) {
+  async function cancelOrder(orderId, actorName = 'الإدارة', reason = 'تم إلغاء الطلب', actorUserId = null, ownerUserId = null) {
     const id = Number(orderId);
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw Object.assign(new Error('Invalid order id'), { status: 400 });
     }
     return database.transaction(async tx => {
-      const ownerId = arguments.length > 4 ? Number(arguments[4]) : null;
+      const ownerId = ownerUserId == null ? null : Number(ownerUserId);
+      if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) {
+        throw Object.assign(new Error('Invalid customer id'), { status: 400 });
+      }
       const order = await tx.one(
         ownerId == null
           ? 'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 FOR UPDATE'
