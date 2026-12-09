@@ -1,0 +1,69 @@
+'use strict';
+
+/** Expense tracking for the isolated aza_app PostgreSQL schema. */
+function createExpensesRepository(database) {
+  if (!database || typeof database.transaction !== 'function') {
+    throw new TypeError('A transactional PostgreSQL database adapter is required');
+  }
+
+  function fail(message) { return Object.assign(new Error(message), { status: 400 }); }
+  function cleanText(value, max) { return String(value ?? '').trim().slice(0, max); }
+  function validAmount(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0 || n > 999999999) throw fail('Expense amount must be positive');
+    return Math.round((n + Number.EPSILON) * 100) / 100;
+  }
+  function validDate(value) {
+    if (!value) return null;
+    const s = String(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s + 'T00:00:00Z'))) throw fail('Invalid expense date');
+    return s;
+  }
+
+  async function createExpense(input = {}) {
+    const title = cleanText(input.title, 180);
+    const category = cleanText(input.category || 'other', 60);
+    if (!title) throw fail('Expense title is required');
+    const amount = validAmount(input.amount);
+    const expenseDate = validDate(input.expenseDate ?? input.expense_date);
+    return database.one(
+      'INSERT INTO aza_app.expenses (title,amount,category,expense_date,notes) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5) RETURNING id,title,amount,category,expense_date,notes,created_at',
+      [title, amount, category, expenseDate, cleanText(input.notes, 1000)]
+    );
+  }
+
+  async function getExpense(expenseId) {
+    const id = Number(expenseId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid expense id');
+    return database.one(
+      'SELECT id,title,amount,category,expense_date,notes,created_at FROM aza_app.expenses WHERE id=$1',
+      [id]
+    );
+  }
+
+  async function listExpenses({ from = null, to = null, category = null, limit = 100 } = {}) {
+    const start = validDate(from);
+    const end = validDate(to);
+    if (start && end && start > end) throw fail('Start date must not be after end date');
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
+    const cat = category == null || String(category).trim() === '' ? null : cleanText(category, 60);
+    return database.many(
+      'SELECT id,title,amount,category,expense_date,notes,created_at FROM aza_app.expenses WHERE ($1::date IS NULL OR expense_date >= $1::date) AND ($2::date IS NULL OR expense_date <= $2::date) AND ($3::text IS NULL OR category=$3) ORDER BY expense_date DESC,id DESC LIMIT $4',
+      [start, end, cat, safeLimit]
+    );
+  }
+
+  async function summarizeExpenses({ from = null, to = null } = {}) {
+    const start = validDate(from);
+    const end = validDate(to);
+    if (start && end && start > end) throw fail('Start date must not be after end date');
+    return database.one(
+      'SELECT COALESCE(SUM(amount),0) AS total,COUNT(*)::int AS count FROM aza_app.expenses WHERE ($1::date IS NULL OR expense_date >= $1::date) AND ($2::date IS NULL OR expense_date <= $2::date)',
+      [start, end]
+    );
+  }
+
+  return Object.freeze({ createExpense, getExpense, listExpenses, summarizeExpenses });
+}
+
+module.exports = { createExpensesRepository };
