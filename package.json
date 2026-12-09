@@ -9,8 +9,8 @@
     "dev": "node --watch server.js",
     "seed": "node seed.js",
     "backup": "node backup.js",
-    "test": "node tests/run.js",
-    "test:ui": "node tests/ui.js"
+    "test": "node run.js",
+    "test:ui": "node ui.js"
   },
   "engines": {
     "node": ">=20"
