@@ -57,3 +57,21 @@ Export a backup and verify it can be read before any DDL/DML. Do not share conne
 ## 6. Current release gate
 
 The live `public` schema is not ready for direct application use. Keep the SQLite path active. The isolated PostgreSQL adapter/repositories and CI passing do not prove live Supabase connectivity or security. The next implementation task is read-only data profiling and an auth/RLS design, not a production migration.
+
+
+## 7. Confirmed read-only profile (2026-12-09)
+
+The owner confirmed that the only existing product row is test data. The latest read-only profile returned:
+- categories: 0
+- customers: 0
+- products: 1 (maximum ID: 1; owner confirmed it is test data)
+- orders: 0
+- order_items: 0
+- duplicate customer emails: none
+- orphaned or null order-item links: 0
+- orders with item-total mismatches: none
+- order status distribution: empty
+
+This confirms that the audited public schema contains no customer or order history to migrate at this time. The test product is not a production catalog item and must not be treated as approved business data. Do not delete it or alter the live schema as part of this documentation update; any cleanup can be considered later, after an export and explicit approval.
+
+The read-only profile query and the migration-plan documentation both passed the repository CI workflow on `fix-project-paths` (runs #77 and #76 respectively). This validates repository CI only; it does not validate a live Supabase application connection.
