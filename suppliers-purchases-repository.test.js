@@ -69,7 +69,7 @@ function fakeDatabase() {
             const p = state.products.find(x => x.id === Number(values[2]));
             p.stock = values[0]; p.purchase_price = values[1];
           } else if (sql.startsWith('INSERT INTO aza_app.stock_movements')) {
-            state.movements.push(values);
+            state.movements.push({ type: 'purchase', values });
           } else if (sql.startsWith('UPDATE aza_app.suppliers SET balance=')) {
             state.suppliers.find(s => s.id === Number(values[1])).balance = values[0];
           } else if (sql.startsWith("UPDATE aza_app.purchases SET status='received'")) {
@@ -106,7 +106,7 @@ async function main() {
   assert.equal(db.state.products[1].stock, 6);
   assert.equal(db.state.products[0].reserved, 2, 'receiving stock does not change reservations');
   assert.equal(db.state.movements.length, 2);
-  assert.equal(db.state.movements[0][1], 'purchase');
+  assert.equal(db.state.movements[0].type, 'purchase');
   assert.equal(db.state.suppliers[0].balance, 24, 'unpaid purchase balance is added to supplier');
 
   const draft = await purchases.createPurchase({
