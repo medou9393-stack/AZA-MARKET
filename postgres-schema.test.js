@@ -27,3 +27,10 @@ assert.match(cashSql, /CREATE TABLE IF NOT EXISTS aza_app\.cash_movements/i);
 assert.doesNotMatch(cashSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
 
 console.log('PASS isolated PostgreSQL schema safeguards');
+
+const permissionSql = fs.readFileSync(path.join(__dirname, 'supabase', 'migrations', '202612090003_staff_permissions.sql'), 'utf8');
+assert.match(permissionSql, /ADD COLUMN IF NOT EXISTS permissions TEXT\[\]/i);
+assert.match(permissionSql, /users_permissions_allowed/i);
+assert.match(permissionSql, /'inventory.adjust'/i);
+assert.match(permissionSql, /'reports.view'/i);
+assert.doesNotMatch(permissionSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
