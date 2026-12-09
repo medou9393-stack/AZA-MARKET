@@ -1,6 +1,7 @@
 'use strict';
 
 const { createPostgresDatabase } = require('./postgres');
+const { createPostgresHealthService } = require('./postgres-health');
 const { createCatalogRepository } = require('./catalog.repository');
 const { createCatalogAdminRepository } = require('./catalog-admin.repository');
 const { createInventoryRepository } = require('./inventory.repository');
@@ -53,6 +54,7 @@ function createPostgresRuntime({
     reports: createReportsRepository(database)
   };
   const authService = createAuthService({ users: repositories.users, sessionDays });
+  const health = createPostgresHealthService(database);
   const requireAuth = (req, res, next) => {
     if (!req.user) return res.status(401).json({ ok: false, error: 'Authentication required' });
     next();
@@ -94,7 +96,15 @@ function createPostgresRuntime({
     })
   };
 
+  const healthRouter = express.Router();
+  healthRouter.get('/health/live', async (_req, res) => res.status(200).json(await health.liveness()));
+  healthRouter.get('/health/ready', async (_req, res) => {
+    const state = await health.readiness();
+    return res.status(state.ready ? 200 : 503).json(state);
+  });
+
   const router = express.Router();
+  router.use(healthRouter);
   router.use(middleware.session);
   router.use(middleware.requestContext);
   router.use(middleware.csrf);
@@ -106,7 +116,7 @@ function createPostgresRuntime({
   router.use(routers.operations);
 
   return Object.freeze({
-    database, repositories, authService, middleware, guards: { requireAuth, requireStaff, requireAdmin },
+    database, repositories, authService, health, healthRouter, middleware, guards: { requireAuth, requireStaff, requireAdmin },
     routers, router
   });
 }
