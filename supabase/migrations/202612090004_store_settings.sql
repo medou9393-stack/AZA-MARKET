@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS aza_app.store_settings (
   free_delivery_threshold NUMERIC(12,2) CHECK (free_delivery_threshold IS NULL OR free_delivery_threshold >= 0),
   delivery_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   pickup_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  notify_new_orders BOOLEAN NOT NULL DEFAULT TRUE,
+  notify_low_stock BOOLEAN NOT NULL DEFAULT TRUE,
   default_low_stock_threshold NUMERIC(14,3) NOT NULL DEFAULT 5 CHECK (default_low_stock_threshold >= 0),
   updated_by BIGINT REFERENCES aza_app.users(id) ON DELETE SET NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
