@@ -126,7 +126,37 @@ function createOrdersRepository(database) {
   }
 
 
-  async function listCustomerOrders(userId, limit = 100) {
+  
+  async function listAdminOrders({ status = null, limit = 100 } = {}) {
+    if (status != null && !['NEW','CONFIRMED','PREPARING','READY_FOR_PICKUP','OUT_FOR_DELIVERY','DELIVERED','CANCELLED'].includes(status)) {
+      throw Object.assign(new Error('Invalid order status'), { status: 400 });
+    }
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
+    return database.many(
+      'SELECT id,order_number,customer_name,phone,fulfillment,status,payment_status,products_subtotal,delivery_fee,total,customer_approval_status,created_at FROM aza_app.orders WHERE ($1::text IS NULL OR status=$1) ORDER BY created_at DESC,id DESC LIMIT $2',
+      [status, safeLimit]
+    );
+  }
+
+  async function getAdminOrder(orderId) {
+    const id = Number(orderId);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    const order = await database.one('SELECT * FROM aza_app.orders WHERE id=$1', [id]);
+    if (!order) return null;
+    const [items, events] = await Promise.all([
+      database.many(
+        'SELECT oi.id,oi.product_id,oi.name_snapshot,oi.unit_snapshot,oi.price_snapshot,oi.cost_snapshot,oi.quantity_ordered,oi.quantity_actual,oi.reviewed,oi.collected,oi.missing_reason,p.sku FROM aza_app.order_items oi LEFT JOIN aza_app.products p ON p.id=oi.product_id WHERE oi.order_id=$1 ORDER BY oi.id',
+        [id]
+      ),
+      database.many(
+        'SELECT status,note,actor_name,created_at FROM aza_app.order_events WHERE order_id=$1 ORDER BY id',
+        [id]
+      )
+    ]);
+    return { order, items, events };
+  }
+
+async function listCustomerOrders(userId, limit = 100) {
     const ownerId = Number(userId);
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw Object.assign(new Error('Invalid customer id'), { status: 400 });
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(Number(limit) || 100)));
@@ -635,7 +665,7 @@ function createOrdersRepository(database) {
     });
   }
 
-  return Object.freeze({ createOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, cancelCustomerOrder, updatePicking, respondToFinalPrice, advanceOrder });
+  return Object.freeze({ createOrder, listAdminOrders, getAdminOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, cancelCustomerOrder, updatePicking, respondToFinalPrice, advanceOrder });
 }
 
 module.exports = { createOrdersRepository };
