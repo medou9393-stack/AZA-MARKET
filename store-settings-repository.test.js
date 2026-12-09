@@ -25,7 +25,7 @@ async function main() {
       return work({
         one: async (sql, values) => {
           calls.push(['tx.one', sql, values]);
-          if (sql.includes('INSERT INTO aza_app.store_settings')) return { ...saved, store_name: values[0], store_phone: values[1], store_address: values[2], invoice_footer: values[3], delivery_fee_per_600: values[4], free_delivery_threshold: values[5], delivery_enabled: values[6], pickup_enabled: values[7], default_low_stock_threshold: values[8], updated_by: values[9] };
+          if (sql.includes('INSERT INTO aza_app.store_settings')) return { ...saved, store_name: values[0], store_phone: values[1], store_address: values[2], invoice_footer: values[3], delivery_fee_per_600: values[4], free_delivery_threshold: values[5], delivery_enabled: values[6], pickup_enabled: values[7], notify_new_orders: values[8], notify_low_stock: values[9], default_low_stock_threshold: values[10], updated_by: values[11] };
           if (sql.includes('INSERT INTO aza_app.audit_log')) return { id: 1, action: values[1] };
           throw new Error('Unexpected SQL: ' + sql);
         }
