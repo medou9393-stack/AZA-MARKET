@@ -171,6 +171,12 @@ async function run() {
   await admin.fill('input[name=selling_price]', '3');
   await admin.fill('input[name=stock]', '5');
   await admin.fill('input[name=low_stock_threshold]', '1');
+  console.log('UPLOAD DOCUMENT ORIGIN:', await admin.evaluate(() => location.origin));
+  admin.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/admin/products')) {
+      request.allHeaders().then(headers => console.log('UPLOAD BROWSER REQUEST HEADERS:', JSON.stringify({ origin: headers.origin, host: headers.host, referer: headers.referer, secFetchSite: headers['sec-fetch-site'], contentType: headers['content-type'] })));
+    }
+  });
   await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'hero-groceries.jpg'));
   await admin.locator('.admin-form button[type=submit]').click();
   await admin.waitForLoadState('networkidle');
