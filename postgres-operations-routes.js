@@ -107,6 +107,7 @@ function createPostgresOperationsRouter({
     supplierId: req.query?.supplier_id || null, status: req.query?.status || null, limit: req.query?.limit
   })));
   adminPost('/admin/api/purchases', async (req, res) => send(res, await purchases.createPurchase({ ...(req.body || {}), ...actor(req) }), 201));
+  adminPost('/admin/api/purchases/:id', async (req, res) => send(res, await purchases.updateDraft(req.params.id, { ...(req.body || {}), ...actor(req) })));
   adminPost('/admin/api/purchases/:id/receive', async (req, res) => send(res, await purchases.receiveDraft(req.params.id, req.user.id)));
 
   adminPost('/admin/api/customers/:id/charges', async (req, res) => send(res, await customerPayments.recordCharge(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
