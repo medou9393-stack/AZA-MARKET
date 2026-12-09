@@ -25,7 +25,7 @@ async function invoke(router, path, req = {}) {
   };
   let error = null;
   const next = e => { if (e) error = e; };
-  for (const handler of handlers) await handler(req, res, next);
+  for (const handler of handlers) { await handler(req, res, next); if (res.statusCode >= 400 || res.redirectTo) break; }
   if (error) throw error;
   return res;
 }
