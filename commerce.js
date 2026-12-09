@@ -210,13 +210,25 @@ function scanOrder(token) {
 function createPosSale({ items, paid, discount = 0, customerId = null, cashierName }) {
   return transaction(() => {
     if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
-    const lines = [];
+    const combined = new Map();
     for (const raw of items) {
-      const p = db.prepare('SELECT * FROM products WHERE id=? AND active=1').get(Number(raw.product_id));
+      const productId = Number(raw.product_id);
       const qty = round(raw.quantity);
-      if (!p || qty <= 0) throw Object.assign(new Error('منتج غير صالح في السلة'), { status: 400 });
-      if (p.stock < qty) throw Object.assign(new Error(`المخزون غير كافٍ: ${p.name_ar}`), { status: 409 });
-      lines.push({ p, qty });
+      if (!Number.isSafeInteger(productId) || productId <= 0 || !Number.isFinite(qty) || qty <= 0) {
+        throw Object.assign(new Error('منتج غير صالح في السلة'), { status: 400 });
+      }
+      const existing = combined.get(productId);
+      if (existing) existing.qty = round(existing.qty + qty);
+      else {
+        const p = db.prepare('SELECT * FROM products WHERE id=? AND active=1').get(productId);
+        if (!p) throw Object.assign(new Error('منتج غير صالح في السلة'), { status: 400 });
+        combined.set(productId, { p, qty });
+      }
+    }
+    const lines = [...combined.values()];
+    for (const { p, qty } of lines) {
+      const available = round(p.stock - p.reserved);
+      if (available < qty) throw Object.assign(new Error(`المخزون المتاح غير كافٍ: ${p.name_ar} (المتاح ${available})`), { status: 409 });
     }
     const subtotal = round(lines.reduce((s, i) => s + i.p.selling_price * i.qty, 0));
     const safeDiscount = Math.min(subtotal, Math.max(0, round(discount)));
