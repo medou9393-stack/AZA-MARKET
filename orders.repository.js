@@ -368,8 +368,7 @@ function createOrdersRepository(database) {
         [id]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
-      if (!['CONFIRMED', 'PREPARING'].includes(order.status) ||
-          ['pending', 'rejected'].includes(order.customer_approval_status)) {
+      if (!['CONFIRMED', 'PREPARING'].includes(order.status) || order.customer_approval_status !== 'not_required') {
         throw Object.assign(new Error('Order is not available for picking'), { status: 409 });
       }
 
@@ -390,6 +389,9 @@ function createOrdersRepository(database) {
       for (const item of items) {
         const update = updates.get(Number(item.id));
         if (!update) continue;
+        if (update.actual > Number(item.quantity_ordered)) {
+          throw Object.assign(new Error('Actual quantity cannot exceed ordered quantity'), { status: 400 });
+        }
         if (update.actual < Number(item.quantity_ordered) && !update.reason) {
           throw Object.assign(new Error('A reason is required for missing quantity'), { status: 400 });
         }
