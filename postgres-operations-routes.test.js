@@ -38,7 +38,7 @@ async function main() {
   const repos = {
     catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), sales: stub('sales'),
     suppliers: stub('suppliers'), purchases: stub('purchases'),
-    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports')
+    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister')
   };
   const requireStaff = (req, res, next) => {
     if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).json({ ok: false });
@@ -218,6 +218,21 @@ async function main() {
   response = await invoke(router, 'POST /admin/api/sales/:id/returns', { user: { id: 4, role: 'customer' }, params: { id: '14' }, body: { productId: 3, quantity: 1 } });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, before, 'customers cannot record staff returns');
+
+  response = await invoke(router, 'GET /admin/api/cash/open', { user: staff });
+  assert.equal(calls.at(-1)[1], 'getOpenSession');
+  response = await invoke(router, 'POST /admin/api/cash/open', { user: staff, body: { openingCash: 100 } });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[1], 'openSession');
+  assert.equal(calls.at(-1)[2].actorUserId, staff.id);
+  response = await invoke(router, 'POST /admin/api/cash/movements', { user: staff, body: { sessionId: 4, direction: 'out', amount: 10, reason: 'شراء لوازم' } });
+  assert.equal(calls.at(-1)[1], 'recordMovement');
+  assert.equal(calls.at(-1)[2].actorUserId, staff.id);
+  response = await invoke(router, 'POST /admin/api/cash/:id/close', { user: staff, params: { id: '4' }, body: { countedCash: 90 } });
+  assert.equal(calls.at(-1)[1], 'closeSession');
+  assert.equal(calls.at(-1)[2].sessionId, '4');
+  response = await invoke(router, 'GET /admin/api/cash/sessions', { user: staff });
+  assert.equal(response.statusCode, 403, 'staff cannot browse all cash session history');
 
   console.log('PASS PostgreSQL operations API authorization and actor tests');
 }
