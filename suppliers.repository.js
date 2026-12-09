@@ -25,10 +25,18 @@ function createSuppliersRepository(database) {
   async function createSupplier(input = {}) {
     const name = text(input.name, 160);
     if (!name) throw Object.assign(new Error('Supplier name is required'), { status: 400 });
-    return database.one(
-      'INSERT INTO aza_app.suppliers (name,phone,address,notes) VALUES ($1,$2,$3,$4) RETURNING id,name,phone,address,balance,notes,active,created_at',
-      [name, text(input.phone, 40), text(input.address, 300), text(input.notes, 1000)]
-    );
+    return database.transaction(async tx => {
+      const supplier = await tx.one(
+        'INSERT INTO aza_app.suppliers (name,phone,address,notes) VALUES ($1,$2,$3,$4) RETURNING id,name,phone,address,balance,notes,active,created_at',
+        [name, text(input.phone, 40), text(input.address, 300), text(input.notes, 1000)]
+      );
+      await audit.recordInTransaction(tx, {
+        actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
+        action: 'supplier.created', entityType: 'supplier', entityId: supplier.id,
+        details: { active: supplier.active }
+      });
+      return supplier;
+    });
   }
 
   async function getSupplier(supplierId) {
@@ -48,10 +56,19 @@ function createSuppliersRepository(database) {
     const id = positiveId(supplierId);
     const name = text(input.name, 160);
     if (!name) throw Object.assign(new Error('Supplier name is required'), { status: 400 });
-    return database.one(
-      'UPDATE aza_app.suppliers SET name=$1,phone=$2,address=$3,notes=$4,active=$5 WHERE id=$6 RETURNING id,name,phone,address,balance,notes,active,created_at',
-      [name, text(input.phone, 40), text(input.address, 300), text(input.notes, 1000), input.active !== false, id]
-    );
+    return database.transaction(async tx => {
+      const supplier = await tx.one(
+        'UPDATE aza_app.suppliers SET name=$1,phone=$2,address=$3,notes=$4,active=$5 WHERE id=$6 RETURNING id,name,phone,address,balance,notes,active,created_at',
+        [name, text(input.phone, 40), text(input.address, 300), text(input.notes, 1000), input.active !== false, id]
+      );
+      if (!supplier) return null;
+      await audit.recordInTransaction(tx, {
+        actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
+        action: 'supplier.updated', entityType: 'supplier', entityId: id,
+        details: { active: supplier.active }
+      });
+      return supplier;
+    });
   }
 
   async function recordPayment(supplierId, input = {}) {
