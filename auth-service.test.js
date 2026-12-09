@@ -1,0 +1,85 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createAuthService } = require('./auth-service');
+
+async function main() {
+  assert.throws(() => createAuthService(), /users repository/);
+  const records = new Map();
+  const sessions = new Map();
+  const calls = [];
+  let nextToken = 0;
+  const users = {
+    async getUserByEmail(email) {
+      calls.push(['getUserByEmail', email]);
+      return records.get(email) || null;
+    },
+    async getUserById(id) {
+      return [...records.values()].find(user => user.id === id) || null;
+    },
+    async createSession(session) {
+      sessions.set(session.tokenHash, { ...session, user_id: session.userId, csrf_token: session.csrfToken, expires_at: session.expiresAt });
+      return session;
+    },
+    async getSession(hash) {
+      return sessions.get(hash) || null;
+    },
+    async deleteSession(hash) { return sessions.delete(hash); },
+    async updatePasswordHash(id, hash) {
+      const user = [...records.values()].find(item => item.id === id);
+      if (!user) return false;
+      user.password_hash = hash;
+      return true;
+    },
+    async updateProfile(id, profile) { return { id, ...profile }; }
+  };
+  const hash = password => 'hash:' + password;
+  const service = createAuthService({
+    users,
+    passwordHasher: hash,
+    passwordVerifier: (password, stored) => stored === hash(password),
+    tokenGenerator: () => 'token-' + (++nextToken) + '-'.repeat(30),
+    tokenHasher: value => 'digest:' + value,
+    now: () => new Date('2026-12-09T12:00:00.000Z')
+  });
+
+  const guest = await service.createGuestSession();
+  assert.ok(guest.token);
+  assert.equal(guest.csrfToken.length > 0, true);
+  assert.equal(sessions.get('digest:' + guest.token).user_id, null);
+
+  records.set('customer@example.com', {
+    id: 7, name: 'Customer', email: 'customer@example.com', phone: '+212600000000',
+    role: 'customer', address: '', balance: 0, active: true, password_hash: hash('correct horse battery')
+  });
+  const denied = await service.login({ email: 'customer@example.com', password: 'wrong password' });
+  assert.deepEqual(denied, { ok: false, reason: 'invalid_credentials' });
+  assert.deepEqual(await service.login({ email: 'missing@example.com', password: 'wrong password' }), {
+    ok: false, reason: 'invalid_credentials'
+  });
+
+  const loggedIn = await service.login({ email: ' CUSTOMER@example.com ', password: 'correct horse battery' });
+  assert.equal(loggedIn.ok, true);
+  assert.equal(loggedIn.user.id, 7);
+  assert.equal(Object.hasOwn(loggedIn.user, 'password_hash'), false);
+  const resolved = await service.resolveSession(loggedIn.session.token);
+  assert.equal(resolved.user.id, 7);
+  assert.equal(resolved.csrfToken, loggedIn.session.csrfToken);
+  assert.equal(await service.resolveSession('short'), null);
+
+  assert.equal(await service.changePassword(7, 'incorrect password', 'a new secure password'), false);
+  assert.equal(await service.changePassword(7, 'correct horse battery', 'a new secure password'), true);
+  assert.equal(await service.login({ email: 'customer@example.com', password: 'a new secure password' }).then(result => result.ok), true);
+  await assert.rejects(() => service.changePassword(7, 'x', 'short'), /12 and 256/);
+  assert.equal(await service.logout(loggedIn.session.token), true);
+  assert.equal(await service.resolveSession(loggedIn.session.token), null);
+  assert.equal(await service.logout('short'), false);
+  assert.equal((await service.updateProfile(7, { name: 'Updated', phone: '+212600000000' })).name, 'Updated');
+  assert.ok(calls.some(call => call[0] === 'getUserByEmail' && call[1] === 'customer@example.com'));
+  console.log('PASS PostgreSQL auth service tests');
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
