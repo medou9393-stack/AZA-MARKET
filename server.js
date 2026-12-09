@@ -14,6 +14,7 @@ const express = require('express');
 const helmet = require('helmet');
 const compression = require('compression');
 const multer = require('multer');
+const { createMultipartCsrfOriginGuard } = require('./multipart-csrf');
 const { db, transaction, backup, dailyBackupIfNeeded, UPLOAD_DIR, BACKUP_DIR } = require('./database');
 const { saveImage, getImage, isS3Configured, publicBaseUrl } = require('./storage');
 const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
@@ -185,12 +186,14 @@ function checkCsrf(req, res, next) {
   }
   next();
 }
+const multipartCsrfOriginGuard = createMultipartCsrfOriginGuard();
+
 function csrf(req, res, next) {
-  // Multipart bodies are parsed by multer inside the product routes; those routes
-  // invoke checkCsrf again immediately after parsing.
-  const multipart = String(req.get('content-type') || '').startsWith('multipart/form-data');
-  const productUpload = req.path === '/admin/products' || /^\/admin\/products\/\d+\/edit$/.test(req.path);
-  if (multipart && productUpload) return next();
+  // Reject cross-origin multipart requests before multer buffers uploaded files.
+  // The session CSRF token is checked again after multer parses the form.
+  const multipart = String(req.get('content-type') || '').toLowerCase().startsWith('multipart/form-data');
+  const productUpload = req.path === '/admin/products' || /^\\/admin\\/products\\/\\d+\\/edit$/.test(req.path);
+  if (multipart && productUpload) return multipartCsrfOriginGuard(req, res, next);
   return checkCsrf(req, res, next);
 }
 app.use(csrf);
