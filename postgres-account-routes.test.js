@@ -86,6 +86,7 @@ async function main() {
   }
   assert.deepEqual(qrCalls, ['signed-order-token'], 'inactive orders do not generate or expose a QR image');
 
+  orders.getCustomerOrder = async (id, owner) => owner === 7 ? { order: { id: 3, order_number: 'AZA-3' }, items: [], events: [] } : null;
   const denied = await invoke(router, 'GET /account/orders/:id', { user: { id: 8 }, params: { id: '3' } });
   assert.equal(denied.statusCode, 404);
   assert.equal(denied.rendered.view, 'error');
