@@ -10,7 +10,7 @@ async function main() {
   const db = {
     async many(sql, values = []) {
       calls.push({ method: 'many', sql, values });
-      if (sql.includes('ILIKE') && sql.includes('barcode')) {
+      if (sql.includes('barcode = $1')) {
         return [{
           id: 4, name_ar: 'تفاح', name_fr: 'Pommes', barcode: '6110000000042',
           sku: 'APL-4', selling_price: '12.50', stock: '9.500', reserved: '2.250',
