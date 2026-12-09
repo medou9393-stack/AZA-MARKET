@@ -168,7 +168,7 @@ async function run() {
   await admin.fill('input[name=selling_price]', '3');
   await admin.fill('input[name=stock]', '5');
   await admin.fill('input[name=low_stock_threshold]', '1');
-  await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'public/icons/icon-192.png'));
+  await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'hero-groceries.jpg'));
   await admin.locator('.admin-form button[type=submit]').click();
   await admin.waitForLoadState('networkidle');
   assert.match(admin.url(), /\/admin\/products\?created=1$/, (await admin.locator('body').innerText()).slice(-600));
