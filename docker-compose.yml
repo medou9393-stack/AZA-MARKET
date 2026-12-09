@@ -7,6 +7,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       HOST: 0.0.0.0
+      TZ: ${TZ:-Africa/Casablanca}
       DATA_DIR: /app/data
       QR_SECRET: ${QR_SECRET:?Set QR_SECRET in .env}
       S3_BUCKET: ${S3_BUCKET:-}
