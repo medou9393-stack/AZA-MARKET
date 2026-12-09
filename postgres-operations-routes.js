@@ -52,7 +52,9 @@ function createPostgresOperationsRouter({
   });
   adminPost('/admin/api/employees/:id/password', async (req, res) => {
     try {
-      const result = await authService.adminResetPassword(req.params.id, req.body?.newPassword, req.user.id);
+      const employee = await users.getUserById(req.params.id);
+      if (!employee || !['staff','admin'].includes(employee.role) || !employee.active) return res.status(404).json({ ok: false, error: 'الموظف غير موجود أو غير نشط' });
+      const result = await authService.adminResetPassword(employee.id, req.body?.newPassword, req.user.id);
       if (!result.changed) return res.status(404).json({ ok: false, error: 'الموظف غير موجود أو غير نشط' });
       return send(res, result);
     } catch (error) {
