@@ -61,6 +61,7 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: isProduction ? 
 const rootBrowserAssets = {
   '/css/app.css': 'css/app.css',
   '/manifest.webmanifest': 'manifest.webmanifest',
+  '/sw.js': 'sw.js',
   '/icons/aza-market.svg': 'icons/aza-market.svg',
   '/js/store.js': 'store.js',
   '/js/admin.js': 'admin.js',
