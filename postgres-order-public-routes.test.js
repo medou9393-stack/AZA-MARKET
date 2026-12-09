@@ -44,7 +44,7 @@ async function main() {
     }
   };
   const limiter = (_req, _res, next) => next();
-  const requireAuth = (req, _res, next) => { req.user = { id: 7, name: 'Customer', phone: '0612345678' }; next(); };
+  const requireAuth = (req, res, next) => { if (!req.user) return res.status(401).json({ error: 'unauthorized' }); next(); };
   const router = createPostgresOrderPublicRouter({
     express: fakeExpress(), orders, requireAuth, authRateLimit: limiter,
     createOrderNumber: () => 'AZA-TEST-123'
