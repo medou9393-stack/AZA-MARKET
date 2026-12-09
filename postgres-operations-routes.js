@@ -95,7 +95,7 @@ function createPostgresOperationsRouter({
   adminGet('/admin/api/suppliers', async (req, res) => send(res, await suppliers.listSuppliers({ includeInactive: true, limit: req.query.limit })));
   adminPost('/admin/api/suppliers', async (req, res) => send(res, await suppliers.createSupplier({ ...(req.body || {}), ...actor(req) }), 201));
   adminPost('/admin/api/suppliers/:id', async (req, res) => send(res, await suppliers.updateSupplier(req.params.id, { ...(req.body || {}), ...actor(req) })));
-  adminGet('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.listPayments(req.params.id, { limit: req.query.limit })));
+  adminGet('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.listPayments(req.params.id, { limit: req.query?.limit })));
   adminPost('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
 
   adminGet('/admin/api/purchases/:id', async (req, res) => {
@@ -104,7 +104,7 @@ function createPostgresOperationsRouter({
     return send(res, purchase);
   });
   adminGet('/admin/api/purchases', async (req, res) => send(res, await purchases.listPurchases({
-    supplierId: req.query.supplier_id || null, status: req.query.status || null, limit: req.query.limit
+    supplierId: req.query?.supplier_id || null, status: req.query?.status || null, limit: req.query?.limit
   })));
   adminPost('/admin/api/purchases', async (req, res) => send(res, await purchases.createPurchase({ ...(req.body || {}), ...actor(req) }), 201));
   adminPost('/admin/api/purchases/:id/receive', async (req, res) => send(res, await purchases.receiveDraft(req.params.id, req.user.id)));
