@@ -2,7 +2,7 @@
 
 ## Current state
 
-- The PostgreSQL schema, adapter, repositories, auth service, async session middleware, and isolated authentication routes are implemented on the work branch.
+- The PostgreSQL schema, adapter, repositories, auth service, async session middleware, isolated authentication routes, and granular staff permission guards are implemented on the work branch. Staff permissions cover POS, cash, orders, QR scanning, inventory read/adjust, catalog, suppliers, purchases, customers, expenses, and reports; administrators bypass scoped checks.
 - The async auth routes are tested independently but are intentionally not mounted in `server.js`.
 - The live Express application remains SQLite-backed. Do not set a database-mode flag or point the production app at PostgreSQL until the request lifecycle and all route dependencies have been migrated and tested.
 - No Supabase/public-schema migration or live database write is part of this work.
