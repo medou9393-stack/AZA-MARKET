@@ -4,7 +4,7 @@
 
 The running AZA MARKET application still uses SQLite. The existing Supabase project is separate and is not connected to the application.
 
-The application schema baseline is in `migrations/202612090001_aza_app_baseline.sql`. It creates tables in the isolated `aza_app` schema and does not modify the existing `public` tables.
+The application schema baseline is in `migrations/202612090001_aza_app_baseline.sql`. The additive cashier-shift migration is `migrations/202612090002_cash_register.sql`. Both create objects only in the isolated `aza_app` schema and do not modify the existing `public` tables. Apply the baseline first, then the cash-register migration, only in a disposable test database until cutover is approved.
 
 ## Audit the existing project first
 
