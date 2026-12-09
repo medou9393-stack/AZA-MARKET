@@ -50,6 +50,15 @@ function fakeDatabase() {
             const row = { id: nextAudit++, actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
             state.auditLogs.push(row); return row;
           }
+          if (sql.startsWith('INSERT INTO aza_app.suppliers')) {
+            const row = { id: state.suppliers.length + 1, name: values[0], phone: values[1], address: values[2], notes: values[3], balance: 0, active: true };
+            state.suppliers.push(row); return row;
+          }
+          if (sql.startsWith('UPDATE aza_app.suppliers SET name=')) {
+            const s = state.suppliers.find(x => x.id === Number(values[5]));
+            if (!s) return null;
+            [s.name,s.phone,s.address,s.notes,s.active] = values.slice(0,5); return s;
+          }
           if (sql.includes('FROM aza_app.suppliers') && sql.includes('FOR UPDATE')) return state.suppliers.find(s => s.id === Number(values[0])) || null;
           if (sql.includes('FROM aza_app.purchases WHERE id=$1 FOR UPDATE')) return state.purchases.find(p => p.id === Number(values[0])) || null;
           if (sql.startsWith('INSERT INTO aza_app.purchases')) {
@@ -101,6 +110,14 @@ async function main() {
 
   const createdSupplier = await suppliers.createSupplier({ name: 'مورد ثاني', phone: '0600' });
   assert.equal(createdSupplier.name, 'مورد ثاني');
+  assert.equal(db.state.auditLogs.at(-1).action, 'supplier.created');
+  assert.equal(db.state.auditLogs.at(-1).entity_id, String(createdSupplier.id));
+  const updatedSupplier = await suppliers.updateSupplier(createdSupplier.id, { name: 'مورد معدل', active: false, actorUserId: 7 });
+  assert.equal(updatedSupplier.active, false);
+  assert.equal(db.state.auditLogs.at(-1).action, 'supplier.updated');
+  assert.equal(db.state.auditLogs.at(-1).actor_user_id, 7);
+  assert.equal(await suppliers.updateSupplier(999, { name: 'غير موجود' }), null);
+  assert.equal(db.state.auditLogs.filter(row => row.action === 'supplier.updated').length, 1);
   assert.equal((await suppliers.getSupplier(1)).name, 'مورد تجريبي');
   assert.equal((await suppliers.listSuppliers()).length, 2);
 
