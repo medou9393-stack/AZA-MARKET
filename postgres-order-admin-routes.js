@@ -1,5 +1,7 @@
 'use strict';
 
+const { verifyOrderToken } = require('./qr');
+
 function createPostgresOrderAdminRouter({ express, orders, requireStaff } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
   if (!orders || typeof orders.updatePicking !== 'function' ||
@@ -25,6 +27,27 @@ function createPostgresOrderAdminRouter({ express, orders, requireStaff } = {}) 
   router.post('/admin/orders/:id/advance', requireStaff, asyncRoute(async (req, res) => {
     await orders.advanceOrder(req.params.id, req.user.name, req.user.id);
     return res.redirect('/admin/orders/' + encodeURIComponent(req.params.id) + '?updated=1');
+  }));
+
+  // A scanned QR is accepted only when its signature, embedded order id, and
+  // exact stored token all match. It can complete delivery only at handover.
+  router.post('/admin/api/orders/scan', requireStaff, asyncRoute(async (req, res) => {
+    const token = String(req.body?.token || '').trim();
+    const decoded = verifyOrderToken(token);
+    if (!decoded) return res.status(400).json({ ok: false, error: 'Invalid QR code' });
+    const result = await orders.getAdminOrder(decoded.orderId);
+    if (!result || result.order.qr_token !== token) {
+      return res.status(404).json({ ok: false, error: 'QR code does not match an active order' });
+    }
+    const { order } = result;
+    const handoverReady = order.fulfillment === 'pickup'
+      ? order.status === 'READY_FOR_PICKUP'
+      : order.fulfillment === 'delivery' && order.status === 'OUT_FOR_DELIVERY';
+    if (!handoverReady) {
+      return res.status(409).json({ ok: false, error: 'Order is not ready for QR handover' });
+    }
+    const updated = await orders.advanceOrder(order.id, req.user.name, req.user.id);
+    return res.json({ ok: true, data: updated });
   }));
 
   return router;
