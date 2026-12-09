@@ -49,7 +49,8 @@ async function main() {
   });
   assert.equal(picking.redirectTo, '/admin/picking/8?saved=1');
   assert.equal(calls[0][1], '8');
-  assert.equal(calls[0][3], staff.id);
+  assert.equal(calls[0][3], staff.name);
+  assert.equal(calls[0][4], staff.id);
 
   const confirmed = await invoke(router, '/admin/orders/:id/confirm', { user: staff, params: { id: '8' } });
   assert.equal(confirmed.redirectTo, '/admin/orders/8?confirmed=1');
