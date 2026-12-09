@@ -176,7 +176,78 @@ function createOrdersRepository(database) {
     });
   }
 
-  return Object.freeze({ createOrder, confirmOrder });
+
+  async function cancelOrder(orderId, actorName = 'الإدارة', reason = 'تم إلغاء الطلب') {
+    const id = Number(orderId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw Object.assign(new Error('Invalid order id'), { status: 400 });
+    }
+    return database.transaction(async tx => {
+      const order = await tx.one(
+        'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
+      if (!['NEW', 'CONFIRMED'].includes(order.status)) {
+        throw Object.assign(new Error('Order cannot be cancelled in its current state'), { status: 409 });
+      }
+
+      if (order.status === 'CONFIRMED') {
+        const rows = await tx.many(
+          'SELECT product_id, quantity_ordered FROM aza_app.order_items WHERE order_id = $1 ORDER BY product_id FOR UPDATE',
+          [id]
+        );
+        if (!rows.length || rows.some(row => row.product_id == null)) {
+          throw Object.assign(new Error('Confirmed order has invalid item data'), { status: 409 });
+        }
+        const quantities = new Map();
+        for (const row of rows) {
+          const productId = Number(row.product_id);
+          const quantity = Number(row.quantity_ordered);
+          if (!Number.isSafeInteger(productId) || !Number.isFinite(quantity) || quantity <= 0) {
+            throw Object.assign(new Error('Confirmed order has invalid item data'), { status: 409 });
+          }
+          quantities.set(productId, (quantities.get(productId) || 0) + quantity);
+        }
+        const ids = [...quantities.keys()].sort((a, b) => a - b);
+        const products = await tx.many(
+          'SELECT id, stock, reserved, active FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+          [ids]
+        );
+        const byId = new Map(products.map(product => [Number(product.id), product]));
+        for (const [productId, quantity] of quantities) {
+          const product = byId.get(productId);
+          if (!product || Number(product.reserved) < quantity) {
+            throw Object.assign(new Error('Reserved stock is inconsistent; cancellation stopped'), { status: 409, productId });
+          }
+        }
+        for (const [productId, quantity] of quantities) {
+          const product = byId.get(productId);
+          const reserved = Number(product.reserved) - quantity;
+          await tx.query(
+            'UPDATE aza_app.products SET reserved = $1, updated_at = NOW() WHERE id = $2',
+            [reserved, productId]
+          );
+          await tx.query(
+            "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'release',$2,$3,$4,'order',$5,$6)",
+            [productId, -quantity, Number(product.stock), reserved, id, 'تحرير مخزون الطلب الملغى']
+          );
+        }
+      }
+
+      await tx.query(
+        "UPDATE aza_app.orders SET status='CANCELLED', updated_at=NOW() WHERE id=$1",
+        [id]
+      );
+      await tx.query(
+        "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'CANCELLED',$2,$3)",
+        [id, String(reason || 'تم إلغاء الطلب').slice(0, 300), String(actorName || 'الإدارة').slice(0, 120)]
+      );
+      return { id, order_number: order.order_number, status: 'CANCELLED', releasedReservation: order.status === 'CONFIRMED' };
+    });
+  }
+
+  return Object.freeze({ createOrder, confirmOrder, cancelOrder });
 }
 
 module.exports = { createOrdersRepository };
