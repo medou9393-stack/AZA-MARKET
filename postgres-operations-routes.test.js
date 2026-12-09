@@ -39,7 +39,7 @@ async function main() {
   const repos = {
     catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), authService: stub('authService'), audit: stub('audit'), sales: stub('sales'),
     suppliers: stub('suppliers'), purchases: stub('purchases'),
-    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister')
+    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister'), notifications: stub('notifications')
   };
   const requireStaff = (req, res, next) => {
     if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).json({ ok: false });
@@ -60,6 +60,19 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'list');
   assert.deepEqual(calls.at(-1)[2], { actorUserId: '2', action: null, entityType: null, query: 'cash', limit: '25' });
   const staff = { id: 3, role: 'staff', name: 'Staff', permissions: ['cash','pos','orders','scanner','inventory.read','customers.manage'] };
+
+  response = await invoke(router, 'GET /admin/api/notifications', { user: staff, query: { limit: '15', unread_only: 'true' } });
+  assert.equal(response.statusCode, 200);
+  assert.equal(calls.at(-1)[0], 'notifications');
+  assert.equal(calls.at(-1)[1], 'listNotifications');
+  assert.deepEqual(calls.at(-1)[2], staff.id);
+  assert.deepEqual(calls.at(-1)[3], { limit: '15', unreadOnly: true });
+  response = await invoke(router, 'POST /admin/api/notifications/:id/read', { user: staff, params: { id: '9' } });
+  assert.equal(calls.at(-1)[1], 'markRead');
+  assert.deepEqual(calls.at(-1).slice(2), ['9', staff.id]);
+  response = await invoke(router, 'POST /admin/api/notifications/read-all', { user: staff });
+  assert.equal(calls.at(-1)[1], 'markAllRead');
+  assert.equal(calls.at(-1)[2], staff.id);
 
   response = await invoke(router, 'POST /admin/api/products', { user: admin, body: { nameAr: 'تفاح' } });
   assert.equal(response.statusCode, 201);
