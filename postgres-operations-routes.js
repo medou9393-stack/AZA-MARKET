@@ -33,7 +33,7 @@ function createPostgresOperationsRouter({
   })));
   adminPost('/admin/api/products', async (req, res) => send(res, await catalog.createProduct({ ...(req.body || {}), ...actor(req) }), 201));
   adminPost('/admin/api/products/:id', async (req, res) => send(res, await catalog.updateProduct(req.params.id, { ...(req.body || {}), ...actor(req) })));
-  adminPost('/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true, req.user.id)));
+  adminPost('/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true, actor(req))));
   adminPost('/admin/api/categories', async (req, res) => send(res, await catalog.createCategory({ ...(req.body || {}), ...actor(req) }), 201));
   adminPost('/admin/api/categories/:id', async (req, res) => send(res, await catalog.updateCategory(req.params.id, { ...(req.body || {}), ...actor(req) })));
   adminPost('/admin/api/categories/:id/active', async (req, res) => send(res, await catalog.setCategoryActive(req.params.id, req.body?.active === true, req.user.id)));
