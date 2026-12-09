@@ -98,3 +98,10 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - A caller must provide a configured pool, Express, and CSRF middleware. The factory does not open connections during import, apply migrations, mutate Supabase, or mount itself into the live app.
 - Tests verify all repositories and routers are composed, middleware order is correct, and role guards reject unauthorized users.
 - The runtime remains unmounted. The live app still has SQLite-specific route handlers, templates, readiness checks, and backup logic; activating this router without replacing those paths would create split-brain behavior.
+
+## PostgreSQL health and readiness phase (implemented, isolated)
+
+- Added `/health/live` as a database-independent process liveness probe and `/health/ready` as a PostgreSQL readiness probe.
+- Readiness verifies database connectivity and the complete expected `aza_app` table set. It returns HTTP 503 when the database is unavailable or the schema is incomplete, without exposing connection details.
+- Health routes are mounted before session creation and request-context loading so the liveness endpoint remains usable during database outages.
+- Unit tests cover complete and incomplete schemas, connection failures, and safe error responses.
