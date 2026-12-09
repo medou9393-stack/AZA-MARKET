@@ -48,7 +48,7 @@ async function main() {
   assert.equal(calls[0].values[4], 'customer');
   assert.equal(auditRows[0].action, 'user.created');
   assert.equal(auditRows[0].entity_id, '12');
-  assert.deepEqual(auditRows[0].details, { role: 'customer' });
+  assert.deepEqual(auditRows[0].details, { role: 'customer', permissions: [] });
   assert.ok(!calls[0].sql.includes('test@example.com'), 'email is parameterized');
 
   await repo.createUser({
