@@ -1,5 +1,7 @@
 'use strict';
 
+const { createAuditRepository } = require('./audit.repository');
+
 /**
  * Purchase receiving is atomic: purchase header/items, stock increments and
  * stock movement audit rows commit together. Drafts never change inventory.
@@ -9,6 +11,8 @@ function createPurchasesRepository(database) {
   if (!database || typeof database.transaction !== 'function') {
     throw new TypeError('A transactional PostgreSQL database adapter is required');
   }
+
+  const audit = createAuditRepository(database);
 
   function round(value, places = 2) {
     const factor = 10 ** places;
@@ -107,6 +111,13 @@ function createPurchasesRepository(database) {
         const balance = round(Number(supplier.balance) + total - paid);
         await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [balance, supplierId]);
       }
+      await audit.recordInTransaction(tx, {
+        actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
+        action: status === 'received' ? 'purchase.received' : 'purchase.draft_created',
+        entityType: 'purchase',
+        entityId: purchase.id,
+        details: { reference, total, paid, status, itemCount: items.length }
+      });
       return { ...purchase, items, stockReceived: status === 'received' };
     });
   }
@@ -161,6 +172,12 @@ function createPurchasesRepository(database) {
       const balance = round(Number(supplier.balance) + Number(purchase.total) - Number(purchase.paid));
       await tx.query("UPDATE aza_app.purchases SET status='received' WHERE id=$1", [id]);
       await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [balance, supplier.id]);
+      await audit.recordInTransaction(tx, {
+        action: 'purchase.received',
+        entityType: 'purchase',
+        entityId: id,
+        details: { reference: purchase.reference, total: Number(purchase.total), paid: Number(purchase.paid), status: 'received', itemCount: items.length }
+      });
       return { ...purchase, status: 'received', stockReceived: true, items };
     });
   }
