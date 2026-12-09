@@ -1,0 +1,69 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { Pool } = require('pg');
+const { createPostgresDatabase } = require('./postgres');
+const { createSalesRepository } = require('./sales.repository');
+const { createCustomerPaymentsRepository } = require('./customer-payments.repository');
+
+async function main() {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for PostgreSQL integration tests');
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
+  const database = createPostgresDatabase(pool);
+  let userId = null;
+  let productId = null;
+  let receiptNumber = 'CI-SALE-' + Date.now();
+  try {
+    const user = await database.one(
+      "INSERT INTO aza_app.users (name,email,phone,password_hash,role) VALUES ($1,$2,$3,$4,'customer') RETURNING id",
+      ['CI customer', 'ci-' + Date.now() + '@example.test', '0600000000', 'test-only-password-hash-not-real']
+    );
+    userId = Number(user.id);
+    const product = await database.one(
+      "INSERT INTO aza_app.products (sku,name_ar,unit,stock,reserved,selling_price,purchase_price) VALUES ($1,$2,'kg',10,2,12,7) RETURNING id",
+      ['CI-SALES-' + Date.now(), 'منتج اختبار المبيعات']
+    );
+    productId = Number(product.id);
+
+    const sales = createSalesRepository(database);
+    const accounts = createCustomerPaymentsRepository(database);
+    const sale = await sales.createSale({
+      receiptNumber, customerId: userId,
+      items: [{ productId, quantity: 1 }, { productId, quantity: 1 }],
+      discount: 2, paid: 30, actorUserId: userId
+    });
+    assert.equal(Number(sale.subtotal), 24);
+    assert.equal(Number(sale.total), 22);
+    assert.equal(sale.items.length, 1);
+    let inventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
+    assert.equal(Number(inventory.stock), 8);
+    assert.equal(Number(inventory.reserved), 2);
+
+    const returned = await sales.returnSale(sale.id, productId, 2, {
+      restock: true, reason: 'CI integration return', actorUserId: userId
+    });
+    assert.equal(returned.status, 'returned');
+    inventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
+    assert.equal(Number(inventory.stock), 10);
+    assert.equal(Number(inventory.reserved), 2);
+    const saleDetail = await sales.getSale(sale.id);
+    assert.equal(saleDetail.returns.length, 1);
+
+    const charge = await accounts.recordCharge(userId, { amount: 50, actorUserId: userId });
+    assert.equal(Number(charge.balance), 50);
+    const payment = await accounts.recordPayment(userId, { amount: 20, method: 'cash', note: 'CI payment', actorUserId: userId });
+    assert.equal(Number(payment.balance), 30);
+    const balance = await accounts.getBalance(userId);
+    assert.equal(Number(balance.balance), 30);
+    assert.equal((await accounts.listPayments(userId)).length, 1);
+
+    console.log('PASS real PostgreSQL sales, returns and customer payments integration');
+  } finally {
+    if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
+    if (userId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [userId]);
+    if (productId !== null) await database.query('DELETE FROM aza_app.products WHERE id=$1', [productId]);
+    await pool.end();
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
