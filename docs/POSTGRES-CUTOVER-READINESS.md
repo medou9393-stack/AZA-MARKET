@@ -118,3 +118,9 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - The PostgreSQL auth router already handles both customer profile updates and password changes. Profile writes derive the user ID from the authenticated session and use the audited users repository.
 - Password changes validate the new password, verify the current password, revoke existing sessions, clear the current session cookie, and redirect the customer to a fresh login. Auth-route tests cover both flows.
 - The account router remains focused on order ownership, final-price approval, cancellation, and notifications; duplicate profile handling was removed.
+
+## PostgreSQL catalog read phase (implemented, isolated)
+
+- Added an administrative category query that can include inactive categories, plus a product detail query for edit workflows.
+- Exposed staff/admin-gated API routes for category lists and individual product details; existing product/category mutations remain audited and inventory remains separate from catalog editing.
+- Tests cover active/inactive category filtering and the new API route dispatch.
