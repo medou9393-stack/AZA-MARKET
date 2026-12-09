@@ -152,6 +152,7 @@ async function run() {
   const picked = await admin.post(`/admin/picking/${orderId}`, pickingForm);
   const customerOrderAfterWeighing = await customer.get(`/account/orders/${orderId}`);
   const readyBeforeApproval = await admin.post(`/admin/orders/${orderId}/action`, { action: 'ready' });
+  const orderAfterBlockedReady = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
   const approval = await customer.post(`/account/orders/${orderId}/final-price`, { decision: 'approve' });
   const ready = await admin.post(`/admin/orders/${orderId}/action`, { action: 'ready' });
   test('changed weighed total requires customer approval before ready', () => {
@@ -159,16 +160,15 @@ async function run() {
     assert.equal(customerOrderAfterWeighing.status, 200);
     assert.match(customerOrderAfterWeighing.text, /موافقتك مطلوبة على الثمن بعد الوزن/);
     assert.equal(readyBeforeApproval.status, 302);
-    let order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    assert.equal(order.status, 'PREPARING');
-    assert.equal(order.customer_approval_status, 'pending');
-    assert.equal(order.total, p1.selling_price * 4);
+    assert.equal(orderAfterBlockedReady.status, 'PREPARING');
+    assert.equal(orderAfterBlockedReady.customer_approval_status, 'pending');
+    assert.equal(orderAfterBlockedReady.total, p1.selling_price * 4);
     assert.equal(approval.status, 302);
-    order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    assert.equal(order.customer_approval_status, 'approved');
-    assert.ok(order.customer_approved_at);
+    const approvedOrder = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    assert.equal(approvedOrder.customer_approval_status, 'approved');
+    assert.ok(approvedOrder.customer_approved_at);
     assert.equal(ready.status, 302);
-    assert.equal(order.status, 'PREPARING');
+    assert.equal(approvedOrder.status, 'PREPARING');
     assert.equal(db.prepare('SELECT COUNT(*) c FROM order_items WHERE order_id=? AND reviewed=0').get(orderId).c, 0);
     assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
     assert.ok(db.prepare("SELECT COUNT(*) c FROM notifications WHERE order_id=? AND title LIKE '%جاهز%'").get(orderId).c >= 1);
