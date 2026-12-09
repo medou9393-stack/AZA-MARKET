@@ -41,7 +41,8 @@ function fakeDatabase(initialProducts) {
             return row;
           }
           if (sql.includes('SELECT id, order_number, status')) {
-            return state.orders.find(order => order.id === Number(values[0])) || null;
+            return state.orders.find(order => order.id === Number(values[0]) &&
+              (!sql.includes('AND user_id = $2') || order.user_id === Number(values[1]))) || null;
           }
           throw new Error('Unexpected one query: ' + sql);
         },
@@ -154,6 +155,17 @@ async function main() {
     orderNumber: 'AZA-TEST-COMBINED', customerName: 'Test', phone: '0600000000',
     fulfillment: 'pickup', items: [{ productId: 1, quantity: 600 }, { productId: 1, quantity: 400 }]
   }), error => error.status === 400);
+  const customerOrder = await repo.createOrder({
+    orderNumber: 'AZA-CUSTOMER-CANCEL', userId: 7, customerName: 'Test', phone: '0600000000',
+    fulfillment: 'pickup', items: [{ productId: 1, quantity: 1 }]
+  });
+  await assert.rejects(repo.cancelCustomerOrder(customerOrder.id, 8), error => error.status === 404,
+    'another customer cannot cancel this order');
+  assert.equal(db.state.orders.find(row => row.id === customerOrder.id).status, 'NEW');
+  const customerCancelled = await repo.cancelCustomerOrder(customerOrder.id, 7);
+  assert.equal(customerCancelled.status, 'CANCELLED');
+  assert.equal(customerCancelled.releasedReservation, false);
+
   db.products[0].selling_price = 'not-a-number';
   await assert.rejects(repo.createOrder({
     orderNumber: 'AZA-TEST-PRICE', customerName: 'Test', phone: '0600000000',
@@ -161,7 +173,7 @@ async function main() {
   }), error => error.status === 409);
   db.products[0].selling_price = '12.50';
   assert.equal(db.rollbackCount, 6, 'only failures after a transaction starts trigger rollback');
-  assert.equal(db.state.orders.length, 2, 'invalid quantities and catalog pricing leave no partial records');
+  assert.equal(db.state.orders.length, 3, 'invalid quantities and catalog pricing leave no partial records');
   console.log('PASS PostgreSQL orders repository tests');
 }
 
