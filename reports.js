@@ -1,6 +1,6 @@
 'use strict';
 
-const { db } = require('../db/database');
+const { db } = require('./database');
 
 function periodRange(period, anchor) {
   const end = new Date(`${anchor || new Date().toISOString().slice(0, 10)}T23:59:59`);
