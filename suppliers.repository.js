@@ -1,10 +1,14 @@
 'use strict';
 
+const { createAuditRepository } = require('./audit.repository');
+
 /** Supplier records and payments for the isolated aza_app PostgreSQL schema. */
 function createSuppliersRepository(database) {
   if (!database || typeof database.transaction !== 'function') {
     throw new TypeError('A transactional PostgreSQL database adapter is required');
   }
+
+  const audit = createAuditRepository(database);
 
   function text(value, max = 300) { return String(value ?? '').trim().slice(0, max); }
   function positiveId(value) {
@@ -63,6 +67,13 @@ function createSuppliersRepository(database) {
         [id, value, text(input.method || 'cash', 40), text(input.note, 300)]
       );
       await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [Math.max(0, balance), id]);
+      await audit.recordInTransaction(tx, {
+        actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
+        action: 'supplier.payment_recorded',
+        entityType: 'supplier_payment',
+        entityId: payment.id,
+        details: { supplierId: id, amount: value, method: payment.method, remainingBalance: Math.max(0, balance) }
+      });
       return { ...payment, balance: Math.max(0, balance) };
     });
   }
