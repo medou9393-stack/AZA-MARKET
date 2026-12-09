@@ -114,7 +114,7 @@ assert.match(admin.body, /data-edit-purchase-id/);
 assert.match(admin.body, /if\(purchaseStatus\)purchaseStatus.value='draft'/);
 assert.match(admin.body, /input.required=Boolean\(required\)/);
 assert.match(admin.body, /itemsJson/);
-assert.match(admin.body, /input.rows=7/);
+assert.match(admin.body, /input.rows=name==='permissions'\?4:7/);
 assert.match(admin.body, /productId.*quantity.*unitCost/);
 assert.match(admin.body, /تعديل المسودة/);
 assert.match(admin.body, /JSON.parse\(data.itemsJson\)/);
