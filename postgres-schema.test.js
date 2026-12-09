@@ -1,0 +1,23 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const migrationPath = path.join(__dirname, 'supabase', 'migrations', '202612090001_aza_app_baseline.sql');
+const sql = fs.readFileSync(migrationPath, 'utf8');
+
+assert.match(sql, /CREATE SCHEMA IF NOT EXISTS aza_app/i, 'baseline is isolated in aza_app');
+assert.match(sql, /CREATE TABLE IF NOT EXISTS aza_app\.stock_movements/i);
+assert.match(sql, /reference_type TEXT NOT NULL DEFAULT ''/i);
+assert.match(sql, /reference_id BIGINT/i);
+assert.match(
+  sql,
+  /CREATE UNIQUE INDEX IF NOT EXISTS idx_order_stock_movement_once\s+ON aza_app\.stock_movements\(reference_id, product_id, type\)\s+WHERE reference_type = 'order'\s+AND reference_id IS NOT NULL\s+AND type IN \('reservation','release','sale'\)/i,
+  'order reservation, release, and sale movements are unique per order and product'
+);
+assert.match(sql, /reserved NUMERIC\(14,3\) NOT NULL DEFAULT 0 CHECK \(reserved >= 0 AND reserved <= stock\)/i,
+  'reserved stock cannot exceed physical stock');
+assert.doesNotMatch(sql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i, 'baseline must not destructively clear data');
+
+console.log('PASS isolated PostgreSQL schema safeguards');
