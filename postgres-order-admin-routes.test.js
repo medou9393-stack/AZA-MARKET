@@ -59,6 +59,8 @@ async function main() {
 
   const confirmed = await invoke(router, '/admin/orders/:id/confirm', { user: staff, params: { id: '8' } });
   assert.equal(confirmed.redirectTo, '/admin/orders/8?confirmed=1');
+  const confirmedJson = await invoke(router, '/admin/orders/:id/confirm', { user: staff, params: { id: '8' }, headers: { accept: 'application/json' } });
+  assert.equal(confirmedJson.body.ok, true, 'admin UI can receive JSON instead of following a legacy redirect');
 
   const advanced = await invoke(router, '/admin/orders/:id/advance', { user: staff, params: { id: '8' } });
   assert.equal(advanced.redirectTo, '/admin/orders/8?updated=1');
