@@ -55,7 +55,7 @@ editor.hidden=false;
 }
 function openEditor(){buildEditor()}
 if(createButton)createButton.addEventListener('click',openEditor);
-rows.addEventListener('click',event=>{const button=event.target.closest('[data-edit-id]');if(!button)return;const item=currentRows.find(row=>String(row.id)===button.dataset.editId);if(item)buildEditor(item)});
+document.getElementById('pg-rows').addEventListener('click',event=>{const button=event.target.closest('[data-edit-id]');if(!button)return;const item=currentRows.find(row=>String(row.id)===button.dataset.editId);if(item)buildEditor(item)});
 document.getElementById('pg-editor-cancel').addEventListener('click',()=>{editor.hidden=true});
 editor.addEventListener('submit',async event=>{
 event.preventDefault();const config=createViews[current];if(!config)return;
