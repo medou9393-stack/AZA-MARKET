@@ -54,7 +54,6 @@ function createPostgresOperationsRouter({
     try {
       const result = await authService.adminResetPassword(req.params.id, req.body?.newPassword, req.user.id);
       if (!result.changed) return res.status(404).json({ ok: false, error: 'الموظف غير موجود أو غير نشط' });
-      await audit.record({ actorUserId: req.user.id, action: 'staff.password_reset', entityType: 'user', entityId: req.params.id, details: { sessionsRevoked: true } });
       return send(res, result);
     } catch (error) {
       if (error instanceof TypeError) return res.status(400).json({ ok: false, error: error.message });
