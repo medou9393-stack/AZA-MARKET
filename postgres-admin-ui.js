@@ -49,8 +49,8 @@ if(createButton)createButton.hidden=!createViews[current];
 function buildEditor(item=null){
 const config=editorOverride||createViews[current];if(!config||!createButton)return;
 editingId=item?.id??null;editorTitle.textContent=editingId?'تعديل '+config.title.replace('إضافة ','') : config.title;editorFields.replaceChildren();editorError.textContent='';
-config.fields.forEach(([name,label,type,required])=>{const wrap=document.createElement('label');wrap.style.display='grid';wrap.style.gap='5px';wrap.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');input.name=name;if(type!=='textarea')input.type=type;input.required=Boolean(required&&!editingId);if(type==='number')input.step='any';if(name==='active')input.placeholder='true أو false';input.style.cssText='background:#080d0b;color:white;border:1px solid #405647;border-radius:8px;padding:10px;min-width:180px';if(item&&item[name]!=null)input.value=String(item[name]);wrap.append(input);editorFields.append(wrap)});
-if(current==='purchases')editorFields.querySelector('[name="status"]').value='received';
+config.fields.forEach(([name,label,type,required])=>{const wrap=document.createElement('label');wrap.style.display='grid';wrap.style.gap='5px';wrap.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');input.name=name;if(type!=='textarea')input.type=type;input.required=Boolean(required);if(type==='number')input.step='any';if(name==='active')input.placeholder='true أو false';input.style.cssText='background:#080d0b;color:white;border:1px solid #405647;border-radius:8px;padding:10px;min-width:180px';if(item&&item[name]!=null)input.value=String(item[name]);wrap.append(input);editorFields.append(wrap)});
+if(current==='purchases'){const purchaseStatus=editorFields.querySelector('[name="status"]');if(purchaseStatus)purchaseStatus.value='received';}
 editor.hidden=false;
 }
 function openEditor(){buildEditor()}
