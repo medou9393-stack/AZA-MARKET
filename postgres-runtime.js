@@ -85,7 +85,7 @@ function createPostgresRuntime({
     publicOrders: createPostgresOrderPublicRouter({ express, orders: repositories.orders, requireAuth, authRateLimit }),
     account: createPostgresAccountRouter({
       express, orders: repositories.orders, notifications: repositories.notifications,
-      customerPayments: repositories.customerPayments, requireAuth
+      customerPayments: repositories.customerPayments, authService, requireAuth
     }),
     orderAdmin: createPostgresOrderAdminRouter({ express, orders: repositories.orders, requireStaff }),
     operations: createPostgresOperationsRouter({
