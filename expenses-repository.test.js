@@ -47,7 +47,7 @@ async function main() {
   assert.equal(db.auditRows.length, 3);
   assert.equal(db.auditRows[0].actor_user_id, 9);
   assert.equal(db.auditRows[0].action, 'expense.created');
-  assert.equal(db.auditRows[0].entity_id, rent.id);
+  assert.equal(db.auditRows[0].entity_id, String(rent.id));
   assert.equal((await repo.getExpense(rent.id)).title, 'كراء المحل');
   assert.equal((await repo.listExpenses({ from: '2026-12-01', to: '2026-12-31' })).length, 2);
   assert.equal((await repo.listExpenses({ category: 'utilities' })).length, 1);
