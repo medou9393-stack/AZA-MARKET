@@ -82,3 +82,11 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - Purchase draft receiving now accepts and records the authenticated staff actor in its audit event.
 - Route tests verify authorization boundaries, actor binding, and representative catalog, inventory, POS, purchasing, expense, and reporting flows.
 - This API is not mounted in the running SQLite app. Before PostgreSQL cutover, remaining tasks include the unified async request-context bootstrap, matching admin/storefront templates and browser flows, CSRF/session integration, health/readiness and backup handling, full PostgreSQL integration coverage for each operation, and an approved data reconciliation/migration.
+
+## Async request-context phase (implemented, isolated)
+
+- Added `notifications.countUnread(userId)` so the navigation badge uses an exact PostgreSQL count rather than a capped notification list.
+- Added `postgres-request-context.js` to load active categories and the signed-in user's unread notification count asynchronously, then populate the shared EJS locals (`user`, CSRF token, categories, unread count, current path, query, app name, and injected common helpers).
+- The middleware requires the PostgreSQL session middleware to have run first, avoids querying notification counts for guests, preserves pre-existing response locals, and forwards database errors.
+- Unit tests cover authenticated and guest requests, local values, middleware ordering, and database error propagation.
+- The module is not mounted in `server.js`; doing so before all remaining handlers and templates are switched would still mix PostgreSQL sessions with SQLite-backed routes.
