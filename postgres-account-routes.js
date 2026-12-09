@@ -8,7 +8,7 @@ function createPostgresAccountRouter({
   requireAuth
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  if (!orders || typeof orders.listCustomerOrders !== 'function' || typeof orders.getCustomerOrder !== 'function') {
+  if (!orders || typeof orders.listCustomerOrders !== 'function' || typeof orders.getCustomerOrder !== 'function' || typeof orders.cancelCustomerOrder !== 'function') {
     throw new TypeError('A PostgreSQL orders repository is required');
   }
   if (!notifications || typeof notifications.listNotifications !== 'function' || typeof notifications.markAllRead !== 'function') {
@@ -53,6 +53,12 @@ function createPostgresAccountRouter({
       qr: null
     });
   }));
+
+  router.post('/account/orders/:id/cancel', requireAuth, asyncRoute(async (req, res) => {
+    await orders.cancelCustomerOrder(req.params.id, req.user.id);
+    return res.redirect('/account/orders/' + encodeURIComponent(req.params.id) + '?cancelled=1');
+  }));
+
 
   router.post('/account/notifications/read', requireAuth, asyncRoute(async (req, res) => {
     await notifications.markAllRead(req.user.id);
