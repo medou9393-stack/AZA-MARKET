@@ -19,6 +19,7 @@ async function main() {
   let productId = null;
   let supplierId = null;
   const purchaseReference = 'CI-PURCHASE-' + Date.now();
+  const paidPurchaseReference = 'CI-PAID-PURCHASE-' + Date.now();
   let receiptNumber = 'CI-SALE-' + Date.now();
   try {
     const user = await database.one(
@@ -97,6 +98,22 @@ async function main() {
     purchaseInventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
     assert.equal(Number(purchaseInventory.stock), 13, 'a second receipt must not add stock twice');
     assert.equal((await suppliers.listPayments(supplierId)).length, 0);
+    const paidPurchase = await purchases.createPurchase({
+      supplierId, reference: paidPurchaseReference, status: 'received', paid: 2,
+      paymentMethod: 'cash', items: [{ productId, quantity: 1, unitCost: 5 }], actorUserId: userId
+    });
+    assert.equal(Number(paidPurchase.total), 5);
+    assert.equal(Number(paidPurchase.paid), 2);
+    const supplierAfterPaidPurchase = await suppliers.getSupplier(supplierId);
+    assert.equal(Number(supplierAfterPaidPurchase.balance), 18, 'receiving a partly paid purchase adds only the unpaid amount to supplier balance');
+    const purchasePayments = await suppliers.listPayments(supplierId);
+    assert.equal(purchasePayments.length, 1);
+    assert.equal(Number(purchasePayments[0].amount), 2, 'the amount paid on receipt is recorded in the supplier payment ledger');
+    const supplierPayment = await suppliers.recordPayment(supplierId, {
+      amount: 3, method: 'cash', note: 'CI supplier settlement', actorUserId: userId
+    });
+    assert.equal(Number(supplierPayment.balance), 15);
+    assert.equal((await suppliers.listPayments(supplierId)).length, 2, 'manual supplier payments are retained in the payment ledger');
 
     const users = createUsersRepository(database);
     const auth = createAuthService({ users });
@@ -132,6 +149,7 @@ async function main() {
   } finally {
     if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
     if (purchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [purchaseReference]);
+    if (paidPurchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [paidPurchaseReference]);
     if (supplierId !== null) await database.query('DELETE FROM aza_app.suppliers WHERE id=$1', [supplierId]);
     if (userId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [userId]);
     if (authUserId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [authUserId]);
