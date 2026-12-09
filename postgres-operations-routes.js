@@ -80,6 +80,11 @@ function createPostgresOperationsRouter({
     query: req.query.q || '', limit: req.query.limit
   })));
 
+  // Cashier lookup exposes active products and available stock to staff.
+  staffGet('/admin/api/pos/products', async (req, res) => send(res, await catalog.searchProducts({
+    query: req.query.q || '', limit: req.query.limit || 20
+  })));
+
   // POS is available to staff, but pricing and stock snapshots are repository-derived.
   staffGet('/admin/api/sales', async (req, res) => send(res, await sales.listSales({
     from: req.query.from || null, to: req.query.to || null,
