@@ -105,7 +105,7 @@ function createSalesRepository(database) {
     const restock = input.restock !== false;
     const reason = String(input.reason || '').trim().slice(0, 300);
     return database.transaction(async tx => {
-      const sale = await tx.one('SELECT id,receipt_number,total,status FROM aza_app.sales WHERE id=$1 FOR UPDATE', [saleKey]);
+      const sale = await tx.one('SELECT id,receipt_number,subtotal,discount,total,status FROM aza_app.sales WHERE id=$1 FOR UPDATE', [saleKey]);
       if (!sale) throw fail('Sale not found', 404);
       if (!['completed', 'partial_return'].includes(sale.status)) throw fail('Sale cannot be returned in its current state', 409);
       const item = await tx.one(
@@ -118,7 +118,8 @@ function createSalesRepository(database) {
         [saleKey, productKey]
       );
       if (round(Number(already.quantity) + qty, 3) > Number(item.quantity)) throw fail('Return quantity exceeds the quantity sold', 409);
-      const amount = round(Number(item.unit_price) * qty);
+      const discountFactor = Number(sale.subtotal) > 0 ? Number(sale.total) / Number(sale.subtotal) : 1;
+      const amount = round(Number(item.unit_price) * qty * discountFactor);
       const costAmount = round(Number(item.unit_cost) * qty);
       const returned = await tx.one(
         'INSERT INTO aza_app.sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,reason) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,sale_id,product_id,quantity,amount,cost_amount,restock,reason,created_at',
@@ -134,8 +135,11 @@ function createSalesRepository(database) {
           [productKey, qty, stockAfter, Number(product.reserved), returned.id, reason || 'إرجاع بيع']
         );
       }
-      const totals = await tx.one('SELECT COALESCE(SUM(amount),0) AS amount FROM aza_app.sale_returns WHERE sale_id=$1', [saleKey]);
-      const status = Number(totals.amount) >= Number(sale.total) - 0.005 ? 'returned' : 'partial_return';
+      const remaining = await tx.one(
+        'SELECT COUNT(*) FILTER (WHERE COALESCE(r.quantity,0) < i.quantity) AS items_remaining FROM aza_app.sale_items i LEFT JOIN (SELECT product_id,SUM(quantity) AS quantity FROM aza_app.sale_returns WHERE sale_id=$1 GROUP BY product_id) r ON r.product_id=i.product_id WHERE i.sale_id=$1',
+        [saleKey]
+      );
+      const status = Number(remaining.items_remaining) === 0 ? 'returned' : 'partial_return';
       await tx.query('UPDATE aza_app.sales SET status=$1 WHERE id=$2', [status, saleKey]);
       await audit.recordInTransaction(tx, {
         actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
