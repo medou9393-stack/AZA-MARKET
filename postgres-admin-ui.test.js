@@ -85,6 +85,7 @@ assert.match(admin.body, /data-edit-employee-id/);
 assert.match(admin.body, /تعديل بيانات الموظف/);
 assert.match(admin.body, /data-deactivate-employee-id/);
 assert.match(admin.body, /data-view="inventory"/);
+assert.match(admin.body, /cash للصندوق/);
 assert.match(admin.body, /الجرد ومراقبة المخزون/);
 assert.match(admin.body, /\/admin\/api\/inventory\/levels/);
 assert.match(admin.body, /data-stock-count-id/);
