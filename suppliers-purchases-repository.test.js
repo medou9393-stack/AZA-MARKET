@@ -190,7 +190,7 @@ async function main() {
   assert.equal(paymentAudit.entity_id, String(payment.id));
   await assert.rejects(suppliers.recordPayment(1, { amount: 40 }), error => error.status === 409);
   assert.equal(db.state.suppliers[0].balance, 34, 'excess supplier payment is rejected');
-  assert.equal(db.rollbacks, 4);
+  assert.equal(db.rollbacks, 5);
 
   await assert.rejects(purchases.createPurchase({
     supplierId: 999, reference: 'PUR-NOSUP', items: [{ productId: 1, quantity: 1, unitCost: 1 }]
