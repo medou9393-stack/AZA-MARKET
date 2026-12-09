@@ -119,7 +119,8 @@ async function main() {
   assert.equal(await suppliers.updateSupplier(999, { name: 'غير موجود' }), null);
   assert.equal(db.state.auditLogs.filter(row => row.action === 'supplier.updated').length, 1);
   assert.equal((await suppliers.getSupplier(1)).name, 'مورد تجريبي');
-  assert.equal((await suppliers.listSuppliers()).length, 2);
+  assert.equal((await suppliers.listSuppliers()).length, 1, 'inactive suppliers are hidden by default');
+  assert.equal((await suppliers.listSuppliers({ includeInactive: true })).length, 2);
 
   const received = await purchases.createPurchase({
     supplierId: 1, reference: 'PUR-001', status: 'received', paid: 5,
