@@ -7,6 +7,8 @@ const { createSalesRepository } = require('./sales.repository');
 const { createCustomerPaymentsRepository } = require('./customer-payments.repository');
 const { createUsersRepository } = require('./users.repository');
 const { createAuthService } = require('./auth-service');
+const { createSuppliersRepository } = require('./suppliers.repository');
+const { createPurchasesRepository } = require('./purchases.repository');
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for PostgreSQL integration tests');
@@ -15,6 +17,8 @@ async function main() {
   let userId = null;
   let authUserId = null;
   let productId = null;
+  let supplierId = null;
+  const purchaseReference = 'CI-PURCHASE-' + Date.now();
   let receiptNumber = 'CI-SALE-' + Date.now();
   try {
     const user = await database.one(
@@ -61,6 +65,39 @@ async function main() {
     assert.equal(Number(balance.balance), 30);
     assert.equal((await accounts.listPayments(userId)).length, 1);
 
+    const suppliers = createSuppliersRepository(database);
+    const purchases = createPurchasesRepository(database);
+    const supplier = await suppliers.createSupplier({ name: 'CI supplier ' + Date.now() });
+    supplierId = Number(supplier.id);
+    const draft = await purchases.createPurchase({
+      supplierId, reference: purchaseReference, status: 'draft',
+      items: [{ productId, quantity: 2, unitCost: 4 }], actorUserId: userId
+    });
+    assert.equal(draft.status, 'draft');
+    let purchaseInventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
+    assert.equal(Number(purchaseInventory.stock), 10, 'draft creation must not change stock');
+    await purchases.updateDraft(draft.id, {
+      supplierId, reference: purchaseReference, notes: 'CI edited draft',
+      items: [{ productId, quantity: 3, unitCost: 5 }], actorUserId: userId
+    });
+    const editedDraft = await purchases.getPurchase(draft.id);
+    assert.equal(Number(editedDraft.total), 15);
+    assert.equal(editedDraft.items.length, 1);
+    assert.equal(Number(editedDraft.items[0].quantity), 3);
+    purchaseInventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
+    assert.equal(Number(purchaseInventory.stock), 10, 'editing a draft must not change stock');
+    const receivedPurchase = await purchases.receiveDraft(draft.id, userId);
+    assert.equal(receivedPurchase.status, 'received');
+    purchaseInventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
+    assert.equal(Number(purchaseInventory.stock), 13, 'receiving the edited draft adds its latest quantity');
+    assert.equal(Number(purchaseInventory.reserved), 2, 'purchase receiving preserves reservations');
+    const supplierAfterReceive = await suppliers.getSupplier(supplierId);
+    assert.equal(Number(supplierAfterReceive.balance), 15);
+    await assert.rejects(() => purchases.receiveDraft(draft.id, userId), error => error.status === 409);
+    purchaseInventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
+    assert.equal(Number(purchaseInventory.stock), 13, 'a second receipt must not add stock twice');
+    assert.equal((await suppliers.listPayments(supplierId)).length, 0);
+
     const users = createUsersRepository(database);
     const auth = createAuthService({ users });
     const registered = await auth.register({
@@ -91,9 +128,11 @@ async function main() {
     assert.equal(await auth.logout(reauthenticated.session.token), true);
     assert.equal(await auth.resolveSession(reauthenticated.session.token), null);
 
-    console.log('PASS real PostgreSQL sales, returns, customer payments and auth integration');
+    console.log('PASS real PostgreSQL sales, returns, customer payments, auth and purchase lifecycle integration');
   } finally {
     if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
+    if (purchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [purchaseReference]);
+    if (supplierId !== null) await database.query('DELETE FROM aza_app.suppliers WHERE id=$1', [supplierId]);
     if (userId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [userId]);
     if (authUserId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [authUserId]);
     if (productId !== null) await database.query('DELETE FROM aza_app.products WHERE id=$1', [productId]);
