@@ -65,3 +65,11 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - The account page data is assembled asynchronously and reads the balance from the PostgreSQL customer ledger.
 - Tests cover account aggregation, order-detail ownership, denial of another customer's order, and notification read ownership. Customer cancellation is also ownership-checked in the same row-locked transaction, and confirmed orders release their reservations before cancellation.
 - The account router remains isolated until PostgreSQL session/request locals, cart, profile/password, payment UI, cancellation, final-price approval, and all other server route groups can run consistently on PostgreSQL.
+
+## Picking and final-weight approval phase (implemented, isolated)
+
+- `orders.repository.js` now updates actual picked quantities inside a transaction, locks order/item/product rows, adjusts reserved stock, records stock movements, recalculates subtotal and delivery fees, and notifies the customer when the final amount differs from the quote.
+- Customer approval is ownership-scoped. Approval records its timestamp; rejection cancels the order and releases the remaining reservation atomically. Picking cannot be edited after approval, actual quantities cannot exceed ordered quantities, and the order lifecycle cannot advance while approval is pending or rejected.
+- `postgres-account-routes.js` exposes the customer's approve/reject action; `postgres-order-admin-routes.js` exposes staff picking, confirmation, and lifecycle actions behind injected staff authorization.
+- Unit tests cover reservation adjustments, missing-quantity reasons, amount recalculation, approval gating, cross-customer denial, rejection release, and staff-only routes.
+- These routes remain isolated and unmounted until the full server request bootstrap, admin list/detail screens, QR flow, and remaining operations are migrated to the same PostgreSQL database.
