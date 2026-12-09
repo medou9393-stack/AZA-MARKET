@@ -131,6 +131,13 @@ function createUsersRepository(database) {
     return result.rowCount > 0;
   }
 
+  async function deleteUserSessions(userId) {
+    const normalizedUserId = Number(userId);
+    if (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0) throw new TypeError('A valid user ID is required');
+    const result = await database.query('DELETE FROM aza_app.sessions WHERE user_id=$1', [normalizedUserId]);
+    return result.rowCount;
+  }
+
   async function deleteOtherUserSessions(userId, keepTokenHash) {
     const normalizedUserId = Number(userId);
     if (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0) throw new TypeError('A valid user ID is required');
@@ -149,7 +156,7 @@ function createUsersRepository(database) {
 
   return Object.freeze({
     createUser, getUserByEmail, getUserById, updateProfile, updatePasswordHash,
-    createSession, getSession, deleteSession, deleteOtherUserSessions, deleteExpiredSessions
+    createSession, getSession, deleteSession, deleteUserSessions, deleteOtherUserSessions, deleteExpiredSessions
   });
 }
 
