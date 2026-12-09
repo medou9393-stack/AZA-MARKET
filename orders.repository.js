@@ -126,6 +126,39 @@ function createOrdersRepository(database) {
   }
 
 
+  async function listCustomerOrders(userId, limit = 100) {
+    const ownerId = Number(userId);
+    if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw Object.assign(new Error('Invalid customer id'), { status: 400 });
+    const safeLimit = Math.max(1, Math.min(200, Math.trunc(Number(limit) || 100)));
+    return database.many(
+      'SELECT id,order_number,status,fulfillment,payment_status,products_subtotal,delivery_fee,total,created_at FROM aza_app.orders WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2',
+      [ownerId, safeLimit]
+    );
+  }
+
+  async function getCustomerOrder(orderId, userId) {
+    const id = Number(orderId);
+    const ownerId = Number(userId);
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(ownerId) || ownerId <= 0) return null;
+    const order = await database.one(
+      'SELECT * FROM aza_app.orders WHERE id=$1 AND user_id=$2',
+      [id, ownerId]
+    );
+    if (!order) return null;
+    const [items, events] = await Promise.all([
+      database.many(
+        'SELECT name_snapshot,unit_snapshot,price_snapshot,cost_snapshot,quantity_ordered,quantity_actual,reviewed,collected,missing_reason FROM aza_app.order_items WHERE order_id=$1 ORDER BY id',
+        [id]
+      ),
+      database.many(
+        'SELECT status,note,actor_name,created_at FROM aza_app.order_events WHERE order_id=$1 ORDER BY id',
+        [id]
+      )
+    ]);
+    return { order, items, events };
+  }
+
+
   async function getOrderForTracking(orderNumber, phone) {
     const number = String(orderNumber || '').trim();
     const normalizedPhone = String(phone || '').replace(/\s/g, '').replace(/-/g, '').slice(0, 40);
@@ -391,7 +424,7 @@ function createOrdersRepository(database) {
     });
   }
 
-  return Object.freeze({ createOrder, getOrderForTracking, confirmOrder, cancelOrder, advanceOrder });
+  return Object.freeze({ createOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, advanceOrder });
 }
 
 module.exports = { createOrdersRepository };
