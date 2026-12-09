@@ -6,9 +6,9 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { once } = require('events');
 const Database = require('better-sqlite3');
-const { deliveryFee } = require('../lib/commerce');
+const { deliveryFee } = require('./commerce');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = __dirname;
 const RUNTIME = path.join(__dirname, 'runtime');
 const DB_PATH = path.join(RUNTIME, 'test.db');
 const PORT = 3100;
@@ -72,7 +72,7 @@ async function run() {
   fs.rmSync(RUNTIME, { recursive: true, force: true });
   fs.mkdirSync(RUNTIME, { recursive: true });
   const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'test-only-secret', NODE_ENV: 'test' };
-  const seed = spawnSync(process.execPath, ['db/seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
+  const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stderr.on('data', d => process.stderr.write(d));
@@ -222,7 +222,7 @@ async function run() {
   test('password change invalidates other sessions and updates credentials', () => {
     assert.equal(passwordChanged.status, 302);
     const row = db.prepare('SELECT password_hash FROM users WHERE email=?').get(`test${unique}@example.com`);
-    assert.ok(require('../lib/auth').verifyPassword('NewTest@123', row.password_hash));
+    assert.ok(require('./auth').verifyPassword('NewTest@123', row.password_hash));
   });
 
   const form = new FormData();
