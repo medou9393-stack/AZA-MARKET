@@ -52,8 +52,10 @@ async function main() {
     if (!req.user) return res.status(401).redirect('/login');
     next();
   };
+  const qrCalls = [];
   const router = createPostgresAccountRouter({
-    express: fakeExpress(), orders, notifications, customerPayments, requireAuth
+    express: fakeExpress(), orders, notifications, customerPayments, requireAuth,
+    async qrDataUrl(token) { qrCalls.push(token); return 'data:image/png;base64,test-qr'; }
   });
 
   const account = await invoke(router, 'GET /account', { user: { id: 7, name: 'Customer', balance: 0 } });
@@ -65,7 +67,13 @@ async function main() {
 
   const detail = await invoke(router, 'GET /account/orders/:id', { user: { id: 7 }, params: { id: '3' } });
   assert.equal(detail.rendered.view, 'order');
+  assert.equal(detail.rendered.data.qr, null, 'an order without a confirmation token does not show a QR');
   assert.equal(calls.find(x => x[0] === 'detail')[2], 7, 'owner ID is always taken from the authenticated session');
+
+  orders.getCustomerOrder = async (id, owner) => owner === 7 ? { order: { id: 3, order_number: 'AZA-3', status: 'CONFIRMED', qr_token: 'signed-order-token' }, items: [], events: [] } : null;
+  const confirmedDetail = await invoke(router, 'GET /account/orders/:id', { user: { id: 7 }, params: { id: '3' } });
+  assert.equal(confirmedDetail.rendered.data.qr, 'data:image/png;base64,test-qr');
+  assert.deepEqual(qrCalls, ['signed-order-token'], 'confirmed customer orders render their stored signed QR token');
 
   const denied = await invoke(router, 'GET /account/orders/:id', { user: { id: 8 }, params: { id: '3' } });
   assert.equal(denied.statusCode, 404);
