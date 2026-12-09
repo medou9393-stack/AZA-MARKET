@@ -1,0 +1,44 @@
+# PostgreSQL adapter design and migration blockers
+
+## Verified current architecture
+
+The application is not using a generic SQL client. It uses `better-sqlite3` directly and synchronously throughout the request lifecycle.
+
+Evidence from the current source:
+- `database.js` constructs `new Database(DB_PATH)`, configures SQLite PRAGMAs, and exports `db.prepare(...)` plus a synchronous transaction wrapper.
+- `server.js`, `commerce.js`, and `reports.js` call `.prepare(sql).get()`, `.all()`, and `.run()` directly.
+- Insert IDs are read from SQLite's `lastInsertRowid`.
+- SQL uses SQLite-specific `datetime('now')`, `date(...)`, `MAX(0, ...)`, and SQLite date modifiers.
+- `commerce.js` relies on synchronous transactions and immediate write locking to protect inventory reservations and POS stock.
+
+The current dependencies include `better-sqlite3`; there is no PostgreSQL driver or Supabase client yet.
+
+## Why a drop-in replacement is unsafe
+
+PostgreSQL network/database calls are asynchronous. A fake synchronous `db.prepare()` compatibility layer would either block the Node.js event loop or hide asynchronous failures and transaction boundaries. It would not safely preserve current inventory concurrency guarantees.
+
+Do not simply replace `better-sqlite3` with `pg`, add a connection string, or point the existing routes at Supabase.
+
+## Required target design
+
+1. Introduce a repository/data-access layer with explicit async methods for each domain: users/sessions, catalog, orders, inventory, POS/sales, suppliers/purchases, customers/payments, expenses, and reports.
+2. Refactor callers to `await` repository methods, including Express handlers, seed scripts, backups, and tests.
+3. Use PostgreSQL parameter placeholders (`$1`, `$2`) and `INSERT ... RETURNING id`; do not emulate `lastInsertRowid`.
+4. Implement transaction helpers using one checked-out PostgreSQL client per transaction: `BEGIN`, all statements on that client, then `COMMIT` or `ROLLBACK`, always releasing the client.
+5. Preserve inventory correctness with row-level locks (`SELECT ... FOR UPDATE`) or atomic conditional updates. Add concurrency tests for two orders competing for the same available stock and for duplicate product lines in a POS sale.
+6. Replace SQLite date functions with explicit, timezone-aware PostgreSQL expressions. The business timezone is Africa/Casablanca; define date-boundary behavior and test daylight/timezone cases.
+7. Map SQLite integer booleans and numeric values deliberately. Use NUMERIC for currency and defined precision for fractional quantities; do not use floating-point arithmetic for money.
+8. Define a deliberate authorization model. A server-side database credential can bypass Supabase RLS depending on its role. Never put a service-role key or database password in browser code. Either use a carefully scoped server database role with application authorization, or use Supabase Auth/JWT context with policies and tests.
+9. Keep SQLite as the active production path until PostgreSQL parity tests and a reversible data migration have passed in a separate test environment.
+
+## Migration sequence
+
+- **A. Schema audit:** compare the read-only output from `schema-audit.sql` with `database.js` and the isolated `aza_app` baseline.
+- **B. Adapter foundation:** add PostgreSQL connection configuration and transaction tests without changing the active SQLite path.
+- **C. Domain-by-domain refactor:** move one domain at a time behind async repository methods, retaining SQLite tests.
+- **D. Parity and migration:** test every workflow on both backends, validate counts/checksums/foreign keys, and rehearse rollback.
+- **E. Cutover:** only after explicit approval, backup, and a verified rollback plan.
+
+## Current status
+
+No PostgreSQL driver has been added. No application code has been switched to PostgreSQL. No Supabase secrets are stored in the repository. Existing SQLite behavior remains the active implementation.
