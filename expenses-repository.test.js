@@ -5,10 +5,19 @@ const { createExpensesRepository } = require('./expenses.repository');
 
 function fakeDb() {
   const rows = [];
+  const auditRows = [];
   let id = 1;
+  let auditId = 1;
   return {
     rows,
+    auditRows,
     async one(sql, values = []) {
+      if (sql.startsWith('INSERT INTO aza_app.audit_log')) {
+        const [actor_user_id, action, entity_type, entity_id, details, ip_address] = values;
+        const row = { id: auditId++, actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
+        auditRows.push(row);
+        return row;
+      }
       if (sql.startsWith('INSERT INTO aza_app.expenses')) {
         const row = { id: id++, title: values[0], amount: values[1], category: values[2], expense_date: values[3] || '2026-12-09', notes: values[4] };
         rows.push(row); return row;
@@ -32,9 +41,13 @@ async function main() {
   assert.throws(() => createExpensesRepository({}), /transactional/);
   const db = fakeDb();
   const repo = createExpensesRepository(db);
-  const rent = await repo.createExpense({ title: 'كراء المحل', amount: 2500, category: 'rent', expenseDate: '2026-12-01' });
+  const rent = await repo.createExpense({ title: 'كراء المحل', amount: 2500, category: 'rent', expenseDate: '2026-12-01', actorUserId: 9 });
   await repo.createExpense({ title: 'الكهرباء', amount: 320, category: 'utilities', expenseDate: '2026-12-05' });
   await repo.createExpense({ title: 'النقل', amount: 80, category: 'transport', expenseDate: '2026-11-29' });
+  assert.equal(db.auditRows.length, 3);
+  assert.equal(db.auditRows[0].actor_user_id, 9);
+  assert.equal(db.auditRows[0].action, 'expense.created');
+  assert.equal(db.auditRows[0].entity_id, rent.id);
   assert.equal((await repo.getExpense(rent.id)).title, 'كراء المحل');
   assert.equal((await repo.listExpenses({ from: '2026-12-01', to: '2026-12-31' })).length, 2);
   assert.equal((await repo.listExpenses({ category: 'utilities' })).length, 1);
