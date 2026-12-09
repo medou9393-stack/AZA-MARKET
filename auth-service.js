@@ -16,7 +16,7 @@ function createAuthService({
   sessionDays = SESSION_DAYS,
   now = () => new Date()
 } = {}) {
-  const requiredMethods = ['createUserWithSession', 'getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'deleteUserSessions', 'updatePasswordHashAndRevokeSessions', 'updateProfile'];
+  const requiredMethods = ['createUserWithSession', 'getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'deleteUserSessions', 'updatePasswordHashAndRevokeSessions', 'updateProfile', 'listUserSessions', 'deleteOtherUserSessions', 'deleteUserSessions'];
   if (!users || requiredMethods.some(method => typeof users[method] !== 'function')) {
     throw new TypeError('A compatible users repository is required');
   }
@@ -139,6 +139,42 @@ function createAuthService({
     return users.updatePasswordHashAndRevokeSessions(userId, passwordHasher(newPassword));
   }
 
+  async function listUserSessions(userId, currentRawToken = null) {
+    const rows = await users.listUserSessions(userId);
+    const currentHash = typeof currentRawToken === 'string' ? tokenHasher(currentRawToken) : null;
+    return rows.map(row => ({
+      current: Boolean(currentHash && row.token_hash === currentHash),
+      createdAt: row.created_at,
+      expiresAt: row.expires_at
+    }));
+  }
+
+  async function revokeOtherSessions(userId, currentRawToken) {
+    if (typeof currentRawToken !== 'string' || currentRawToken.length < 20 || currentRawToken.length > 256) {
+      throw new TypeError('A valid current session is required');
+    }
+    return users.deleteOtherUserSessions(userId, tokenHasher(currentRawToken));
+  }
+
+  async function revokeAllSessions(userId, actorUserId) {
+    const normalizedUserId = Number(userId), actorId = Number(actorUserId);
+    if (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0 ||
+        !Number.isSafeInteger(actorId) || actorId <= 0) throw new TypeError('Valid user and actor IDs are required');
+    const removed = await users.deleteUserSessions(normalizedUserId);
+    return { revoked: removed };
+  }
+
+  async function adminResetPassword(userId, newPassword, actorUserId) {
+    validatePassword(newPassword);
+    const normalizedUserId = Number(userId), actorId = Number(actorUserId);
+    if (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0 ||
+        !Number.isSafeInteger(actorId) || actorId <= 0) throw new TypeError('Valid user and actor IDs are required');
+    const changed = await users.updatePasswordHashAndRevokeSessions(
+      normalizedUserId, passwordHasher(newPassword), actorId
+    );
+    return { changed, sessionsRevoked: changed };
+  }
+
   async function createStaff({ name, email, phone, role = 'staff', permissions, password, actorUserId } = {}) {
     validatePassword(password);
     if (!['staff','admin'].includes(role)) throw new TypeError('Unsupported employee role');
@@ -154,7 +190,11 @@ function createAuthService({
     resolveSession,
     logout,
     updateProfile,
-    changePassword
+    changePassword,
+    listUserSessions,
+    revokeOtherSessions,
+    revokeAllSessions,
+    adminResetPassword
   });
 }
 
