@@ -23,6 +23,7 @@ const { createPostgresOrderPublicRouter } = require('./postgres-order-public-rou
 const { createPostgresAccountRouter } = require('./postgres-account-routes');
 const { createPostgresOrderAdminRouter } = require('./postgres-order-admin-routes');
 const { createPostgresOperationsRouter } = require('./postgres-operations-routes');
+const { createPostgresAdminUiRouter } = require('./postgres-admin-ui');
 
 /**
  * Compose the complete isolated PostgreSQL app boundary.
@@ -88,6 +89,7 @@ function createPostgresRuntime({
       customerPayments: repositories.customerPayments, requireAuth
     }),
     orderAdmin: createPostgresOrderAdminRouter({ express, orders: repositories.orders, requireStaff }),
+    adminUi: createPostgresAdminUiRouter({ express, requireStaff }),
     operations: createPostgresOperationsRouter({
       express, catalog: repositories.catalogAdmin, inventory: repositories.inventory,
       orders: repositories.orders, users: repositories.users, sales: repositories.sales, suppliers: repositories.suppliers, purchases: repositories.purchases,
@@ -113,6 +115,7 @@ function createPostgresRuntime({
   router.use(routers.publicOrders);
   router.use(routers.account);
   router.use(routers.orderAdmin);
+  router.use(routers.adminUi);
   router.use(routers.operations);
 
   return Object.freeze({
