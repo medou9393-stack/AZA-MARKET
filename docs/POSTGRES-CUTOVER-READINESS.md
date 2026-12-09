@@ -41,3 +41,11 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - `postgres-auth-routes.js`: login, registration, logout, profile, and password routes.
 - Both are dependency-injected and tested without mounting into the current SQLite application.
 - The route stack must be mounted after the PostgreSQL session middleware and CSRF guard, and only after the rest of the application has a consistent PostgreSQL request/data boundary.
+
+## Storefront catalog phase (implemented, isolated)
+
+- Expanded `catalog.repository.js` with parameterized product listing, category filtering, allowlisted sorting, featured products, active product details, related products, and POS search.
+- Added `postgres-storefront-routes.js` for the public home, catalog, product detail, and product-search API routes.
+- Added unit tests for filter binding, sort allowlisting, result limits, route rendering, missing products, and search API behavior.
+- These routes are intentionally not mounted in the current server yet. The current global request bootstrap and account/order/cart/checkout paths still rely on SQLite; mounting only the public catalog would create a mixed data source where product IDs and stock values could disagree with the cart and order database.
+- Next: migrate cart/checkout/order creation and customer-facing order tracking to the same PostgreSQL catalog and order repositories, then add end-to-end browser coverage before considering a unified PostgreSQL mode.
