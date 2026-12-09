@@ -150,6 +150,7 @@ async function main() {
     if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
     if (purchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [purchaseReference]);
     if (paidPurchaseReference) await database.query('DELETE FROM aza_app.purchases WHERE reference=$1', [paidPurchaseReference]);
+    if (supplierId !== null) await database.query('DELETE FROM aza_app.supplier_payments WHERE supplier_id=$1', [supplierId]);
     if (supplierId !== null) await database.query('DELETE FROM aza_app.suppliers WHERE id=$1', [supplierId]);
     if (userId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [userId]);
     if (authUserId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [authUserId]);
