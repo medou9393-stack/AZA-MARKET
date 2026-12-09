@@ -1,0 +1,25 @@
+# Supabase database preparation
+
+## Current state
+
+The running AZA MARKET application still uses SQLite. The existing Supabase project is separate and is not connected to the application.
+
+The application schema baseline is in `migrations/202612090001_aza_app_baseline.sql`. It creates tables in the isolated `aza_app` schema and does not modify the existing `public` tables.
+
+## Audit the existing project first
+
+1. Open the AZA MARKET project in Supabase.
+2. Open **SQL Editor** and create a new query.
+3. Open `schema-audit.sql` from this repository and copy its contents into the SQL Editor.
+4. Run the query. It is read-only and returns one JSON result describing the current `public` schema.
+5. Keep the result available for the schema comparison step. Do not share database passwords, API keys, access tokens, or the Supabase service-role key.
+
+## Important safety rules
+
+- Do not run the baseline migration in production yet.
+- Do not delete or rename the nine existing `public` tables.
+- Do not expose a service-role key in browser code, screenshots, chat, or GitHub.
+- Do not switch the application to PostgreSQL until schema parity, authentication/RLS behavior, transaction semantics, and integration tests have been verified.
+- Use a separate test project or disposable database for migration trials.
+
+The audit result will be compared with the SQLite schema in `database.js` before any live migration is planned.
