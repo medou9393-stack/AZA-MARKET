@@ -99,6 +99,10 @@ async function main() {
   await repo.createSession({ tokenHash, csrfToken: 'c'.repeat(32), userId: 12, expiresAt: expiry });
   assert.equal(calls.at(-1).values[0], tokenHash);
   assert.equal((await repo.getSession(tokenHash)).user_id, 12);
+  await repo.listUserSessions(12);
+  assert.ok(calls.at(-1).sql.includes('SELECT token_hash,created_at,expires_at'));
+  assert.ok(calls.at(-1).sql.includes('expires_at>NOW()'), 'expired sessions are excluded');
+
   assert.equal(await repo.deleteSession(tokenHash), true);
   assert.equal(await repo.deleteOtherUserSessions(12, tokenHash), 1);
   assert.equal(await repo.deleteExpiredSessions(), 1);
