@@ -36,7 +36,7 @@ async function main() {
     return async (...args) => { calls.push([name, method, ...args]); return { method, args }; };
   }});
   const repos = {
-    catalog: stub('catalog'), inventory: stub('inventory'), sales: stub('sales'),
+    catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), sales: stub('sales'),
     suppliers: stub('suppliers'), purchases: stub('purchases'),
     customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports')
   };
@@ -62,6 +62,19 @@ async function main() {
   });
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[3].actorUserId, admin.id);
+
+  response = await invoke(router, 'GET /admin/api/orders', { user: staff, query: { status: 'NEW' } });
+  assert.equal(response.statusCode, 200);
+  assert.equal(calls.at(-1)[1], 'listAdminOrders');
+
+  response = await invoke(router, 'GET /admin/api/orders/:id', { user: staff, params: { id: '12' } });
+  assert.equal(calls.at(-1)[1], 'getAdminOrder');
+
+  response = await invoke(router, 'GET /admin/api/inventory/movements', { user: staff, query: { product_id: '1' } });
+  assert.equal(calls.at(-1)[1], 'listMovements');
+
+  response = await invoke(router, 'GET /admin/api/customers', { user: staff, query: { q: 'amina' } });
+  assert.equal(calls.at(-1)[1], 'listCustomers');
 
   response = await invoke(router, 'POST /admin/api/sales', {
     user: staff, body: { receiptNumber: 'AZA-POS-1', paid: 20, items: [{ productId: 1, quantity: 1 }] }
