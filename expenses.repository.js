@@ -1,11 +1,14 @@
 'use strict';
 
+const { createAuditRepository } = require('./audit.repository');
+
 /** Expense tracking for the isolated aza_app PostgreSQL schema. */
 function createExpensesRepository(database) {
   if (!database || typeof database.transaction !== 'function') {
     throw new TypeError('A transactional PostgreSQL database adapter is required');
   }
 
+  const audit = createAuditRepository(database);
   function fail(message) { return Object.assign(new Error(message), { status: 400 }); }
   function cleanText(value, max) { return String(value ?? '').trim().slice(0, max); }
   function validAmount(value) {
@@ -27,10 +30,20 @@ function createExpensesRepository(database) {
     if (!title) throw fail('Expense title is required');
     const amount = validAmount(input.amount);
     const expenseDate = validDate(input.expenseDate ?? input.expense_date);
-    return database.one(
-      'INSERT INTO aza_app.expenses (title,amount,category,expense_date,notes) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5) RETURNING id,title,amount,category,expense_date,notes,created_at',
-      [title, amount, category, expenseDate, cleanText(input.notes, 1000)]
-    );
+    return database.transaction(async tx => {
+      const expense = await tx.one(
+        'INSERT INTO aza_app.expenses (title,amount,category,expense_date,notes) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5) RETURNING id,title,amount,category,expense_date,notes,created_at',
+        [title, amount, category, expenseDate, cleanText(input.notes, 1000)]
+      );
+      await audit.recordInTransaction(tx, {
+        actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
+        action: 'expense.created',
+        entityType: 'expense',
+        entityId: expense.id,
+        details: { amount: expense.amount, category: expense.category, expenseDate: expense.expense_date }
+      });
+      return expense;
+    });
   }
 
   async function getExpense(expenseId) {
