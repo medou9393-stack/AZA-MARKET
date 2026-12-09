@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
 const { createPostgresAdminUiRouter } = require('./postgres-admin-ui');
 
 function expressStub() {
@@ -42,4 +43,11 @@ assert.match(admin.body, /x-csrf-token/);
 assert.match(admin.body, /\/admin\/api\/expenses/);
 assert.match(admin.body, /keys:\['name_ar','type','quantity','stock_after','created_at'\]/);
 assert.doesNotMatch(admin.body, /keys:\['product_name','type','quantity'/);
+assert.match(admin.body, /data-edit-id/);
+assert.match(admin.body, /تعديل/);
+assert.match(admin.body, /config.url\+\(editingId\?/);
+assert.match(admin.body, /document.getElementById\('pg-rows'\)\.addEventListener/);
+const inlineScript = admin.body.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(inlineScript, 'admin UI script exists');
+assert.doesNotThrow(() => new vm.Script(inlineScript[1]), 'admin UI JavaScript parses');
 console.log('PASS PostgreSQL admin UI role visibility tests');
