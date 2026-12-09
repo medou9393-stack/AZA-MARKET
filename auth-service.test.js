@@ -18,7 +18,7 @@ async function main() {
       }
       const user = {
         id: records.size + 1, name: input.name, email: input.email, phone: input.phone,
-        role: input.role || 'customer', address: input.address, balance: 0, active: true,
+        role: input.role || 'customer', permissions: input.permissions || [], address: input.address, balance: 0, active: true,
         password_hash: input.passwordHash
       };
       records.set(input.email, user);
@@ -46,7 +46,10 @@ async function main() {
       return session;
     },
     async getSession(hash) {
-      return sessions.get(hash) || null;
+      const session = sessions.get(hash);
+      if (!session) return null;
+      const user = [...records.values()].find(item => item.id === session.user_id);
+      return { ...session, ...(user || {}) };
     },
     async deleteSession(hash) { return sessions.delete(hash); },
     async deleteUserSessions(userId) {
@@ -90,6 +93,16 @@ async function main() {
     name: 'New Customer', email: 'new@example.com', phone: '+212611111111',
     password: 'a strong password 123'
   })).reason, 'email_exists');
+  const staffAccount = await service.createStaff({
+    name: 'Warehouse Staff', email: 'warehouse@example.com', phone: '+212600000002',
+    role: 'staff', permissions: ['inventory.read','inventory.adjust'],
+    password: 'warehouse password 123', actorUserId: 1
+  });
+  assert.deepEqual(staffAccount.permissions, ['inventory.read','inventory.adjust']);
+  const staffLogin = await service.login({ email: 'warehouse@example.com', password: 'warehouse password 123' });
+  assert.equal(staffLogin.ok, true);
+  assert.deepEqual((await service.resolveSession(staffLogin.session.token)).user.permissions, ['inventory.read','inventory.adjust']);
+
   const guest = await service.createGuestSession();
   assert.ok(guest.token);
   assert.equal(guest.csrfToken.length > 0, true);
