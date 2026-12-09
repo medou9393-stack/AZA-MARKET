@@ -25,7 +25,7 @@ function createStoreSettingsRepository(database) {
       'INSERT INTO aza_app.store_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING'
     );
     return database.one(
-      'SELECT id,store_name,store_phone,store_address,invoice_footer,delivery_fee_per_600,free_delivery_threshold,delivery_enabled,pickup_enabled,default_low_stock_threshold,updated_by,updated_at FROM aza_app.store_settings WHERE id=1'
+      'SELECT id,store_name,store_phone,store_address,invoice_footer,delivery_fee_per_600,free_delivery_threshold,delivery_enabled,pickup_enabled,notify_new_orders,notify_low_stock,default_low_stock_threshold,updated_by,updated_at FROM aza_app.store_settings WHERE id=1'
     );
   }
 
@@ -41,7 +41,7 @@ function createStoreSettingsRepository(database) {
     const freeThreshold = input.free_delivery_threshold == null || input.free_delivery_threshold === ''
       ? null : amount(input.free_delivery_threshold, 'free delivery threshold');
     const lowStockThreshold = amount(input.default_low_stock_threshold, 'default low stock threshold', 999999999);
-    if (typeof input.delivery_enabled !== 'boolean' || typeof input.pickup_enabled !== 'boolean') {
+    if (typeof input.delivery_enabled !== 'boolean' || typeof input.pickup_enabled !== 'boolean' || typeof input.notify_new_orders !== 'boolean' || typeof input.notify_low_stock !== 'boolean') {
       throw fail('Delivery and pickup switches must be boolean');
     }
     if (!input.delivery_enabled && !input.pickup_enabled) {
@@ -52,25 +52,27 @@ function createStoreSettingsRepository(database) {
       const row = await tx.one(
         `INSERT INTO aza_app.store_settings
          (id,store_name,store_phone,store_address,invoice_footer,delivery_fee_per_600,
-          free_delivery_threshold,delivery_enabled,pickup_enabled,default_low_stock_threshold,updated_by,updated_at)
-         VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
+          free_delivery_threshold,delivery_enabled,pickup_enabled,notify_new_orders,notify_low_stock,default_low_stock_threshold,updated_by,updated_at)
+         VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
          ON CONFLICT (id) DO UPDATE SET
           store_name=EXCLUDED.store_name,store_phone=EXCLUDED.store_phone,
           store_address=EXCLUDED.store_address,invoice_footer=EXCLUDED.invoice_footer,
           delivery_fee_per_600=EXCLUDED.delivery_fee_per_600,
           free_delivery_threshold=EXCLUDED.free_delivery_threshold,
           delivery_enabled=EXCLUDED.delivery_enabled,pickup_enabled=EXCLUDED.pickup_enabled,
+          notify_new_orders=EXCLUDED.notify_new_orders,notify_low_stock=EXCLUDED.notify_low_stock,
           default_low_stock_threshold=EXCLUDED.default_low_stock_threshold,
           updated_by=EXCLUDED.updated_by,updated_at=NOW()
          RETURNING id,store_name,store_phone,store_address,invoice_footer,delivery_fee_per_600,
-          free_delivery_threshold,delivery_enabled,pickup_enabled,default_low_stock_threshold,updated_by,updated_at`,
+          free_delivery_threshold,delivery_enabled,pickup_enabled,notify_new_orders,notify_low_stock,default_low_stock_threshold,updated_by,updated_at`,
         [storeName,storePhone,storeAddress,invoiceFooter,deliveryFee,freeThreshold,
-          input.delivery_enabled,input.pickup_enabled,lowStockThreshold,actorUserId]
+          input.delivery_enabled,input.pickup_enabled,input.notify_new_orders,input.notify_low_stock,lowStockThreshold,actorUserId]
       );
       await audit.recordInTransaction(tx, {
         actorUserId, action: 'store.settings_updated', entityType: 'store_settings', entityId: '1',
         details: {
           deliveryEnabled: input.delivery_enabled, pickupEnabled: input.pickup_enabled,
+          notifyNewOrders: input.notify_new_orders, notifyLowStock: input.notify_low_stock,
           deliveryFeePer600: deliveryFee, freeDeliveryThreshold: freeThreshold,
           defaultLowStockThreshold: lowStockThreshold
         }
