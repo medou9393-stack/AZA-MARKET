@@ -37,6 +37,13 @@ function createPostgresOperationsRouter({
   adminGet('/admin/api/audit', async (req, res) => send(res, await audit.list({ actorUserId: req.query.actor_id || null, action: req.query.action || null, entityType: req.query.entity_type || null, query: req.query.q || '', limit: req.query.limit })));
 
   adminGet('/admin/api/settings', async (_req, res) => send(res, await storeSettings.getSettings()));
+  staffGet('/admin/api/receipt-settings', async (_req, res) => {
+    const settings = await storeSettings.getSettings();
+    return send(res, {
+      store_name: settings.store_name, store_phone: settings.store_phone,
+      store_address: settings.store_address, invoice_footer: settings.invoice_footer
+    });
+  });
   adminPost('/admin/api/settings', async (req, res) => {
     try { return send(res, await storeSettings.updateSettings({ ...(req.body || {}), actorUserId: req.user.id })); }
     catch (error) { if (error?.status === 400) return res.status(400).json({ ok: false, error: error.message }); throw error; }
