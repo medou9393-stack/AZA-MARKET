@@ -25,7 +25,7 @@ body{background:#080d0b;color:#e8f0eb;font-family:Arial,sans-serif}.pg-wrap{max-
 const views={
 orders:{title:'الطلبات',url:'/admin/api/orders',headers:['رقم الطلب','العميل','الحالة','الإجمالي','التاريخ'],keys:['order_number','customer_name','status','total','created_at'],filter:'status'},
 sales:{title:'المبيعات',url:'/admin/api/sales',headers:['رقم الوصل','الإجمالي','المدفوع','الباقي','الربح','الحالة','التاريخ'],keys:['receipt_number','total','paid','change_amount','gross_profit','status','created_at'],filter:'status'},
-movements:{title:'حركات المخزون',url:'/admin/api/inventory/movements',headers:['المنتج','النوع','الكمية','المخزون بعد الحركة','التاريخ'],keys:['product_name','type','quantity','stock_after','created_at']},
+movements:{title:'حركات المخزون',url:'/admin/api/inventory/movements',headers:['المنتج','النوع','الكمية','المخزون بعد الحركة','التاريخ'],keys:['name_ar','type','quantity','stock_after','created_at']},
 products:{title:'المنتجات',url:'/admin/api/products',headers:['المنتج','SKU','الباركود','سعر البيع','المخزون','الحالة'],keys:['name_ar','sku','barcode','selling_price','stock','active'],filter:'q'},
 categories:{title:'الفئات',url:'/admin/api/categories',headers:['الفئة','الاسم الفرنسي','الحالة'],keys:['name_ar','name_fr','active']},
 suppliers:{title:'الموردون',url:'/admin/api/suppliers',headers:['المورد','الهاتف','الرصيد','الحالة'],keys:['name','phone','balance','active']},
