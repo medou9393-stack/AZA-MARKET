@@ -16,7 +16,7 @@ function createAuthService({
   sessionDays = SESSION_DAYS,
   now = () => new Date()
 } = {}) {
-  const requiredMethods = ['getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'updatePasswordHash', 'updateProfile'];
+  const requiredMethods = ['createUser', 'getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'updatePasswordHash', 'updateProfile'];
   if (!users || requiredMethods.some(method => typeof users[method] !== 'function')) {
     throw new TypeError('A compatible users repository is required');
   }
@@ -50,6 +50,31 @@ function createAuthService({
 
   async function createGuestSession() {
     return issueSession(null);
+  }
+
+  async function register({ name, email, phone, address = '', password } = {}) {
+    validatePassword(password);
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanName = String(name || '').trim();
+    const cleanPhone = String(phone || '').trim();
+    if (!cleanName || !cleanEmail || !cleanPhone) {
+      return { ok: false, reason: 'invalid_registration' };
+    }
+    try {
+      const user = await users.createUser({
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        address,
+        passwordHash: passwordHasher(password),
+        role: 'customer'
+      });
+      const session = await issueSession(user.id);
+      return { ok: true, user, session };
+    } catch (error) {
+      if (error && error.code === '23505') return { ok: false, reason: 'email_exists' };
+      throw error;
+    }
   }
 
   async function login({ email, password } = {}) {
