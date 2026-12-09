@@ -107,7 +107,7 @@ async function main() {
   assert.equal(db.state.products[0].stock, 8, 'failed sale does not change stock');
 
   const firstReturn = await sales.returnSale(sale.id, 1, 1, { reason: 'تجربة', restock: true, actorUserId: 9 });
-  assert.equal(firstReturn.amount, 12);
+  assert.equal(firstReturn.amount, 11, 'return refund includes the proportional sale discount');
   assert.equal(firstReturn.status, 'partial_return');
   assert.equal(db.state.products[0].stock, 9);
   await assert.rejects(sales.returnSale(sale.id, 1, 2), e => e.status === 409);
