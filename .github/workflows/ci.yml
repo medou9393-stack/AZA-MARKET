@@ -104,6 +104,14 @@ jobs:
               NULL;
             END;
             BEGIN
+              INSERT INTO aza_app.stock_movements
+                (product_id, type, quantity, stock_after, reserved_after, reference_type, reference_id)
+              VALUES (product_id, 'sale', -2, 8, 0, 'order', order_id);
+              RAISE EXCEPTION 'Duplicate order sale was accepted';
+            EXCEPTION WHEN unique_violation THEN
+              NULL;
+            END;
+            BEGIN
               UPDATE aza_app.products SET reserved = 11 WHERE id = product_id;
               RAISE EXCEPTION 'Reserved stock greater than physical stock was accepted';
             EXCEPTION WHEN check_violation THEN
