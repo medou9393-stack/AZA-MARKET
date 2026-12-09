@@ -139,7 +139,15 @@ function createAuthService({
     return users.updatePasswordHashAndRevokeSessions(userId, passwordHasher(newPassword));
   }
 
+  async function createStaff({ name, email, phone, role = 'staff', password, actorUserId } = {}) {
+    validatePassword(password);
+    if (!['staff','admin'].includes(role)) throw new TypeError('Unsupported employee role');
+    if (!Number.isSafeInteger(Number(actorUserId)) || Number(actorUserId) <= 0) throw new TypeError('Administrator actor is required');
+    return users.createUser({ name, email, phone, role, passwordHash: passwordHasher(password), actorUserId: Number(actorUserId) });
+  }
+
   return Object.freeze({
+    createStaff,
     createGuestSession,
     register,
     login,
