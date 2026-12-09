@@ -188,6 +188,7 @@ function createOrdersRepository(database) {
         [id]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
+      const wasConfirmed = order.status === 'CONFIRMED';
       if (!['NEW', 'CONFIRMED'].includes(order.status)) {
         throw Object.assign(new Error('Order cannot be cancelled in its current state'), { status: 409 });
       }
@@ -243,7 +244,7 @@ function createOrdersRepository(database) {
         "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'CANCELLED',$2,$3)",
         [id, String(reason || 'تم إلغاء الطلب').slice(0, 300), String(actorName || 'الإدارة').slice(0, 120)]
       );
-      return { id, order_number: order.order_number, status: 'CANCELLED', releasedReservation: order.status === 'CONFIRMED' };
+      return { id, order_number: order.order_number, status: 'CANCELLED', releasedReservation: wasConfirmed };
     });
   }
 
