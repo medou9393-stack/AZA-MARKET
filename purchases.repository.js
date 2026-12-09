@@ -1,0 +1,137 @@
+'use strict';
+
+/**
+ * Purchase receiving is atomic: purchase header/items, stock increments and
+ * stock movement audit rows commit together. Drafts never change inventory.
+ * Supplier payments are handled separately by suppliers.repository.js.
+ */
+function createPurchasesRepository(database) {
+  if (!database || typeof database.transaction !== 'function') {
+    throw new TypeError('A transactional PostgreSQL database adapter is required');
+  }
+
+  function round(value, places = 2) {
+    const factor = 10 ** places;
+    return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
+  }
+  function fail(message, status = 400) { return Object.assign(new Error(message), { status }); }
+  function cleanItems(items) {
+    if (!Array.isArray(items) || !items.length) throw fail('At least one purchase item is required');
+    const combined = new Map();
+    for (const item of items) {
+      const productId = Number(item.productId ?? item.product_id);
+      const quantity = Number(item.quantity);
+      const unitCost = Number(item.unitCost ?? item.unit_cost);
+      if (!Number.isSafeInteger(productId) || productId <= 0 ||
+          !Number.isFinite(quantity) || quantity <= 0 || quantity > 999999 ||
+          !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 999999999) {
+        throw fail('Invalid product, quantity or unit cost');
+      }
+      const cost = round(unitCost);
+      const previous = combined.get(productId);
+      if (previous && previous.unitCost !== cost) throw fail('Duplicate product lines must use the same unit cost');
+      combined.set(productId, { productId, quantity: round((previous?.quantity || 0) + quantity, 3), unitCost: cost });
+    }
+    return [...combined.values()].sort((a, b) => a.productId - b.productId);
+  }
+
+  async function createPurchase(input = {}) {
+    const supplierId = Number(input.supplierId ?? input.supplier_id);
+    if (!Number.isSafeInteger(supplierId) || supplierId <= 0) throw fail('Invalid supplier id');
+    const reference = String(input.reference || '').trim();
+    if (!reference || reference.length > 80) throw fail('A valid purchase reference is required');
+    const status = input.status || 'received';
+    if (!['received', 'draft'].includes(status)) throw fail('Invalid purchase status');
+    const items = cleanItems(input.items);
+    if (status === 'draft' && Number(input.paid || 0) !== 0) throw fail('Draft purchases cannot record payments');
+    const paidInput = Number(input.paid || 0);
+    if (!Number.isFinite(paidInput) || paidInput < 0) throw fail('Invalid paid amount');
+
+    return database.transaction(async tx => {
+      const supplier = await tx.one(
+        'SELECT id,balance,active FROM aza_app.suppliers WHERE id=$1 FOR UPDATE',
+        [supplierId]
+      );
+      if (!supplier || supplier.active !== true) throw fail('Supplier is unavailable', 404);
+
+      const ids = items.map(item => item.productId);
+      const products = await tx.many(
+        'SELECT id,stock,reserved,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        [ids]
+      );
+      const byId = new Map(products.map(product => [Number(product.id), product]));
+      for (const item of items) {
+        const product = byId.get(item.productId);
+        if (!product || product.active !== true) throw fail('A purchase product is unavailable', 404);
+        if (!Number.isFinite(Number(product.stock)) || Number(product.stock) < 0 ||
+            Number(product.reserved) < 0 || Number(product.reserved) > Number(product.stock)) {
+          throw fail('Product stock data is inconsistent', 409);
+        }
+      }
+
+      const total = round(items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0));
+      const paid = round(paidInput);
+      if (paid > total) throw fail('Paid amount cannot exceed purchase total');
+      const purchase = await tx.one(
+        'INSERT INTO aza_app.purchases (supplier_id,reference,total,paid,status,notes) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,supplier_id,reference,total,paid,status,notes,created_at',
+        [supplierId, reference, total, paid, status, String(input.notes || '').trim().slice(0, 1000)]
+      );
+
+      for (const item of items) {
+        await tx.query(
+          'INSERT INTO aza_app.purchase_items (purchase_id,product_id,quantity,unit_cost,total) VALUES ($1,$2,$3,$4,$5)',
+          [purchase.id, item.productId, item.quantity, item.unitCost, round(item.quantity * item.unitCost)]
+        );
+        if (status === 'received') {
+          const product = byId.get(item.productId);
+          const stock = round(Number(product.stock) + item.quantity, 3);
+          const reserved = Number(product.reserved);
+          await tx.query(
+            'UPDATE aza_app.products SET stock=$1,purchase_price=$2,updated_at=NOW() WHERE id=$3',
+            [stock, item.unitCost, item.productId]
+          );
+          await tx.query(
+            "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'purchase',$2,$3,$4,'purchase',$5,$6)",
+            [item.productId, item.quantity, stock, reserved, purchase.id, 'استلام المشتريات ' + reference]
+          );
+        }
+      }
+
+      if (status === 'received') {
+        const balance = round(Number(supplier.balance) + total - paid);
+        await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [balance, supplierId]);
+      }
+      return { ...purchase, items, stockReceived: status === 'received' };
+    });
+  }
+
+  async function getPurchase(purchaseId) {
+    const id = Number(purchaseId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid purchase id');
+    const purchase = await database.one(
+      'SELECT p.id,p.supplier_id,s.name AS supplier_name,p.reference,p.total,p.paid,p.status,p.notes,p.created_at FROM aza_app.purchases p JOIN aza_app.suppliers s ON s.id=p.supplier_id WHERE p.id=$1',
+      [id]
+    );
+    if (!purchase) return null;
+    const items = await database.many(
+      'SELECT pi.id,pi.product_id,pr.name_ar AS product_name,pi.quantity,pi.unit_cost,pi.total FROM aza_app.purchase_items pi JOIN aza_app.products pr ON pr.id=pi.product_id WHERE pi.purchase_id=$1 ORDER BY pi.id',
+      [id]
+    );
+    return { ...purchase, items };
+  }
+
+  async function listPurchases({ supplierId = null, status = null, limit = 100 } = {}) {
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
+    const sid = supplierId == null ? null : Number(supplierId);
+    if (sid !== null && (!Number.isSafeInteger(sid) || sid <= 0)) throw fail('Invalid supplier id');
+    if (status != null && !['received', 'draft'].includes(status)) throw fail('Invalid purchase status');
+    return database.many(
+      'SELECT p.id,p.supplier_id,s.name AS supplier_name,p.reference,p.total,p.paid,p.status,p.notes,p.created_at FROM aza_app.purchases p JOIN aza_app.suppliers s ON s.id=p.supplier_id WHERE ($1::bigint IS NULL OR p.supplier_id=$1) AND ($2::text IS NULL OR p.status=$2) ORDER BY p.created_at DESC,p.id DESC LIMIT $3',
+      [sid, status, safeLimit]
+    );
+  }
+
+  return Object.freeze({ createPurchase, getPurchase, listPurchases });
+}
+
+module.exports = { createPurchasesRepository };
