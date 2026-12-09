@@ -126,6 +126,29 @@ function createOrdersRepository(database) {
   }
 
 
+  async function getOrderForTracking(orderNumber, phone) {
+    const number = String(orderNumber || '').trim();
+    const normalizedPhone = String(phone || '').replace(/[\\s-]/g, '').slice(0, 40);
+    if (!number || number.length > 64 || !normalizedPhone) return null;
+    const order = await database.one(
+      "SELECT id, order_number, customer_name, phone, address, fulfillment, status, payment_status, products_subtotal, delivery_fee, total, quoted_total, customer_approval_status, created_at, confirmed_at, ready_at, delivered_at FROM aza_app.orders WHERE order_number = $1 AND regexp_replace(phone, '[[:space:]-]', '', 'g') = $2",
+      [number, normalizedPhone]
+    );
+    if (!order) return null;
+    const [items, events] = await Promise.all([
+      database.many(
+        'SELECT name_snapshot, quantity_ordered, quantity_actual, unit_snapshot, price_snapshot FROM aza_app.order_items WHERE order_id = $1 ORDER BY id',
+        [order.id]
+      ),
+      database.many(
+        'SELECT status, note, actor_name, created_at FROM aza_app.order_events WHERE order_id = $1 ORDER BY id',
+        [order.id]
+      )
+    ]);
+    return { order, items, events };
+  }
+
+
   async function confirmOrder(orderId, actorName = 'الإدارة', actorUserId = null) {
     const id = Number(orderId);
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -368,7 +391,7 @@ function createOrdersRepository(database) {
     });
   }
 
-  return Object.freeze({ createOrder, confirmOrder, cancelOrder, advanceOrder });
+  return Object.freeze({ createOrder, getOrderForTracking, confirmOrder, cancelOrder, advanceOrder });
 }
 
 module.exports = { createOrdersRepository };
