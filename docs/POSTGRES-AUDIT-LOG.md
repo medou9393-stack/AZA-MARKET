@@ -44,4 +44,11 @@ Never store passwords, password hashes, session tokens, CSRF tokens, service-rol
 
 ## Current integration status
 
-The repository and isolated schema table exist and are covered by automated tests. The audit writer is not yet wired into the Express routes or business repositories, and the isolated baseline has not been applied to the live Supabase project. Do not expose audit listing to customers; it must be restricted to authorized administrators.
+The audit repository is covered by automated tests and is now called atomically by these isolated PostgreSQL repositories:
+
+- Expense creation (`expense.created`).
+- Purchase creation as received or draft (`purchase.received`, `purchase.draft_created`).
+- Receiving a draft purchase (`purchase.received`).
+- Supplier payments (`supplier.payment_recorded`).
+
+These PostgreSQL repositories are still not connected to the Express routes or the running SQLite application. Supplier profile creation/updates and order lifecycle audit events remain future integration work. The isolated baseline has not been applied to the live Supabase project. Do not expose audit listing to customers; it must be restricted to authorized administrators.
