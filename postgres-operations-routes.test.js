@@ -191,7 +191,6 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'listCategories');
   assert.equal(calls.at(-1)[2].includeInactive, true);
 
-  const before = calls.length;
   response = await invoke(router, 'GET /admin/api/employees', { user: admin, query: { q: 'staff' } });
   assert.equal(calls.at(-1)[1], 'listStaff');
   response = await invoke(router, 'POST /admin/api/employees', { user: admin, body: { name: 'New Staff', email: 'new@example.com', phone: '+212600000001', password: 'long-secure-password', role: 'staff' } });
@@ -209,6 +208,7 @@ async function main() {
   response = await invoke(router, 'GET /admin/api/employees', { user: staff });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, beforeEmployeeRead);
+  const before = calls.length;
   response = await invoke(router, 'POST /admin/api/products', { user: staff, body: {} });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, before, 'staff cannot access admin-only catalog changes');
