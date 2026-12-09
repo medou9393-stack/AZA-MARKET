@@ -28,6 +28,14 @@ function invoke(role) {
 const staff = invoke('staff');
 assert.equal(staff.code, 200);
 assert.equal(staff.typeValue, 'html');
+assert.match(staff.body, /data-view="pos"/);
+assert.match(staff.body, /نقطة البيع POS/);
+assert.match(staff.body, /pg-pos-search/);
+assert.match(staff.body, /pg-pos-checkout/);
+assert.match(staff.body, /\/admin\/api\/pos\/products/);
+assert.match(staff.body, /\/admin\/api\/sales/);
+assert.match(staff.body, /window.print\(\)/);
+assert.match(staff.body, /paymentMethod:'cash'/);
 assert.match(staff.body, /data-view="orders"/);
 assert.match(staff.body, /data-order-id/);
 assert.match(staff.body, /تفاصيل وإجراءات/);
@@ -98,4 +106,7 @@ assert.match(admin.body, /document.getElementById\('pg-rows'\)\.addEventListener
 const inlineScript = admin.body.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(inlineScript, 'admin UI script exists');
 assert.doesNotThrow(() => new vm.Script(inlineScript[1]), 'admin UI JavaScript parses');
+assert.match(admin.body, /posSubmitting/);
+assert.match(admin.body, /المبلغ المستلم أقل من الإجمالي/);
+assert.match(admin.body, /المخزون المتاح/);
 console.log('PASS PostgreSQL admin UI role visibility tests');
