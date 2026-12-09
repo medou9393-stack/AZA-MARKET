@@ -14,13 +14,20 @@
   $$('[data-add]').forEach(btn=>btn.addEventListener('click',()=>add(btn.dataset.add,btn.dataset.quantity||1)));
 
   async function products(){const r=await fetch('/api/products?all=1');if(!r.ok)throw new Error('تعذر تحميل المنتجات');return r.json()}
-  function deliveryFee(subtotal,method){return method==='delivery'?Math.ceil(subtotal/600)*10:0}
-  function totals(items,method){const subtotal=items.reduce((s,i)=>s+i.product.selling_price*i.quantity,0);const fee=deliveryFee(subtotal,method);return{subtotal,fee,total:subtotal+fee}}
+  const defaultSettings={delivery_fee_per_600:10,free_delivery_threshold:null,delivery_enabled:true,pickup_enabled:true};
+  async function checkoutSettings(){try{const r=await fetch('/api/store-settings',{headers:{Accept:'application/json'}});if(!r.ok)throw new Error('settings unavailable');const s=await r.json();return{delivery_fee_per_600:Number.isFinite(Number(s.delivery_fee_per_600))?Math.max(0,Number(s.delivery_fee_per_600)):10,free_delivery_threshold:s.free_delivery_threshold==null?null:Math.max(0,Number(s.free_delivery_threshold)),delivery_enabled:s.delivery_enabled===true,pickup_enabled:s.pickup_enabled===true}}catch(_){return defaultSettings}}
+  function deliveryFee(subtotal,method,settings){if(method!=='delivery')return 0;if(settings.free_delivery_threshold!==null&&subtotal>=settings.free_delivery_threshold)return 0;return Math.ceil(subtotal/600)*settings.delivery_fee_per_600}
+  function totals(items,method,settings){const subtotal=items.reduce((s,i)=>s+Number(i.product.selling_price)*i.quantity,0);const fee=deliveryFee(subtotal,method,settings);return{subtotal,fee,total:subtotal+fee}}
 
   async function renderCart(){
     const root=$('#cart-page');if(!root)return;
     const list=$('#cart-items'),empty=$('#cart-empty'),summary=$('#cart-summary');
-    let all=[];try{all=await products()}catch(e){toast(e.message);return}
+    let all=[],settings=defaultSettings;try{[all,settings]=await Promise.all([products(),checkoutSettings()])}catch(e){toast(e.message);return}
+    const pickup=$('input[name="fulfillment"][value="pickup"]'),delivery=$('input[name="fulfillment"][value="delivery"]');
+    if(pickup)pickup.disabled=!settings.pickup_enabled;if(delivery)delivery.disabled=!settings.delivery_enabled;
+    if(pickup&&!settings.pickup_enabled&&delivery&&settings.delivery_enabled)delivery.checked=true;
+    if(delivery&&!settings.delivery_enabled&&pickup&&settings.pickup_enabled)pickup.checked=true;
+    const checkoutButton=$('#checkout-btn');if(checkoutButton&&!settings.pickup_enabled&&!settings.delivery_enabled){checkoutButton.disabled=true;checkoutButton.textContent='الطلب غير متاح حالياً'}
     function paint(){
       const items=cart().map(line=>({...line,product:all.find(p=>p.id===Number(line.id))})).filter(i=>i.product);
       if(!items.length){list.innerHTML='';empty.classList.remove('hidden');summary.classList.add('hidden');return}
@@ -31,9 +38,12 @@
         <div class="quantity-control mt-1"><button type="button" data-dec aria-label="تقليل">−</button><input type="number" min="1" step="1" value="${i.quantity}" data-qty aria-label="الكمية"><button type="button" data-inc aria-label="زيادة">+</button></div></div>
         <div class="text-center"><div class="price">${money(i.product.selling_price*i.quantity)}</div><button class="remove mt-1" data-remove title="حذف">×</button></div>
       </div>`).join('');
-      const method=$('input[name="fulfillment"]:checked')?.value||'pickup';const t=totals(items,method);
+      const method=$('input[name="fulfillment"]:checked')?.value|| (settings.pickup_enabled?'pickup':'delivery');const t=totals(items,method,settings);
       $('#sum-subtotal').textContent=money(t.subtotal);$('#sum-delivery').textContent=t.fee?money(t.fee):'مجاني';$('#sum-total').textContent=money(t.total);
       $('#delivery-address-wrap').classList.toggle('hidden',method!=='delivery');
+      const feeHint=$('#delivery-fee-hint'),freeHint=$('#free-delivery-hint');
+      if(feeHint)feeHint.textContent='رسوم التوصيل: '+money(settings.delivery_fee_per_600)+' لكل 600 د.م. أو جزء منها.';
+      if(freeHint){if(method==='delivery'&&settings.free_delivery_threshold!==null&&t.subtotal<settings.free_delivery_threshold){freeHint.textContent='باقي '+money(settings.free_delivery_threshold-t.subtotal)+' باش تستافد من التوصيل المجاني.';freeHint.classList.remove('hidden')}else if(method==='delivery'&&t.fee===0&&settings.free_delivery_threshold!==null){freeHint.textContent='مبروك! حصلت على التوصيل المجاني.';freeHint.classList.remove('hidden')}else{freeHint.textContent='';freeHint.classList.add('hidden')}}
       $$('[data-line]',list).forEach(row=>{
         const id=Number(row.dataset.line);const input=$('[data-qty]',row);
         $('[data-dec]',row).onclick=()=>change(id,Number(input.value)-1);
@@ -47,6 +57,7 @@
     $('#checkout-form')?.addEventListener('submit',async e=>{
       e.preventDefault();const btn=$('#checkout-btn');const method=$('input[name="fulfillment"]:checked').value;
       const lines=cart();if(!lines.length)return;
+      if((method==='delivery'&&!settings.delivery_enabled)||(method==='pickup'&&!settings.pickup_enabled)){toast('طريقة الاستلام المختارة غير متاحة حالياً');btn.disabled=false;btn.textContent='تأكيد الطلب';return}
       btn.disabled=true;btn.textContent='جارٍ تأكيد الطلب...';
       try{
         const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':window.CSRF_TOKEN},body:JSON.stringify({
