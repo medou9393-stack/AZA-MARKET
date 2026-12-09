@@ -98,6 +98,12 @@ function createPurchasesRepository(database) {
       }
 
       if (status === 'received') {
+        if (paid > 0) {
+          await tx.query(
+            'INSERT INTO aza_app.supplier_payments (supplier_id,amount,method,note) VALUES ($1,$2,$3,$4)',
+            [supplierId, paid, String(input.paymentMethod || 'cash').trim().slice(0, 40), 'دفعة عند استلام المشتريات ' + reference]
+          );
+        }
         const balance = round(Number(supplier.balance) + total - paid);
         await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [balance, supplierId]);
       }
