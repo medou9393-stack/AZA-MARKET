@@ -25,6 +25,13 @@ async function main() {
       return sessions.get(hash) || null;
     },
     async deleteSession(hash) { return sessions.delete(hash); },
+    async deleteUserSessions(userId) {
+      let removed = 0;
+      for (const [hash, session] of sessions) {
+        if (session.user_id === userId) { sessions.delete(hash); removed++; }
+      }
+      return removed;
+    },
     async updatePasswordHash(id, hash) {
       const user = [...records.values()].find(item => item.id === id);
       if (!user) return false;
@@ -80,9 +87,10 @@ async function main() {
 
   assert.equal(await service.changePassword(7, 'incorrect password', 'a new secure password'), false);
   assert.equal(await service.changePassword(7, 'correct horse battery', 'a new secure password'), true);
+  assert.equal(await service.resolveSession(loggedIn.session.token), null, 'password changes revoke existing sessions');
   assert.equal(await service.login({ email: 'customer@example.com', password: 'a new secure password' }).then(result => result.ok), true);
   await assert.rejects(() => service.changePassword(7, 'x', 'short'), /12 and 256/);
-  assert.equal(await service.logout(loggedIn.session.token), true);
+  assert.equal(await service.logout(loggedIn.session.token), false);
   assert.equal(await service.resolveSession(loggedIn.session.token), null);
   assert.equal(await service.logout('short'), false);
   assert.equal((await service.updateProfile(7, { name: 'Updated', phone: '+212600000000' })).name, 'Updated');
