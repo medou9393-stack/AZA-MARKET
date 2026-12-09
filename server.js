@@ -14,13 +14,13 @@ const express = require('express');
 const helmet = require('helmet');
 const compression = require('compression');
 const multer = require('multer');
-const { db, transaction, backup, dailyBackupIfNeeded, UPLOAD_DIR, BACKUP_DIR } = require('./db/database');
-const { saveImage, getImage, isS3Configured, publicBaseUrl } = require('./lib/storage');
-const { hashPassword, verifyPassword, randomToken, sha256 } = require('./lib/auth');
-const commerce = require('./lib/commerce');
-const { qrDataUrl, developmentSecret } = require('./lib/qr');
-const reports = require('./lib/reports');
-const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./lib/format');
+const { db, transaction, backup, dailyBackupIfNeeded, UPLOAD_DIR, BACKUP_DIR } = require('./database');
+const { saveImage, getImage, isS3Configured, publicBaseUrl } = require('./storage');
+const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
+const commerce = require('./commerce');
+const { qrDataUrl, developmentSecret } = require('./qr');
+const reports = require('./reports');
+const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -31,7 +31,7 @@ const extraImageOrigins = [];
 try { if (publicBaseUrl) extraImageOrigins.push(new URL(publicBaseUrl).origin); } catch (_) { console.warn('Invalid S3_PUBLIC_BASE_URL'); }
 
 app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
+app.set('views', __dirname);
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
@@ -215,7 +215,7 @@ function loginUser(req, res, user) {
 app.get('/', asyncRoute(async (req, res) => {
   const featured = db.prepare(`SELECT p.*,c.name_ar AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id
     WHERE p.active=1 ORDER BY p.id LIMIT 8`).all();
-  res.render('store/home', { title: 'AZA MARKET | تسوق يومك بثقة', featured });
+  res.render('home', { title: 'AZA MARKET | تسوق يومك بثقة', featured });
 }));
 
 app.get('/products', (req, res) => {
@@ -229,7 +229,7 @@ app.get('/products', (req, res) => {
   const order = sort === 'price_asc' ? 'p.selling_price ASC' : sort === 'price_desc' ? 'p.selling_price DESC' : sort === 'name' ? 'p.name_ar ASC' : 'p.id ASC';
   const products = db.prepare(`SELECT p.*,c.name_ar AS category_name,c.slug AS category_slug FROM products p
     LEFT JOIN categories c ON c.id=p.category_id WHERE ${clauses.join(' AND ')} ORDER BY ${order} LIMIT 100`).all(...params);
-  res.render('store/products', { title: q ? `بحث: ${q}` : 'جميع المنتجات', products, q, category, sort });
+  res.render('products', { title: q ? `بحث: ${q}` : 'جميع المنتجات', products, q, category, sort });
 });
 
 app.get('/products/:id', (req, res, next) => {
@@ -237,24 +237,24 @@ app.get('/products/:id', (req, res, next) => {
     WHERE p.id=? AND p.active=1`).get(req.params.id);
   if (!product) return next();
   const related = db.prepare(`SELECT * FROM products WHERE category_id=? AND id!=? AND active=1 LIMIT 4`).all(product.category_id, product.id);
-  res.render('store/product', { title: product.name_ar, product, related });
+  res.render('product', { title: product.name_ar, product, related });
 });
 
-app.get('/cart', (req, res) => res.render('store/cart', { title: 'سلة التسوق' }));
-app.get('/track', (req, res) => res.render('store/track', { title: 'تتبع الطلب', order: null, error: null }));
+app.get('/cart', (req, res) => res.render('cart', { title: 'سلة التسوق' }));
+app.get('/track', (req, res) => res.render('track', { title: 'تتبع الطلب', order: null, error: null }));
 app.post('/track', authRateLimit, (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE order_number=? AND phone=?').get(String(req.body.order_number || '').trim(), String(req.body.phone || '').trim());
-  if (!order) return res.render('store/track', { title: 'تتبع الطلب', order: null, error: 'لم نعثر على طلب بهذه المعلومات.' });
+  if (!order) return res.render('track', { title: 'تتبع الطلب', order: null, error: 'لم نعثر على طلب بهذه المعلومات.' });
   const events = db.prepare('SELECT * FROM order_events WHERE order_id=? ORDER BY id').all(order.id);
   const items = db.prepare('SELECT name_snapshot,quantity_ordered,quantity_actual,unit_snapshot FROM order_items WHERE order_id=?').all(order.id);
-  res.render('store/track', { title: 'تتبع الطلب', order, items, events, error: null });
+  res.render('track', { title: 'تتبع الطلب', order, items, events, error: null });
 });
 
-app.get('/login', (req, res) => res.render('store/login', { title: 'تسجيل الدخول', error: null, next: req.query.next || '/account' }));
+app.get('/login', (req, res) => res.render('login', { title: 'تسجيل الدخول', error: null, next: req.query.next || '/account' }));
 app.post('/login', authRateLimit, (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(String(req.body.email || '').trim().toLowerCase());
   if (!user || !verifyPassword(req.body.password || '', user.password_hash)) {
-    return res.status(401).render('store/login', { title: 'تسجيل الدخول', error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.', next: req.body.next || '/account' });
+    return res.status(401).render('login', { title: 'تسجيل الدخول', error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.', next: req.body.next || '/account' });
   }
   loginUser(req, res, user);
   let target = String(req.body.next || '/account');
@@ -262,7 +262,7 @@ app.post('/login', authRateLimit, (req, res) => {
   res.redirect(target.startsWith('/') && !target.startsWith('//') ? target : '/account');
 });
 
-app.get('/register', (req, res) => res.render('store/register', { title: 'إنشاء حساب', error: null }));
+app.get('/register', (req, res) => res.render('register', { title: 'إنشاء حساب', error: null }));
 app.post('/register', authRateLimit, (req, res) => {
   const name = String(req.body.name || '').trim();
   const email = String(req.body.email || '').trim().toLowerCase();
@@ -274,7 +274,7 @@ app.post('/register', authRateLimit, (req, res) => {
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'البريد الإلكتروني غير صحيح.';
   else if (!/^(\+212|0)[5-7]\d{8}$/.test(phone)) error = 'رقم الهاتف المغربي غير صحيح.';
   else if (password.length < 8) error = 'كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل.';
-  if (error) return res.status(400).render('store/register', { title: 'إنشاء حساب', error });
+  if (error) return res.status(400).render('register', { title: 'إنشاء حساب', error });
   try {
     const result = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address) VALUES (?,?,?,?,'customer',?)`)
       .run(name, email, phone, hashPassword(password), address);
@@ -282,7 +282,7 @@ app.post('/register', authRateLimit, (req, res) => {
     loginUser(req, res, user);
     res.redirect('/account');
   } catch (e) {
-    if (String(e.message).includes('UNIQUE')) return res.status(409).render('store/register', { title: 'إنشاء حساب', error: 'هذا البريد الإلكتروني مسجل بالفعل.' });
+    if (String(e.message).includes('UNIQUE')) return res.status(409).render('register', { title: 'إنشاء حساب', error: 'هذا البريد الإلكتروني مسجل بالفعل.' });
     throw e;
   }
 });
@@ -297,7 +297,7 @@ app.get('/account', requireAuth, (req, res) => {
   const orders = db.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC').all(req.user.id);
   const payments = db.prepare('SELECT * FROM customer_payments WHERE customer_id=? ORDER BY id DESC LIMIT 20').all(req.user.id);
   const notifications = db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 20').all(req.user.id);
-  res.render('store/account', { title: 'حسابي', orders, payments, notifications });
+  res.render('account', { title: 'حسابي', orders, payments, notifications });
 });
 app.post('/account/notifications/read', requireAuth, (req, res) => {
   db.prepare('UPDATE notifications SET read=1 WHERE user_id=?').run(req.user.id);
@@ -326,7 +326,7 @@ app.get('/account/orders/:id', requireAuth, asyncRoute(async (req, res) => {
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id);
   const events = db.prepare('SELECT * FROM order_events WHERE order_id=? ORDER BY id').all(order.id);
   const qr = order.qr_token ? await qrDataUrl(order.qr_token) : null;
-  res.render('store/order', { title: `الطلب ${order.order_number}`, order, items, events, qr });
+  res.render('order', { title: `الطلب ${order.order_number}`, order, items, events, qr });
 }));
 app.post('/account/orders/:id/cancel', requireAuth, (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=? AND user_id=?').get(req.params.id, req.user.id);
@@ -352,16 +352,16 @@ app.get('/api/products', (req, res) => {
 });
 
 // ---------- Admin dashboard ----------
-app.get('/admin', requireStaff, (req, res) => res.render('admin/dashboard', { title: 'لوحة التحكم', data: reports.dashboard() }));
+app.get('/admin', requireStaff, (req, res) => res.render('dashboard', { title: 'لوحة التحكم', data: reports.dashboard() }));
 app.get('/admin/products', requireStaff, (req, res) => {
   const products = db.prepare(`SELECT p.*,c.name_ar AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC`).all();
-  res.render('admin/products', { title: 'المنتجات', products, error: req.query.error });
+  res.render('products', { title: 'المنتجات', products, error: req.query.error });
 });
-app.get('/admin/products/new', requireStaff, (req, res) => res.render('admin/product-form', { title: 'إضافة منتج', product: null }));
+app.get('/admin/products/new', requireStaff, (req, res) => res.render('product-form', { title: 'إضافة منتج', product: null }));
 app.get('/admin/products/:id/edit', requireStaff, (req, res) => {
   const product = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
   if (!product) return res.status(404).render('error', { title: 'غير موجود', message: 'المنتج غير موجود.' });
-  res.render('admin/product-form', { title: 'تعديل منتج', product });
+  res.render('product-form', { title: 'تعديل منتج', product });
 });
 
 function productFields(req) {
@@ -390,7 +390,7 @@ app.post('/admin/products', requireStaff, upload.single('image'), checkCsrf, asy
     if (f.stock > 0) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
       VALUES (?,'adjustment',?,?,0,'manual','رصيد افتتاحي عند إضافة المنتج')`).run(result.lastInsertRowid,f.stock,f.stock);
     res.redirect('/admin/products?created=1');
-  } catch (e) { res.status(400).render('admin/products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message }); }
+  } catch (e) { res.status(400).render('products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message }); }
 }));
 app.post('/admin/products/:id/edit', requireStaff, upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
   try {
@@ -404,7 +404,7 @@ app.post('/admin/products/:id/edit', requireStaff, upload.single('image'), check
     if (f.stock !== old.stock) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
       VALUES (?,'adjustment',?,?,?,'manual','تعديل يدوي للمخزون')`).run(req.params.id,commerce.round(f.stock-old.stock),f.stock,old.reserved);
     res.redirect('/admin/products?updated=1');
-  } catch (e) { res.status(400).render('admin/products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message }); }
+  } catch (e) { res.status(400).render('products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message }); }
 }));
 app.post('/admin/products/:id/archive', requireAdmin, (req, res) => {
   db.prepare('UPDATE products SET active=0,updated_at=datetime(\'now\') WHERE id=?').run(req.params.id);
@@ -430,7 +430,7 @@ app.post('/admin/products/:id/stock', requireStaff, (req, res) => {
 app.get('/admin/orders', requireStaff, (req, res) => {
   const status = String(req.query.status || '');
   const orders = db.prepare(`SELECT * FROM orders ${status ? 'WHERE status=?' : ''} ORDER BY id DESC LIMIT 200`).all(...(status ? [status] : []));
-  res.render('admin/orders', { title: 'الطلبات', orders, status });
+  res.render('orders', { title: 'الطلبات', orders, status });
 });
 app.get('/admin/orders/:id', requireStaff, asyncRoute(async (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
@@ -438,7 +438,7 @@ app.get('/admin/orders/:id', requireStaff, asyncRoute(async (req, res) => {
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id);
   const events = db.prepare('SELECT * FROM order_events WHERE order_id=? ORDER BY id').all(order.id);
   const qr = order.qr_token ? await qrDataUrl(order.qr_token) : null;
-  res.render('admin/order-detail', { title: `الطلب ${order.order_number}`, order, items, events, qr });
+  res.render('order-detail', { title: `الطلب ${order.order_number}`, order, items, events, qr });
 }));
 app.post('/admin/orders/:id/action', requireStaff, (req, res) => {
   const id = Number(req.params.id); const actor = req.user.name; const action = req.body.action;
@@ -463,13 +463,13 @@ app.get('/admin/picking', requireStaff, (req, res) => {
     const stats = db.prepare('SELECT COUNT(*) AS total,COALESCE(SUM(reviewed),0) AS reviewed FROM order_items WHERE order_id=?').get(o.id);
     o.item_count = stats.total; o.reviewed_count = stats.reviewed;
   });
-  res.render('admin/picking', { title: 'فرز الطلبات', orders });
+  res.render('picking', { title: 'فرز الطلبات', orders });
 });
 app.get('/admin/picking/:id', requireStaff, (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
   if (!order) return res.status(404).render('error', { title: 'غير موجود', message: 'الطلب غير موجود.' });
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id);
-  res.render('admin/picking-detail', { title: `فرز ${order.order_number}`, order, items });
+  res.render('picking-detail', { title: `فرز ${order.order_number}`, order, items });
 });
 app.post('/admin/picking/:id', requireStaff, (req, res) => {
   try {
@@ -480,7 +480,7 @@ app.post('/admin/picking/:id', requireStaff, (req, res) => {
 });
 
 // ---------- QR scanner ----------
-app.get('/admin/scanner', requireStaff, (req, res) => res.render('admin/scanner', { title: 'ماسح QR' }));
+app.get('/admin/scanner', requireStaff, (req, res) => res.render('scanner', { title: 'ماسح QR' }));
 app.post('/api/admin/scan', requireStaff, (req, res) => {
   try {
     const order = commerce.scanOrder(String(req.body.token || '').trim());
@@ -502,14 +502,14 @@ app.post('/api/admin/scan/confirm', requireStaff, (req, res) => {
 app.get('/admin/inventory', requireStaff, (req, res) => {
   const products = db.prepare(`SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 ORDER BY (p.stock-p.reserved) ASC`).all();
   const movements = db.prepare(`SELECT m.*,p.name_ar FROM stock_movements m LEFT JOIN products p ON p.id=m.product_id ORDER BY m.id DESC LIMIT 100`).all();
-  res.render('admin/inventory', { title: 'المخزون', products, movements, error:req.query.error });
+  res.render('inventory', { title: 'المخزون', products, movements, error:req.query.error });
 });
 
 // ---------- POS ----------
 app.get('/admin/pos', requireStaff, (req, res) => {
   const products = db.prepare('SELECT * FROM products WHERE active=1 ORDER BY name_ar').all();
   const customers = db.prepare("SELECT id,name,phone FROM users WHERE role='customer' AND active=1 ORDER BY name").all();
-  res.render('admin/pos', { title: 'نقطة البيع', products, customers });
+  res.render('pos', { title: 'نقطة البيع', products, customers });
 });
 app.post('/api/admin/pos', requireStaff, (req, res) => {
   try { res.status(201).json(commerce.createPosSale({ items:req.body.items, paid:req.body.paid, discount:req.body.discount, customerId:req.body.customer_id || null, cashierName:req.user.name })); }
@@ -517,14 +517,14 @@ app.post('/api/admin/pos', requireStaff, (req, res) => {
 });
 app.get('/admin/sales', requireStaff, (req, res) => {
   const sales = db.prepare('SELECT s.*,u.name AS customer_name FROM sales s LEFT JOIN users u ON u.id=s.customer_id ORDER BY s.id DESC LIMIT 200').all();
-  res.render('admin/sales', { title: 'المبيعات', sales });
+  res.render('sales', { title: 'المبيعات', sales });
 });
 app.get('/admin/sales/:id', requireStaff, (req, res) => {
   const sale = db.prepare('SELECT s.*,u.name AS customer_name,o.order_number FROM sales s LEFT JOIN users u ON u.id=s.customer_id LEFT JOIN orders o ON o.id=s.order_id WHERE s.id=?').get(req.params.id);
   if (!sale) return res.status(404).render('error', { title:'غير موجود', message:'البيع غير موجود.' });
   const items = db.prepare('SELECT * FROM sale_items WHERE sale_id=?').all(sale.id);
   const returns = db.prepare('SELECT * FROM sale_returns WHERE sale_id=?').all(sale.id);
-  res.render('admin/receipt', { title:`إيصال ${sale.receipt_number}`, sale, items, returns });
+  res.render('receipt', { title:`إيصال ${sale.receipt_number}`, sale, items, returns });
 });
 app.post('/admin/sales/:id/return', requireStaff, (req, res) => {
   try { commerce.returnSale(Number(req.params.id),Number(req.body.product_id),Number(req.body.quantity),req.body.reason,req.body.restock==='1',req.user.name); res.redirect('/admin/sales/'+req.params.id+'?returned=1'); }
@@ -535,7 +535,7 @@ app.post('/admin/sales/:id/return', requireStaff, (req, res) => {
 app.get('/admin/suppliers', requireStaff, (req, res) => {
   const suppliers = db.prepare('SELECT * FROM suppliers ORDER BY name').all();
   const payments = db.prepare('SELECT sp.*,s.name supplier_name FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id ORDER BY sp.id DESC LIMIT 50').all();
-  res.render('admin/suppliers', { title:'الموردون', suppliers, payments });
+  res.render('suppliers', { title:'الموردون', suppliers, payments });
 });
 app.post('/admin/suppliers', requireStaff, (req, res) => {
   db.prepare('INSERT INTO suppliers (name,phone,address,notes) VALUES (?,?,?,?)').run(String(req.body.name||'').trim(),String(req.body.phone||''),String(req.body.address||''),String(req.body.notes||''));
@@ -556,7 +556,7 @@ app.get('/admin/purchases', requireStaff, (req, res) => {
   const suppliers = db.prepare('SELECT * FROM suppliers WHERE active=1 ORDER BY name').all();
   const products = db.prepare('SELECT * FROM products WHERE active=1 ORDER BY name_ar').all();
   const purchases = db.prepare('SELECT p.*,s.name supplier_name FROM purchases p JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC').all();
-  res.render('admin/purchases', { title:'المشتريات', suppliers, products, purchases });
+  res.render('purchases', { title:'المشتريات', suppliers, products, purchases });
 });
 app.post('/admin/purchases', requireStaff, (req, res) => {
   try {
@@ -571,7 +571,7 @@ app.get('/admin/customers', requireStaff, (req, res) => {
   const customers = db.prepare(`SELECT u.*,COUNT(o.id) AS orders_count,COALESCE(SUM(CASE WHEN o.status='DELIVERED' THEN o.total ELSE 0 END),0) AS spent
     FROM users u LEFT JOIN orders o ON o.user_id=u.id WHERE u.role='customer' GROUP BY u.id ORDER BY u.id DESC`).all();
   const payments = db.prepare('SELECT cp.*,u.name customer_name FROM customer_payments cp JOIN users u ON u.id=cp.customer_id ORDER BY cp.id DESC LIMIT 50').all();
-  res.render('admin/customers', { title:'العملاء', customers, payments });
+  res.render('customers', { title:'العملاء', customers, payments });
 });
 app.post('/admin/customers/:id/payment', requireStaff, (req, res) => {
   const amount = commerce.round(req.body.amount);
@@ -592,7 +592,7 @@ app.post('/admin/customers/:id/charge', requireStaff, (req, res) => {
 });
 app.get('/admin/expenses', requireStaff, (req, res) => {
   const expenses = db.prepare('SELECT * FROM expenses ORDER BY expense_date DESC,id DESC LIMIT 200').all();
-  res.render('admin/expenses', { title:'المصاريف', expenses });
+  res.render('expenses', { title:'المصاريف', expenses });
 });
 app.post('/admin/expenses', requireStaff, (req, res) => {
   const amount = Number(req.body.amount);
@@ -604,7 +604,7 @@ app.post('/admin/expenses/:id/delete', requireAdmin, (req, res) => { db.prepare(
 app.get('/admin/reports', requireStaff, (req, res) => {
   const period = ['day','week','month'].includes(req.query.period) ? req.query.period : 'day';
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(req.query.anchor||'') ? req.query.anchor : undefined;
-  res.render('admin/reports', { title:'التقارير والأرباح', data:reports.report(period,anchor) });
+  res.render('reports', { title:'التقارير والأرباح', data:reports.report(period,anchor) });
 });
 app.get('/admin/reports/export', requireStaff, (req, res) => {
   const period = ['day','week','month'].includes(req.query.period) ? req.query.period : 'day';
@@ -618,7 +618,7 @@ app.get('/admin/reports/export', requireStaff, (req, res) => {
 app.get('/admin/backups', requireAdmin, (req,res) => {
   const files = fs.readdirSync(BACKUP_DIR).filter(f=>f.endsWith('.db')).sort().reverse()
     .map(name => ({ name, size: fs.statSync(path.join(BACKUP_DIR,name)).size }));
-  res.render('admin/backups', { title:'النسخ الاحتياطية', files, dbPath:process.env.DB_PATH || 'SQLite WAL' });
+  res.render('backups', { title:'النسخ الاحتياطية', files, dbPath:process.env.DB_PATH || 'SQLite WAL' });
 });
 app.post('/admin/backups', requireAdmin, asyncRoute(async (req,res) => { await backup(); res.redirect('/admin/backups?created=1'); }));
 app.get('/admin/backups/:file', requireAdmin, (req,res) => {
