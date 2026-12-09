@@ -323,8 +323,8 @@ async function listCustomerOrders(userId, limit = 100) {
       }
       const order = await tx.one(
         ownerId == null
-          ? 'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 FOR UPDATE'
-          : 'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 AND user_id = $2 FOR UPDATE',
+          ? 'SELECT id, order_number, status, user_id FROM aza_app.orders WHERE id = $1 FOR UPDATE'
+          : 'SELECT id, order_number, status, user_id FROM aza_app.orders WHERE id = $1 AND user_id = $2 FOR UPDATE',
         ownerId == null ? [id] : [id, ownerId]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
@@ -384,6 +384,12 @@ async function listCustomerOrders(userId, limit = 100) {
         "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'CANCELLED',$2,$3)",
         [id, String(reason || 'تم إلغاء الطلب').slice(0, 300), String(actorName || 'الإدارة').slice(0, 120)]
       );
+      if (order.user_id) {
+        await tx.query(
+          "INSERT INTO aza_app.notifications (user_id,order_id,type,title,message) VALUES ($1,$2,'order',$3,$4)",
+          [order.user_id, id, 'تم إلغاء طلبك', 'تم إلغاء الطلب ' + order.order_number + '.']
+        );
+      }
       await audit.recordInTransaction(tx, {
         actorUserId, action: 'order.cancelled', entityType: 'order', entityId: id,
         details: { from: order.status, to: 'CANCELLED', reservationReleased: wasConfirmed }
@@ -588,6 +594,12 @@ async function listCustomerOrders(userId, limit = 100) {
       await tx.query(
         "INSERT INTO aza_app.notifications (user_id,order_id,type,title,message) VALUES ($1,$2,'order',$3,$4)",
         [ownerId, id, approved ? 'تمت الموافقة على المبلغ النهائي' : 'تم إلغاء الطلب', note]
+      );
+      await tx.query(
+        `INSERT INTO aza_app.notifications (user_id,order_id,type,title,message)
+         SELECT u.id,$1,'order',$2,$3 FROM aza_app.users u
+         WHERE u.active=TRUE AND (u.role='admin' OR (u.role='staff' AND u.permissions @> ARRAY['orders']::text[]))`,
+        [id, approved ? 'الزبون وافق على الثمن النهائي' : 'الزبون رفض الثمن النهائي', 'تم اتخاذ قرار بخصوص المبلغ النهائي للطلب ' + order.order_number + '.']
       );
       await audit.recordInTransaction(tx, {
         actorUserId: ownerId, action: approved ? 'order.final_price_approved' : 'order.final_price_rejected',
