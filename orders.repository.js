@@ -260,9 +260,12 @@ function createOrdersRepository(database) {
       throw Object.assign(new Error('Invalid order id'), { status: 400 });
     }
     return database.transaction(async tx => {
+      const ownerId = arguments.length > 4 ? Number(arguments[4]) : null;
       const order = await tx.one(
-        'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 FOR UPDATE',
-        [id]
+        ownerId == null
+          ? 'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 FOR UPDATE'
+          : 'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        ownerId == null ? [id] : [id, ownerId]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
       const wasConfirmed = order.status === 'CONFIRMED';
@@ -327,6 +330,15 @@ function createOrdersRepository(database) {
       });
       return { id, order_number: order.order_number, status: 'CANCELLED', releasedReservation: wasConfirmed };
     });
+  }
+
+
+  async function cancelCustomerOrder(orderId, userId) {
+    const ownerId = Number(userId);
+    if (!Number.isSafeInteger(ownerId) || ownerId <= 0) {
+      throw Object.assign(new Error('Invalid customer id'), { status: 400 });
+    }
+    return cancelOrder(orderId, 'الزبون', 'تم إلغاء الطلب بطلب الزبون', ownerId, ownerId);
   }
 
 
@@ -424,7 +436,7 @@ function createOrdersRepository(database) {
     });
   }
 
-  return Object.freeze({ createOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, advanceOrder });
+  return Object.freeze({ createOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, cancelCustomerOrder, advanceOrder });
 }
 
 module.exports = { createOrdersRepository };
