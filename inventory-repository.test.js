@@ -37,7 +37,7 @@ function fakeDatabase(initialRows) {
             const row = state.get(Number(values[values.length - 1]));
             if (sql.includes('SET stock =')) {
               row.stock = values[0];
-              row.reserved = values[1];
+              if (sql.includes('reserved =')) row.reserved = values[1];
             } else row.reserved = values[0];
           } else if (sql.startsWith('INSERT INTO aza_app.stock_movements')) {
             movements.push(values);
