@@ -15,6 +15,9 @@ function fakeDatabase() {
         rows.push(row);
         return row;
       }
+      if (sql.includes('COUNT(*)::int AS count')) {
+        return { count: rows.filter(item => item.user_id === values[0] && !item.read).length };
+      }
       if (sql.includes('UPDATE aza_app.notifications SET read=TRUE WHERE id=')) {
         const row = rows.find(item => item.id === values[0] && item.user_id === values[1]);
         if (!row) return null;
@@ -55,6 +58,8 @@ async function main() {
     userId: 7, type: 'payment', title: 'الأداء', message: 'تم تسجيل الأداء'
   });
   assert.equal((await repo.listNotifications(7)).length, 2);
+  assert.equal(await repo.countUnread(7), 2);
+  assert.equal(await repo.countUnread(8), 1);
   assert.equal((await repo.listNotifications(7, { unreadOnly: true })).length, 2);
   assert.equal((await repo.listNotifications(7, { limit: 1000 })).length, 2);
   await assert.rejects(repo.markRead(first.id, 8), error => error.status === 404);
@@ -62,6 +67,7 @@ async function main() {
   assert.equal((await repo.listNotifications(7, { unreadOnly: true })).length, 1);
   assert.deepEqual(await repo.markAllRead(7), { updated: 1 });
   assert.equal((await repo.listNotifications(7, { unreadOnly: true })).length, 0);
+  assert.equal(await repo.countUnread(7), 0);
   await assert.rejects(repo.createNotification({ userId: 7, title: '', message: 'x' }), error => error.status === 400);
   await assert.rejects(repo.createNotification({ userId: 7, type: 'unknown', title: 'x', message: 'y' }), error => error.status === 400);
   await assert.rejects(repo.listNotifications(0), error => error.status === 400);
