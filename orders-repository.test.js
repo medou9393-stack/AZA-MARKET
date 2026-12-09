@@ -3,41 +3,62 @@
 const assert = require('node:assert/strict');
 const { createOrdersRepository } = require('./orders.repository');
 
-function fakeDatabase(products) {
-  const state = { orders: [], items: [], events: [] };
+function fakeDatabase(initialProducts) {
+  const products = structuredClone(initialProducts);
+  const state = { orders: [], items: [], events: [], movements: [] };
   let nextId = 1;
   let rollbackCount = 0;
   return {
-    state,
+    state, products,
     get rollbackCount() { return rollbackCount; },
     async transaction(work) {
-      const snapshot = structuredClone(state);
+      const snapshot = { state: structuredClone(state), products: structuredClone(products) };
       const tx = {
         async many(sql, values) {
+          if (sql.includes('aza_app.order_items')) {
+            return state.items.filter(item => item.order_id === Number(values[0]))
+              .map(item => ({ product_id: item.product_id, name_snapshot: item.name_snapshot, quantity_ordered: item.quantity_ordered }));
+          }
           assert.match(sql, /FOR UPDATE/);
           assert.match(sql, /ORDER BY id/);
-          return values[0].map(id => products.find(p => p.id === id)).filter(Boolean);
+          return values[0].map(id => products.find(p => p.id === Number(id))).filter(Boolean);
         },
         async one(sql, values) {
-          assert.match(sql, /INSERT INTO aza_app\.orders/);
-          const [orderNumber,userId,name,phone,address,fulfillment,subtotal,fee,total,notes] = values;
-          const row = { id: nextId++, order_number: orderNumber, user_id: userId, customer_name: name,
-            phone, address, fulfillment, status: 'NEW', products_subtotal: subtotal,
-            delivery_fee: fee, total, quoted_total: total, notes };
-          state.orders.push(row);
-          return row;
+          if (sql.includes('INSERT INTO aza_app.orders')) {
+            const [orderNumber,userId,name,phone,address,fulfillment,subtotal,fee,total,notes] = values;
+            const row = { id: nextId++, order_number: orderNumber, user_id: userId, customer_name: name,
+              phone, address, fulfillment, status: 'NEW', products_subtotal: subtotal,
+              delivery_fee: fee, total, quoted_total: total, notes };
+            state.orders.push(row);
+            return row;
+          }
+          if (sql.includes('SELECT id, order_number, status FROM aza_app.orders')) {
+            return state.orders.find(order => order.id === Number(values[0])) || null;
+          }
+          throw new Error('Unexpected one query: ' + sql);
         },
         async query(sql, values) {
-          if (sql.includes('INSERT INTO aza_app.order_items')) state.items.push(values);
-          if (sql.includes('INSERT INTO aza_app.order_events')) state.events.push(values);
+          if (sql.includes('INSERT INTO aza_app.order_items')) {
+            state.items.push({ order_id: values[0], product_id: values[1], name_snapshot: values[2],
+              unit_snapshot: values[3], price_snapshot: values[4], cost_snapshot: values[5], quantity_ordered: values[6] });
+          } else if (sql.includes('INSERT INTO aza_app.order_events')) {
+            state.events.push(values);
+          } else if (sql.includes('INSERT INTO aza_app.stock_movements')) {
+            state.movements.push(values);
+          } else if (sql.includes('UPDATE aza_app.products SET reserved')) {
+            const product = products.find(p => p.id === Number(values[1]));
+            product.reserved = Number(values[0]);
+          } else if (sql.includes("UPDATE aza_app.orders SET status='CONFIRMED'")) {
+            const order = state.orders.find(row => row.id === Number(values[0]));
+            order.status = 'CONFIRMED';
+          }
           return { rowCount: 1 };
         }
       };
       try { return await work(tx); }
       catch (error) {
-        state.orders = snapshot.orders;
-        state.items = snapshot.items;
-        state.events = snapshot.events;
+        for (const key of Object.keys(state)) state[key] = snapshot.state[key];
+        products.splice(0, products.length, ...snapshot.products);
         rollbackCount++;
         throw error;
       }
@@ -64,7 +85,14 @@ async function main() {
   assert.equal(db.state.orders.length, 1);
   assert.equal(db.state.items.length, 2, 'duplicate product lines are combined');
   assert.equal(db.state.events.length, 1);
-  assert.equal(db.state.items[0][6], 1.5);
+  assert.equal(db.state.items[0].quantity_ordered, 1.5);
+  const confirmed = await repo.confirmOrder(order.id, 'مدير');
+  assert.equal(confirmed.status, 'CONFIRMED');
+  assert.equal(db.products[0].reserved, 3.5);
+  assert.equal(db.products[1].reserved, 2);
+  assert.equal(db.state.movements.length, 2);
+  assert.equal(db.state.events.length, 2);
+  await assert.rejects(repo.confirmOrder(order.id), error => error.status === 409);
   await assert.rejects(repo.createOrder({
     orderNumber: 'AZA-TEST-2', customerName: 'Test', phone: '0600000000',
     fulfillment: 'delivery', address: '', items: [{ productId: 1, quantity: 1 }]
