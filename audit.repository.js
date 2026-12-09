@@ -73,19 +73,25 @@ function createAuditRepository(database) {
     const actorUserId = positiveId(options.actorUserId ?? options.actor_user_id, 'actor user id');
     const action = options.action == null ? null : String(options.action).trim();
     const entityType = options.entityType == null ? null : String(options.entityType).trim();
+    const query = options.query == null ? '' : String(options.query).trim().slice(0, 120);
     if (action === '' || (action && action.length > 100) ||
         entityType === '' || (entityType && entityType.length > 80)) {
       throw Object.assign(new Error('Invalid audit filter'), { status: 400 });
     }
     return database.many(
-      `SELECT id,actor_user_id,action,entity_type,entity_id,details,ip_address,created_at
-       FROM aza_app.audit_log
-       WHERE ($1::bigint IS NULL OR actor_user_id=$1)
-         AND ($2::text IS NULL OR action=$2)
-         AND ($3::text IS NULL OR entity_type=$3)
-       ORDER BY created_at DESC,id DESC
-       LIMIT $4`,
-      [actorUserId, action || null, entityType || null, limit]
+      `SELECT a.id,a.actor_user_id,u.name AS actor_name,u.email AS actor_email,
+              a.action,a.entity_type,a.entity_id,a.details,a.ip_address,a.created_at
+       FROM aza_app.audit_log a
+       LEFT JOIN aza_app.users u ON u.id=a.actor_user_id
+       WHERE ($1::bigint IS NULL OR a.actor_user_id=$1)
+         AND ($2::text IS NULL OR a.action=$2)
+         AND ($3::text IS NULL OR a.entity_type=$3)
+         AND ($4::text='' OR a.action ILIKE $5 OR a.entity_type ILIKE $5
+              OR COALESCE(a.entity_id,'') ILIKE $5 OR COALESCE(u.name,'') ILIKE $5
+              OR COALESCE(u.email,'') ILIKE $5)
+       ORDER BY a.created_at DESC,a.id DESC
+       LIMIT $6`,
+      [actorUserId, action || null, entityType || null, query, '%' + query + '%', limit]
     );
   }
 
