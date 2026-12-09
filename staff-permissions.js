@@ -18,7 +18,8 @@ const PERMISSIONS = Object.freeze({
 const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
 const DEFAULT_STAFF_PERMISSIONS = Object.freeze([PERMISSIONS.POS, PERMISSIONS.CASH]);
 function normalizePermissions(value, { allowEmpty = true } = {}) {
-  if (value == null || value === '') return [...DEFAULT_STAFF_PERMISSIONS];
+  if (value == null) return [...DEFAULT_STAFF_PERMISSIONS];
+  if (value === '') return [];
   const input = Array.isArray(value) ? value : String(value).split(',');
   const clean = [...new Set(input.map(item => String(item).trim()).filter(Boolean))];
   if ((!allowEmpty && clean.length === 0) || clean.some(item => !ALL_PERMISSIONS.includes(item))) {
