@@ -128,7 +128,7 @@ function createOrdersRepository(database) {
 
   async function getOrderForTracking(orderNumber, phone) {
     const number = String(orderNumber || '').trim();
-    const normalizedPhone = String(phone || '').replace(/[\\s-]/g, '').slice(0, 40);
+    const normalizedPhone = String(phone || '').replace(/\s/g, '').replace(/-/g, '').slice(0, 40);
     if (!number || number.length > 64 || !normalizedPhone) return null;
     const order = await database.one(
       "SELECT id, order_number, customer_name, phone, address, fulfillment, status, payment_status, products_subtotal, delivery_fee, total, quoted_total, customer_approval_status, created_at, confirmed_at, ready_at, delivered_at FROM aza_app.orders WHERE order_number = $1 AND regexp_replace(phone, '[[:space:]-]', '', 'g') = $2",
