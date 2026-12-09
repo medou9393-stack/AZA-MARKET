@@ -109,11 +109,12 @@ async function main() {
   assert.equal(unchanged.changed, false);
   assert.equal(db.movements.at(-1)[1], 'adjustment', 'unchanged count creates no extra movement');
 
+  const beforeStocktakeRollbacks = db.rollbackCount;
   await assert.rejects(repo.adjustStockCount(1, 1, { note: 'فرق جرد' }), error => error.status === 409);
   await assert.rejects(repo.adjustStockCount(1, -1, { note: 'فرق جرد' }), error => error.status === 400);
   await assert.rejects(repo.adjustStockCount(1, 2, { note: 'x' }), error => error.status === 400);
   await assert.rejects(repo.adjustStockCount(999, 1, { note: 'فرق جرد' }), error => error.status === 404);
-  assert.equal(db.rollbackCount, 5, 'invalid count attempts roll back without stock changes');
+  assert.equal(db.rollbackCount - beforeStocktakeRollbacks, 2, 'reserved-stock and missing-product count attempts roll back');
 
   await assert.rejects(repo.reserveItems([{ productId: 999, quantity: 1 }]), error => error.status === 404);
   await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0 }]), /Invalid product/);
