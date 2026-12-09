@@ -112,3 +112,9 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 - Added parameterized repository queries with bounded result limits, validated order-status filters, and product ID validation. Customer lists expose only customer account fields and never password/session data.
 - Wired the new queries into the composed PostgreSQL runtime and added route authorization plus repository query tests.
 - These are API endpoints only; the legacy EJS admin pages still submit to SQLite handlers and are not switched over. They must be migrated together with their form actions before the PostgreSQL router can be mounted in the live app.
+
+## PostgreSQL customer profile phase (implemented, isolated)
+
+- The customer account page now has a PostgreSQL-backed profile update handler. It takes the user ID exclusively from the authenticated session and records the profile update through the auth service and audited users repository.
+- Added route coverage for the profile form's redirect and server-derived actor ID.
+- The account password form is not switched yet: password changes revoke sessions, so the final handler must explicitly expire the current cookie and send the customer through a fresh login flow rather than reusing the SQLite route.
