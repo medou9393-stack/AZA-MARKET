@@ -46,6 +46,9 @@ function createPostgresOrderAdminRouter({ express, orders, requireStaff } = {}) 
     if (!handoverReady) {
       return res.status(409).json({ ok: false, error: 'Order is not ready for QR handover' });
     }
+    if (['pending', 'rejected'].includes(order.customer_approval_status)) {
+      return res.status(409).json({ ok: false, error: 'Customer approval is required before QR handover' });
+    }
     const updated = await orders.advanceOrder(order.id, req.user.name, req.user.id);
     return res.json({ ok: true, data: updated });
   }));
