@@ -11,6 +11,7 @@ async function main() {
       calls.push({ method: 'one', sql, values });
       if (sql.includes('INSERT INTO aza_app.users')) return { id: 12, email: values[1], role: values[4] };
       if (sql.includes('lower(email)')) return { id: 12, email: values[0], password_hash: 'scrypt-hash' };
+      if (sql.includes('FROM aza_app.users WHERE id=$1')) return { id: 12, name: 'Test User' };
       if (sql.includes('UPDATE aza_app.users SET name')) return { id: values[0], name: values[1] };
       if (sql.includes('INSERT INTO aza_app.sessions')) return { token_hash: values[0], user_id: values[2] };
       if (sql.includes('FROM aza_app.sessions')) return { token_hash: values[0], user_id: 12, active: true };
