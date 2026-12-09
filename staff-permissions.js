@@ -16,7 +16,7 @@ const PERMISSIONS = Object.freeze({
   REPORTS_VIEW: 'reports.view'
 });
 const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
-const DEFAULT_STAFF_PERMISSIONS = Object.freeze([PERMISSIONS.POS, PERMISSIONS.CASH, PERMISSIONS.SALES].filter(Boolean));
+const DEFAULT_STAFF_PERMISSIONS = Object.freeze([PERMISSIONS.POS, PERMISSIONS.CASH]);
 function normalizePermissions(value, { allowEmpty = true } = {}) {
   if (value == null || value === '') return [...DEFAULT_STAFF_PERMISSIONS];
   const input = Array.isArray(value) ? value : String(value).split(',');
