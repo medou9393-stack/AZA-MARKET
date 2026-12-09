@@ -237,6 +237,8 @@ async function main() {
   assert.equal(calls.at(-2)[0], 'authService');
   assert.equal(calls.at(-2)[1], 'revokeAllSessions');
   response = await invoke(router, 'POST /admin/api/employees/:id/password', { user: admin, params: { id: '8' }, body: { newPassword: 'a sufficiently long password' } });
+  assert.equal(calls.at(-2)[0], 'users');
+  assert.equal(calls.at(-2)[1], 'getUserById');
   assert.equal(calls.at(-1)[0], 'authService');
   assert.equal(calls.at(-1)[1], 'adminResetPassword');
 
