@@ -68,6 +68,8 @@ function fakeDatabase() {
           } else if (sql.startsWith('UPDATE aza_app.products SET stock=')) {
             const p = state.products.find(x => x.id === Number(values[2]));
             p.stock = values[0]; p.purchase_price = values[1];
+          } else if (sql.startsWith('INSERT INTO aza_app.supplier_payments')) {
+            state.payments.push({ id: nextPayment++, supplier_id: values[0], amount: values[1], method: values[2], note: values[3] });
           } else if (sql.startsWith('INSERT INTO aza_app.stock_movements')) {
             state.movements.push({ type: 'purchase', values });
           } else if (sql.startsWith('UPDATE aza_app.suppliers SET balance=')) {
@@ -108,6 +110,8 @@ async function main() {
   assert.equal(db.state.movements.length, 2);
   assert.equal(db.state.movements[0].type, 'purchase');
   assert.equal(db.state.suppliers[0].balance, 24, 'unpaid purchase balance is added to supplier');
+  assert.equal(db.state.payments.length, 1, 'upfront amount is recorded in supplier payment history');
+  assert.equal(db.state.payments[0].amount, 5);
 
   const draft = await purchases.createPurchase({
     supplierId: 1, reference: 'PUR-DRAFT', status: 'draft',
@@ -138,7 +142,7 @@ async function main() {
 
   const payment = await suppliers.recordPayment(1, { amount: 10, method: 'cash', note: 'دفعة' });
   assert.equal(payment.balance, 34);
-  assert.equal(db.state.payments.length, 1);
+  assert.equal(db.state.payments.length, 2);
   await assert.rejects(suppliers.recordPayment(1, { amount: 40 }), error => error.status === 409);
   assert.equal(db.state.suppliers[0].balance, 34, 'excess supplier payment is rejected');
   assert.equal(db.rollbacks, 4);
