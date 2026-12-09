@@ -1,0 +1,125 @@
+'use strict';
+
+const ROLES = new Set(['customer', 'staff', 'admin']);
+
+function createUsersRepository(database) {
+  if (!database || typeof database.one !== 'function' || typeof database.many !== 'function' || typeof database.query !== 'function') {
+    throw new TypeError('A PostgreSQL database adapter is required');
+  }
+
+  async function createUser({ name, email, phone, passwordHash, role = 'customer', address = '' } = {}) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhone = String(phone || '').trim();
+    const cleanAddress = String(address || '').trim();
+    if (cleanName.length < 2 || cleanName.length > 120) throw new TypeError('A valid user name is required');
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail) || cleanEmail.length > 254) throw new TypeError('A valid email is required');
+    if (!cleanPhone || cleanPhone.length > 32) throw new TypeError('A valid phone is required');
+    if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
+    if (!ROLES.has(role)) throw new TypeError('Unsupported user role');
+    if (cleanAddress.length > 1000) throw new TypeError('Address is too long');
+    return database.one(
+      'INSERT INTO aza_app.users (name,email,phone,password_hash,role,address) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,name,email,phone,role,address,balance,active,created_at',
+      [cleanName, cleanEmail, cleanPhone, passwordHash, role, cleanAddress]
+    );
+  }
+
+  async function getUserByEmail(email) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail) return null;
+    return database.one(
+      'SELECT id,name,email,phone,password_hash,role,address,balance,active,created_at FROM aza_app.users WHERE lower(email)=lower($1) LIMIT 1',
+      [cleanEmail]
+    );
+  }
+
+  async function getUserById(id) {
+    const userId = Number(id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) return null;
+    return database.one(
+      'SELECT id,name,email,phone,role,address,balance,active,created_at FROM aza_app.users WHERE id=$1',
+      [userId]
+    );
+  }
+
+  async function updateProfile(id, { name, phone, address = '' } = {}) {
+    const userId = Number(id);
+    const cleanName = String(name || '').trim();
+    const cleanPhone = String(phone || '').trim();
+    const cleanAddress = String(address || '').trim();
+    if (!Number.isSafeInteger(userId) || userId <= 0) throw new TypeError('A valid user ID is required');
+    if (cleanName.length < 2 || cleanName.length > 120) throw new TypeError('A valid user name is required');
+    if (!cleanPhone || cleanPhone.length > 32) throw new TypeError('A valid phone is required');
+    if (cleanAddress.length > 1000) throw new TypeError('Address is too long');
+    return database.one(
+      'UPDATE aza_app.users SET name=$2,phone=$3,address=$4 WHERE id=$1 AND active=TRUE RETURNING id,name,email,phone,role,address,balance,active,created_at',
+      [userId, cleanName, cleanPhone, cleanAddress]
+    );
+  }
+
+  async function updatePasswordHash(id, passwordHash) {
+    const userId = Number(id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) throw new TypeError('A valid user ID is required');
+    if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
+    const result = await database.query(
+      'UPDATE aza_app.users SET password_hash=$2 WHERE id=$1 AND active=TRUE',
+      [userId, passwordHash]
+    );
+    return result.rowCount === 1;
+  }
+
+  async function createSession({ tokenHash, csrfToken, userId = null, expiresAt } = {}) {
+    if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(tokenHash)) throw new TypeError('A SHA-256 session token hash is required');
+    if (typeof csrfToken !== 'string' || csrfToken.length < 24 || csrfToken.length > 256) throw new TypeError('A CSRF token is required');
+    const normalizedUserId = userId === null ? null : Number(userId);
+    if (normalizedUserId !== null && (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0)) throw new TypeError('A valid user ID is required');
+    const expiry = new Date(expiresAt);
+    if (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()) throw new TypeError('A future session expiry is required');
+    return database.one(
+      'INSERT INTO aza_app.sessions (token_hash,csrf_token,user_id,expires_at) VALUES ($1,$2,$3,$4) RETURNING token_hash,user_id,expires_at,created_at',
+      [tokenHash.toLowerCase(), csrfToken, normalizedUserId, expiry.toISOString()]
+    );
+  }
+
+  async function getSession(tokenHash) {
+    if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(tokenHash)) return null;
+    return database.one(
+      `SELECT s.token_hash,s.csrf_token,s.user_id,s.expires_at,s.created_at,
+        u.name,u.email,u.phone,u.role,u.address,u.balance,u.active
+       FROM aza_app.sessions s
+       LEFT JOIN aza_app.users u ON u.id=s.user_id
+       WHERE s.token_hash=$1 AND s.expires_at>NOW()
+         AND (s.user_id IS NULL OR u.active=TRUE)`,
+      [tokenHash.toLowerCase()]
+    );
+  }
+
+  async function deleteSession(tokenHash) {
+    if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(tokenHash)) return false;
+    const result = await database.query('DELETE FROM aza_app.sessions WHERE token_hash=$1', [tokenHash.toLowerCase()]);
+    return result.rowCount > 0;
+  }
+
+  async function deleteOtherUserSessions(userId, keepTokenHash) {
+    const normalizedUserId = Number(userId);
+    if (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0) throw new TypeError('A valid user ID is required');
+    if (typeof keepTokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(keepTokenHash)) throw new TypeError('A valid session token hash is required');
+    const result = await database.query(
+      'DELETE FROM aza_app.sessions WHERE user_id=$1 AND token_hash<>$2',
+      [normalizedUserId, keepTokenHash.toLowerCase()]
+    );
+    return result.rowCount;
+  }
+
+  async function deleteExpiredSessions() {
+    const result = await database.query('DELETE FROM aza_app.sessions WHERE expires_at<=NOW()');
+    return result.rowCount;
+  }
+
+  return Object.freeze({
+    createUser, getUserByEmail, getUserById, updateProfile, updatePasswordHash,
+    createSession, getSession, deleteSession, deleteOtherUserSessions, deleteExpiredSessions
+  });
+}
+
+module.exports = { createUsersRepository };
