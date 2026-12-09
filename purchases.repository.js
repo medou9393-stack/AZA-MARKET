@@ -122,6 +122,63 @@ function createPurchasesRepository(database) {
     });
   }
 
+  async function updateDraft(purchaseId, input = {}) {
+    const id = Number(purchaseId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid purchase id');
+    const supplierId = Number(input.supplierId ?? input.supplier_id);
+    if (!Number.isSafeInteger(supplierId) || supplierId <= 0) throw fail('Invalid supplier id');
+    const reference = String(input.reference || '').trim();
+    if (!reference || reference.length > 80) throw fail('A valid purchase reference is required');
+    const items = cleanItems(input.items);
+    return database.transaction(async tx => {
+      const purchase = await tx.one(
+        'SELECT id,supplier_id,reference,total,paid,status FROM aza_app.purchases WHERE id=$1 FOR UPDATE',
+        [id]
+      );
+      if (!purchase) throw fail('Purchase not found', 404);
+      if (purchase.status !== 'draft') throw fail('Only draft purchases can be edited', 409);
+      const supplier = await tx.one(
+        'SELECT id,balance,active FROM aza_app.suppliers WHERE id=$1 FOR UPDATE',
+        [supplierId]
+      );
+      if (!supplier || supplier.active !== true) throw fail('Supplier is unavailable', 404);
+      const ids = items.map(item => item.productId);
+      const products = await tx.many(
+        'SELECT id,stock,reserved,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        [ids]
+      );
+      const byId = new Map(products.map(product => [Number(product.id), product]));
+      for (const item of items) {
+        const product = byId.get(item.productId);
+        if (!product || product.active !== true) throw fail('A purchase product is unavailable', 404);
+        if (!Number.isFinite(Number(product.stock)) || Number(product.stock) < 0 ||
+            Number(product.reserved) < 0 || Number(product.reserved) > Number(product.stock)) {
+          throw fail('Product stock data is inconsistent', 409);
+        }
+      }
+      const total = round(items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0));
+      await tx.query('DELETE FROM aza_app.purchase_items WHERE purchase_id=$1', [id]);
+      for (const item of items) {
+        await tx.query(
+          'INSERT INTO aza_app.purchase_items (purchase_id,product_id,quantity,unit_cost,total) VALUES ($1,$2,$3,$4,$5)',
+          [id, item.productId, item.quantity, item.unitCost, round(item.quantity * item.unitCost)]
+        );
+      }
+      const updated = await tx.one(
+        'UPDATE aza_app.purchases SET supplier_id=$1,reference=$2,total=$3,notes=$4 WHERE id=$5 RETURNING id,supplier_id,reference,total,paid,status,notes',
+        [supplierId, reference, total, String(input.notes || '').trim().slice(0, 1000), id]
+      );
+      await audit.recordInTransaction(tx, {
+        actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
+        action: 'purchase.draft_updated',
+        entityType: 'purchase',
+        entityId: id,
+        details: { reference, total, status: 'draft', itemCount: items.length }
+      });
+      return { ...updated, items, stockReceived: false };
+    });
+  }
+
   async function receiveDraft(purchaseId, actorUserId = null) {
     const id = Number(purchaseId);
     if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid purchase id');
@@ -209,7 +266,7 @@ function createPurchasesRepository(database) {
     );
   }
 
-  return Object.freeze({ createPurchase, receiveDraft, getPurchase, listPurchases });
+  return Object.freeze({ createPurchase, updateDraft, receiveDraft, getPurchase, listPurchases });
 }
 
 module.exports = { createPurchasesRepository };
