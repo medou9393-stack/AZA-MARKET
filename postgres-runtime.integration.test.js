@@ -15,6 +15,9 @@ async function main() {
 
   const managed = createPostgresPool({ Pool });
   const app = express();
+  // Match the production EJS setup so auth pages exercise their real templates.
+  app.set('view engine', 'ejs');
+  app.set('views', __dirname);
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json());
 
