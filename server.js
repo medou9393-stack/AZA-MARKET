@@ -57,6 +57,26 @@ app.use(compression());
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: isProduction ? '7d' : 0 }));
+// Serve only the browser assets explicitly stored at the repository root.
+// Do not expose the project root as a public static directory.
+const rootBrowserAssets = {
+  '/js/store.js': 'store.js',
+  '/js/admin.js': 'admin.js',
+  '/js/jsqr.js': 'jsqr.js',
+  '/images/hero-groceries.jpg': 'hero-groceries.jpg',
+  '/images/category-fruits.jpg': 'category-fruits.jpg',
+  '/images/category-vegetables.jpg': 'category-vegetables.jpg',
+  '/images/category-dairy.jpg': 'category-dairy.jpg',
+  '/images/category-bakery.jpg': 'category-bakery.jpg',
+  '/images/category-pantry.jpg': 'category-pantry.jpg',
+  '/images/category-meat.jpg': 'category-meat.jpg',
+  '/images/category-drinks.jpg': 'category-drinks.jpg'
+};
+for (const [url, filename] of Object.entries(rootBrowserAssets)) {
+  app.get(url, (_req, res) => res.sendFile(path.join(__dirname, filename), {
+    maxAge: isProduction ? '7d' : 0
+  }));
+}
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', dotfiles: 'deny' }));
 
 app.get('/health', (_req, res) => {
