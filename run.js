@@ -154,6 +154,7 @@ async function run() {
   const readyBeforeApproval = await admin.post(`/admin/orders/${orderId}/action`, { action: 'ready' });
   const orderAfterBlockedReady = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
   const approval = await customer.post(`/account/orders/${orderId}/final-price`, { decision: 'approve' });
+  const approvedOrderBeforeReady = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
   const ready = await admin.post(`/admin/orders/${orderId}/action`, { action: 'ready' });
   test('changed weighed total requires customer approval before ready', () => {
     assert.equal(picked.status, 302);
@@ -164,11 +165,10 @@ async function run() {
     assert.equal(orderAfterBlockedReady.customer_approval_status, 'pending');
     assert.equal(orderAfterBlockedReady.total, p1.selling_price * 4);
     assert.equal(approval.status, 302);
-    const approvedOrder = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    assert.equal(approvedOrder.customer_approval_status, 'approved');
-    assert.ok(approvedOrder.customer_approved_at);
+    assert.equal(approvedOrderBeforeReady.customer_approval_status, 'approved');
+    assert.ok(approvedOrderBeforeReady.customer_approved_at);
     assert.equal(ready.status, 302);
-    assert.equal(approvedOrder.status, 'PREPARING');
+    assert.equal(approvedOrderBeforeReady.status, 'PREPARING');
     assert.equal(db.prepare('SELECT COUNT(*) c FROM order_items WHERE order_id=? AND reviewed=0').get(orderId).c, 0);
     assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
     assert.ok(db.prepare("SELECT COUNT(*) c FROM notifications WHERE order_id=? AND title LIKE '%جاهز%'").get(orderId).c >= 1);
