@@ -65,7 +65,6 @@ async function main() {
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[1], 'createProduct');
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
-  assert.deepEqual(calls.at(-1)[2].permissions, ['orders','scanner']);
 
   response = await invoke(router, 'POST /admin/api/products/:id/active', {
     user: admin, params: { id: '5' }, body: { active: false }
@@ -217,9 +216,11 @@ async function main() {
   assert.equal(calls.at(-1)[0], 'authService');
   assert.equal(calls.at(-1)[1], 'createStaff');
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+  assert.deepEqual(calls.at(-1)[2].permissions, ['orders','scanner']);
   response = await invoke(router, 'POST /admin/api/employees/:id', { user: admin, params: { id: '8' }, body: { name: 'Updated Staff', phone: '+212600000002', role: 'staff', permissions: ['inventory.read'] } });
   assert.equal(calls.at(-1)[1], 'updateStaff');
   assert.equal(calls.at(-1)[3].actorUserId, admin.id);
+  assert.deepEqual(calls.at(-1)[3].permissions, ['inventory.read']);
   response = await invoke(router, 'POST /admin/api/employees/:id/deactivate', { user: admin, params: { id: '8' } });
   assert.equal(calls.at(-1)[1], 'deactivateStaff');
   assert.equal(calls.at(-1)[3], admin.id);
