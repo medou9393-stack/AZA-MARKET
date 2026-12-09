@@ -345,6 +345,200 @@ function createOrdersRepository(database) {
   }
 
 
+  async function updatePicking(orderId, rows, actorName = 'الإدارة', actorUserId = null) {
+    const id = Number(orderId);
+    if (!Number.isSafeInteger(id) || id <= 0 || !Array.isArray(rows) || rows.length > 200) {
+      throw Object.assign(new Error('Invalid picking input'), { status: 400 });
+    }
+    const updates = new Map();
+    for (const row of rows) {
+      const itemId = Number(row.id);
+      const actual = Number(row.actual);
+      const reason = String(row.missing_reason || '').trim().slice(0, 300);
+      if (!Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isFinite(actual) || actual < 0 || actual > 999) {
+        throw Object.assign(new Error('Invalid actual quantity'), { status: 400 });
+      }
+      if (updates.has(itemId)) throw Object.assign(new Error('Duplicate picking item'), { status: 400 });
+      updates.set(itemId, { actual: Math.round((actual + Number.EPSILON) * 1000) / 1000, reason });
+    }
+
+    return database.transaction(async tx => {
+      const order = await tx.one(
+        'SELECT id, order_number, status, fulfillment, total, quoted_total, customer_approval_status, user_id FROM aza_app.orders WHERE id=$1 FOR UPDATE',
+        [id]
+      );
+      if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
+      if (!['CONFIRMED', 'PREPARING'].includes(order.status) ||
+          ['pending', 'rejected'].includes(order.customer_approval_status)) {
+        throw Object.assign(new Error('Order is not available for picking'), { status: 409 });
+      }
+
+      const items = await tx.many(
+        'SELECT id,product_id,name_snapshot,quantity_ordered,quantity_actual,price_snapshot FROM aza_app.order_items WHERE order_id=$1 ORDER BY product_id FOR UPDATE',
+        [id]
+      );
+      if (!items.length || items.some(item => item.product_id == null)) {
+        throw Object.assign(new Error('Order has invalid product lines'), { status: 409 });
+      }
+      const byItemId = new Map(items.map(item => [Number(item.id), item]));
+      for (const itemId of updates.keys()) {
+        if (!byItemId.has(itemId)) throw Object.assign(new Error('Picking item does not belong to this order'), { status: 404 });
+      }
+
+      const changes = [];
+      const productDeltas = new Map();
+      for (const item of items) {
+        const update = updates.get(Number(item.id));
+        if (!update) continue;
+        if (update.actual < Number(item.quantity_ordered) && !update.reason) {
+          throw Object.assign(new Error('A reason is required for missing quantity'), { status: 400 });
+        }
+        const delta = update.actual - Number(item.quantity_actual);
+        productDeltas.set(Number(item.product_id), (productDeltas.get(Number(item.product_id)) || 0) + delta);
+        changes.push({ item, ...update, delta });
+      }
+
+      const productIds = [...productDeltas.keys()].sort((a, b) => a - b);
+      const products = productIds.length
+        ? await tx.many('SELECT id,stock,reserved FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE', [productIds])
+        : [];
+      const productById = new Map(products.map(product => [Number(product.id), product]));
+      for (const [productId, delta] of productDeltas) {
+        const product = productById.get(productId);
+        if (!product) throw Object.assign(new Error('Picking product no longer exists'), { status: 409, productId });
+        if (delta > 0 && Number(product.stock) - Number(product.reserved) < delta) {
+          throw Object.assign(new Error('Insufficient stock for additional picked quantity'), { status: 409, productId });
+        }
+        if (delta < 0 && Number(product.reserved) < Math.abs(delta)) {
+          throw Object.assign(new Error('Reserved stock is inconsistent'), { status: 409, productId });
+        }
+      }
+
+      for (const [productId, delta] of productDeltas) {
+        if (!delta) continue;
+        const product = productById.get(productId);
+        const reserved = Number(product.reserved) + delta;
+        await tx.query('UPDATE aza_app.products SET reserved=$1,updated_at=NOW() WHERE id=$2', [reserved, productId]);
+        await tx.query(
+          "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,$2,$3,$4,$5,'order_picking',$6,$7)",
+          [productId, delta > 0 ? 'reservation' : 'release', delta, Number(product.stock), reserved, id,
+            delta > 0 ? 'حجز كمية إضافية بعد التحضير' : 'تحرير كمية غير متوفرة بعد التحضير']
+        );
+      }
+      for (const change of changes) {
+        await tx.query(
+          'UPDATE aza_app.order_items SET quantity_actual=$1,reviewed=TRUE,collected=$2,missing_reason=$3 WHERE id=$4 AND order_id=$5',
+          [change.actual, change.actual === Number(change.item.quantity_ordered), change.reason, change.item.id, id]
+        );
+      }
+
+      const updatedItems = items.map(item => {
+        const change = changes.find(row => Number(row.item.id) === Number(item.id));
+        return change ? { ...item, quantity_actual: change.actual } : item;
+      });
+      const subtotal = round(updatedItems.reduce((sum, item) => sum + Number(item.price_snapshot) * Number(item.quantity_actual), 0));
+      const deliveryFee = order.fulfillment === 'delivery' ? Math.ceil(subtotal / 600) * 10 : 0;
+      const total = round(subtotal + deliveryFee);
+      const quoted = Number(order.quoted_total || order.total);
+      const needsApproval = Math.abs(total - quoted) > 0.009;
+      await tx.query(
+        "UPDATE aza_app.orders SET products_subtotal=$1,delivery_fee=$2,total=$3,customer_approval_status=$4,customer_approved_at=NULL,status='PREPARING',updated_at=NOW() WHERE id=$5",
+        [subtotal, deliveryFee, total, needsApproval ? 'pending' : 'not_required', id]
+      );
+      const note = needsApproval
+        ? 'تغير المبلغ بعد الوزن: المبلغ التقديري ' + quoted + ' درهم، والمبلغ النهائي ' + total + ' درهم. في انتظار موافقة الزبون.'
+        : 'تم تحديث الكميات الفعلية بعد التحضير.';
+      await tx.query(
+        'INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,\'PREPARING\',$2,$3)',
+        [id, note, String(actorName || 'الإدارة').slice(0, 120)]
+      );
+      if (needsApproval && order.user_id) {
+        await tx.query(
+          "INSERT INTO aza_app.notifications (user_id,order_id,type,title,message) VALUES ($1,$2,'order',$3,$4)",
+          [order.user_id, id, 'موافقتك مطلوبة على المبلغ النهائي', 'تغير مبلغ طلبك إلى ' + total + ' درهم بعد الوزن. راجع الطلب للموافقة أو الرفض.']
+        );
+      }
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'order.picking_updated', entityType: 'order', entityId: id,
+        details: { total, quotedTotal: quoted, customerApprovalStatus: needsApproval ? 'pending' : 'not_required', changedItems: changes.length }
+      });
+      return { id, order_number: order.order_number, status: 'PREPARING', total, quoted_total: quoted, customer_approval_status: needsApproval ? 'pending' : 'not_required' };
+    });
+  }
+
+  async function respondToFinalPrice(orderId, userId, approved) {
+    const id = Number(orderId);
+    const ownerId = Number(userId);
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(ownerId) || ownerId <= 0 || typeof approved !== 'boolean') {
+      throw Object.assign(new Error('Invalid final price response'), { status: 400 });
+    }
+    return database.transaction(async tx => {
+      const order = await tx.one(
+        'SELECT id,order_number,status,user_id,total,customer_approval_status FROM aza_app.orders WHERE id=$1 AND user_id=$2 FOR UPDATE',
+        [id, ownerId]
+      );
+      if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
+      if (order.customer_approval_status !== 'pending' || !['CONFIRMED', 'PREPARING'].includes(order.status)) {
+        throw Object.assign(new Error('No pending final price approval'), { status: 409 });
+      }
+
+      if (!approved) {
+        const items = await tx.many(
+          'SELECT product_id,quantity_actual FROM aza_app.order_items WHERE order_id=$1 ORDER BY product_id FOR UPDATE',
+          [id]
+        );
+        if (items.some(item => item.product_id == null || !Number.isFinite(Number(item.quantity_actual)) || Number(item.quantity_actual) < 0)) {
+          throw Object.assign(new Error('Order reservation data is invalid'), { status: 409 });
+        }
+        const quantities = new Map();
+        for (const item of items) quantities.set(Number(item.product_id), (quantities.get(Number(item.product_id)) || 0) + Number(item.quantity_actual));
+        const productIds = [...quantities.keys()].sort((a, b) => a - b);
+        const products = productIds.length
+          ? await tx.many('SELECT id,stock,reserved FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE', [productIds])
+          : [];
+        const byId = new Map(products.map(product => [Number(product.id), product]));
+        for (const [productId, quantity] of quantities) {
+          const product = byId.get(productId);
+          if (!product || Number(product.reserved) < quantity) {
+            throw Object.assign(new Error('Reserved stock is inconsistent; cancellation stopped'), { status: 409, productId });
+          }
+        }
+        for (const [productId, quantity] of quantities) {
+          if (!quantity) continue;
+          const product = byId.get(productId);
+          const reserved = Number(product.reserved) - quantity;
+          await tx.query('UPDATE aza_app.products SET reserved=$1,updated_at=NOW() WHERE id=$2', [reserved, productId]);
+          await tx.query(
+            "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'release',$2,$3,$4,'order_final_price',$5,$6)",
+            [productId, -quantity, Number(product.stock), reserved, id, 'تحرير الحجز بعد رفض الثمن النهائي']
+          );
+        }
+      }
+
+      const status = approved ? order.status : 'CANCELLED';
+      const approval = approved ? 'approved' : 'rejected';
+      await tx.query(
+        'UPDATE aza_app.orders SET status=$1,customer_approval_status=$2,customer_approved_at=$3,updated_at=NOW() WHERE id=$4',
+        [status, approval, approved ? new Date().toISOString() : null, id]
+      );
+      const note = approved ? 'وافق الزبون على المبلغ النهائي.' : 'رفض الزبون المبلغ النهائي وتم إلغاء الطلب.';
+      await tx.query(
+        'INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,$2,$3,$4)',
+        [id, status, note, 'الزبون']
+      );
+      await tx.query(
+        "INSERT INTO aza_app.notifications (user_id,order_id,type,title,message) VALUES ($1,$2,'order',$3,$4)",
+        [ownerId, id, approved ? 'تمت الموافقة على المبلغ النهائي' : 'تم إلغاء الطلب', note]
+      );
+      await audit.recordInTransaction(tx, {
+        actorUserId: ownerId, action: approved ? 'order.final_price_approved' : 'order.final_price_rejected',
+        entityType: 'order', entityId: id, details: { status, total: Number(order.total) }
+      });
+      return { id, order_number: order.order_number, status, customer_approval_status: approval, approved };
+    });
+  }
+
+
   async function advanceOrder(orderId, actorName = 'الإدارة', actorUserId = null) {
     const id = Number(orderId);
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -439,7 +633,7 @@ function createOrdersRepository(database) {
     });
   }
 
-  return Object.freeze({ createOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, cancelCustomerOrder, advanceOrder });
+  return Object.freeze({ createOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, cancelCustomerOrder, updatePicking, respondToFinalPrice, advanceOrder });
 }
 
 module.exports = { createOrdersRepository };
