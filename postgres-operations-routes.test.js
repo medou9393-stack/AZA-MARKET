@@ -74,6 +74,10 @@ async function main() {
   assert.equal(response.statusCode, 403, 'staff cannot read central store settings');
   assert.equal(calls.filter(call => call[0] === 'storeSettings').length, staffSettingsCalls);
 
+  response = await invoke(router, 'GET /admin/api/receipt-settings', { user: staff });
+  assert.equal(response.statusCode, 200);
+  assert.equal(calls.at(-1)[0], 'storeSettings');
+  assert.equal(calls.at(-1)[1], 'getSettings');
   response = await invoke(router, 'GET /admin/api/notifications', { user: staff, query: { limit: '15', unread_only: 'true' } });
   assert.equal(response.statusCode, 200);
   assert.equal(calls.at(-1)[0], 'notifications');
