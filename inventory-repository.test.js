@@ -1,0 +1,87 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createInventoryRepository } = require('./inventory.repository');
+
+function fakeDatabase(initialRows) {
+  const state = new Map(initialRows.map(row => [row.id, { ...row }]));
+  const movements = [];
+  let rollbackCount = 0;
+  return {
+    state, movements,
+    get rollbackCount() { return rollbackCount; },
+    async transaction(work) {
+      const snapshot = new Map([...state].map(([id, row]) => [id, { ...row }]));
+      const movementCount = movements.length;
+      const tx = {
+        async many(sql, values) {
+          assert.match(sql, /FOR UPDATE/);
+          return values[0].map(id => state.get(Number(id))).filter(Boolean).sort((a, b) => a.id - b.id);
+        },
+        async query(sql, values) {
+          if (sql.startsWith('UPDATE aza_app.products')) {
+            const row = state.get(Number(values[values.length - 1]));
+            if (sql.includes('SET stock =')) {
+              row.stock = values[0];
+              row.reserved = values[1];
+            } else row.reserved = values[0];
+          } else if (sql.startsWith('INSERT INTO aza_app.stock_movements')) {
+            movements.push(values);
+          }
+          return { rowCount: 1 };
+        }
+      };
+      try { return await work(tx); }
+      catch (error) {
+        state.clear();
+        for (const [id, row] of snapshot) state.set(id, row);
+        movements.length = movementCount;
+        rollbackCount++;
+        throw error;
+      }
+    }
+  };
+}
+
+async function main() {
+  assert.throws(() => createInventoryRepository({}), /transactional/);
+  const db = fakeDatabase([
+    { id: 1, stock: '10.000', reserved: '2.000', active: true },
+    { id: 2, stock: '4.000', reserved: '0.000', active: true }
+  ]);
+  const repo = createInventoryRepository(db);
+
+  const reserved = await repo.reserveItems([
+    { productId: 1, quantity: 2 },
+    { productId: 1, quantity: 1.25 }
+  ], { referenceId: 77 });
+  assert.equal(db.state.get(1).reserved, 5.25, 'duplicate lines are combined before reservation');
+  assert.equal(reserved[0].available, 4.75);
+  assert.equal(db.movements.length, 1);
+  assert.equal(db.movements[0][1], 'reservation');
+
+  await assert.rejects(
+    repo.reserveItems([{ productId: 1, quantity: 5 }]),
+    error => error.status === 409 && error.available === 4.75
+  );
+  assert.equal(db.state.get(1).reserved, 5.25, 'failed reservation leaves stock unchanged');
+  assert.equal(db.rollbackCount, 1);
+
+  await repo.releaseItems([{ productId: 1, quantity: 1.25 }]);
+  assert.equal(db.state.get(1).reserved, 4);
+  await assert.rejects(repo.releaseItems([{ productId: 1, quantity: 5 }]), error => error.status === 409);
+
+  await repo.fulfillItems([{ productId: 1, quantity: 2 }]);
+  assert.equal(db.state.get(1).stock, 8);
+  assert.equal(db.state.get(1).reserved, 2);
+  assert.equal(db.movements.at(-1)[1], 'sale');
+
+  await assert.rejects(repo.reserveItems([{ productId: 999, quantity: 1 }]), error => error.status === 404);
+  await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0 }]), /Invalid product/);
+  console.log('PASS PostgreSQL inventory repository tests');
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
