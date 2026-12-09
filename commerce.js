@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { db, transaction } = require('../db/database');
+const { db, transaction } = require('./database');
 const { makeOrderToken, verifyOrderToken } = require('./qr');
 
 function round(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
