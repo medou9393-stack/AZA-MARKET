@@ -51,6 +51,9 @@ function fakeDatabase(initialProducts) {
           } else if (sql.includes("UPDATE aza_app.orders SET status='CONFIRMED'")) {
             const order = state.orders.find(row => row.id === Number(values[0]));
             order.status = 'CONFIRMED';
+          } else if (sql.includes("UPDATE aza_app.orders SET status='CANCELLED'")) {
+            const order = state.orders.find(row => row.id === Number(values[0]));
+            order.status = 'CANCELLED';
           }
           return { rowCount: 1 };
         }
@@ -93,6 +96,13 @@ async function main() {
   assert.equal(db.state.movements.length, 2);
   assert.equal(db.state.events.length, 2);
   await assert.rejects(repo.confirmOrder(order.id), error => error.status === 409);
+  const cancelled = await repo.cancelOrder(order.id, 'مدير', 'طلب الزبون');
+  assert.equal(cancelled.status, 'CANCELLED');
+  assert.equal(cancelled.releasedReservation, true);
+  assert.equal(db.products[0].reserved, 2);
+  assert.equal(db.products[1].reserved, 0);
+  assert.equal(db.state.movements.length, 4, 'reservation and release movements are audited');
+  await assert.rejects(repo.cancelOrder(order.id), error => error.status === 409);
   await assert.rejects(repo.createOrder({
     orderNumber: 'AZA-TEST-2', customerName: 'Test', phone: '0600000000',
     fulfillment: 'delivery', address: '', items: [{ productId: 1, quantity: 1 }]
@@ -105,7 +115,7 @@ async function main() {
     orderNumber: 'AZA-TEST-4', customerName: 'Test', phone: '0600000000',
     fulfillment: 'pickup', items: [{ productId: 1, quantity: 999 }]
   }), error => error.status === 409);
-  assert.equal(db.rollbackCount, 3);
+  assert.equal(db.rollbackCount, 4);
   assert.equal(db.state.orders.length, 1, 'failed orders leave no partial records');
   console.log('PASS PostgreSQL orders repository tests');
 }
