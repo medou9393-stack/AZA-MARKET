@@ -35,7 +35,7 @@ function waitForServer() {
 async function run() {
   fs.rmSync(RUNTIME, { recursive: true, force: true });
   fs.mkdirSync(RUNTIME, { recursive: true });
-  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'ui-test-secret', NODE_ENV: 'test' };
+  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'ui-test-secret', NODE_ENV: 'test', ADMIN_PASSWORD: 'UiAdmin@12345', CUSTOMER_PASSWORD: 'UiCustomer@12345', STAFF_PASSWORD: 'UiStaff@12345' };
   const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -101,7 +101,7 @@ async function run() {
     for (let attempt = 0; attempt < 2; attempt++) {
       await admin.goto(BASE + '/login');
       await admin.fill('input[name=email]', 'admin@azamarket.ma');
-      await admin.fill('input[name=password]', 'Admin@12345');
+      await admin.fill('input[name=password]', env.ADMIN_PASSWORD);
       await admin.click('button[type=submit]');
       await admin.waitForLoadState('networkidle');
       if (!admin.url().endsWith('/admin')) continue;
