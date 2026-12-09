@@ -84,6 +84,14 @@ assert.match(admin.body, /inventory.adjust/);
 assert.match(admin.body, /data-edit-employee-id/);
 assert.match(admin.body, /تعديل بيانات الموظف/);
 assert.match(admin.body, /data-deactivate-employee-id/);
+assert.match(admin.body, /data-employee-sessions-id/);
+assert.match(admin.body, /data-revoke-employee-sessions-id/);
+assert.match(admin.body, /data-reset-employee-password-id/);
+assert.match(admin.body, /\/sessions\/revoke/);
+assert.match(admin.body, /\/sessions'/);
+assert.match(admin.body, /\/password'/);
+assert.match(admin.body, /تسجيل الخروج من الجميع/);
+
 assert.match(admin.body, /data-view="inventory"/);
 assert.match(admin.body, /cash للصندوق/);
 assert.match(admin.body, /الجرد ومراقبة المخزون/);
