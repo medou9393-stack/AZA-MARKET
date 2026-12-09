@@ -1,4 +1,4 @@
-<%- include('../partials/store-header') %>
+<%- include('store-header') %>
 <div class="page-head"><div class="container"><div class="breadcrumb"><a href="/">الرئيسية</a> / <a href="/products">المنتجات</a> / <%= product.category_name||'' %></div></div></div>
 <div class="container product-detail" id="product-detail" data-id="<%= product.id %>">
   <div class="detail-image"><img src="<%= product.image||'/images/category-pantry.jpg' %>" alt="<%= product.name_ar %>"></div>
@@ -6,5 +6,5 @@
   <% if(product.stock-product.reserved>0){ %><div class="detail-actions"><div class="quantity-control"><button id="detail-dec" type="button" aria-label="تقليل">−</button><input id="detail-qty" type="number" value="1" min="1" max="999" aria-label="الكمية"><button id="detail-inc" type="button" aria-label="زيادة">+</button></div><button class="btn btn-primary btn-lg" id="detail-add">▣ أضف إلى السلة</button></div><% }else{ %><div class="alert alert-warning">نفدت الكمية حالياً. يمكنك العودة قريباً.</div><% } %>
   <div class="small muted mt-2">باركود: <span dir="ltr"><%= product.barcode||product.sku %></span></div></div>
 </div>
-<% if(related.length){ %><section class="section section-soft"><div class="container"><div class="section-head"><div><h2>قد يعجبك أيضاً</h2></div><a class="section-link" href="/products">عرض الكل ←</a></div><div class="product-grid"><% related.forEach(p=>{ %><%- include('../partials/product-card',{product:p}) %><% }) %></div></div></section><% } %>
-<%- include('../partials/store-footer') %>
+<% if(related.length){ %><section class="section section-soft"><div class="container"><div class="section-head"><div><h2>قد يعجبك أيضاً</h2></div><a class="section-link" href="/products">عرض الكل ←</a></div><div class="product-grid"><% related.forEach(p=>{ %><%- include('product-card',{product:p}) %><% }) %></div></div></section><% } %>
+<%- include('store-footer') %>
