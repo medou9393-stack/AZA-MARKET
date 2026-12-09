@@ -31,6 +31,13 @@ function createMultipartCsrfOriginGuard() {
       return res.status(403).send('مصدر الطلب غير مسموح');
     }
     if (!isSameOrigin(req, { requireOrigin: true })) {
+      if (process.env.NODE_ENV === 'test') console.warn('Multipart origin rejected:', JSON.stringify({
+        origin: typeof req.get === 'function' ? req.get('origin') : req.headers?.origin,
+        host: typeof req.get === 'function' ? req.get('host') : req.headers?.host,
+        forwardedHost: typeof req.get === 'function' ? req.get('x-forwarded-host') : req.headers?.['x-forwarded-host'],
+        hostname: req.hostname,
+        site
+      }));
       return res.status(403).send('مصدر طلب رفع الملف غير مسموح');
     }
     return next();
