@@ -37,7 +37,7 @@ async function main() {
     return async (...args) => { calls.push([name, method, ...args]); if (name === 'cashRegister' && method === 'getOpenSession') return cashShiftOpen ? { id: 9 } : null; return { method, args }; };
   }});
   const repos = {
-    catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), authService: stub('authService'), sales: stub('sales'),
+    catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), authService: stub('authService'), audit: stub('audit'), sales: stub('sales'),
     suppliers: stub('suppliers'), purchases: stub('purchases'),
     customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister')
   };
@@ -51,6 +51,10 @@ async function main() {
   };
   const router = createPostgresOperationsRouter({ express: fakeExpress(), ...repos, requireStaff, requireAdmin });
   const admin = { id: 2, role: 'admin', name: 'Admin' };
+  response = await invoke(router, 'GET /admin/api/audit', { user: admin, query: { q: 'cash', actor_id: '2', limit: '25' } });
+  assert.equal(calls.at(-1)[0], 'audit');
+  assert.equal(calls.at(-1)[1], 'list');
+  assert.deepEqual(calls.at(-1)[2], { actorUserId: '2', action: null, entityType: null, query: 'cash', limit: '25' });
   const staff = { id: 3, role: 'staff', name: 'Staff' };
 
   let response = await invoke(router, 'POST /admin/api/products', { user: admin, body: { nameAr: 'تفاح' } });
@@ -205,6 +209,8 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'deactivateStaff');
   assert.equal(calls.at(-1)[3], admin.id);
   const beforeEmployeeRead = calls.length;
+  response = await invoke(router, 'GET /admin/api/audit', { user: staff });
+  assert.equal(response.statusCode, 403);
   response = await invoke(router, 'GET /admin/api/employees', { user: staff });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, beforeEmployeeRead);
