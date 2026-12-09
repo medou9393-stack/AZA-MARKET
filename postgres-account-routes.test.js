@@ -75,6 +75,17 @@ async function main() {
   assert.equal(confirmedDetail.rendered.data.qr, 'data:image/png;base64,test-qr');
   assert.deepEqual(qrCalls, ['signed-order-token'], 'confirmed customer orders render their stored signed QR token');
 
+  for (const inactiveOrder of [
+    { status: 'DELIVERED', customer_approval_status: 'approved' },
+    { status: 'CANCELLED', customer_approval_status: 'rejected' },
+    { status: 'PREPARING', customer_approval_status: 'pending' }
+  ]) {
+    orders.getCustomerOrder = async () => ({ order: { id: 3, order_number: 'AZA-3', qr_token: 'signed-order-token', ...inactiveOrder }, items: [], events: [] });
+    const hiddenQr = await invoke(router, 'GET /account/orders/:id', { user: { id: 7 }, params: { id: '3' } });
+    assert.equal(hiddenQr.rendered.data.qr, null, 'QR is hidden for delivered, cancelled, or awaiting-customer-approval orders');
+  }
+  assert.deepEqual(qrCalls, ['signed-order-token'], 'inactive orders do not generate or expose a QR image');
+
   const denied = await invoke(router, 'GET /account/orders/:id', { user: { id: 8 }, params: { id: '3' } });
   assert.equal(denied.statusCode, 404);
   assert.equal(denied.rendered.view, 'error');
