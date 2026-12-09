@@ -47,6 +47,14 @@ const products = [
   ['تمر المجهول 500غ', 'Dattes Majhoul 500g', 'pantry', 65, 48, 4, 'box', '6110000000301', '2027-01-15']
 ];
 
+function requiredSeedPassword(name) {
+  const value = process.env[name];
+  if (typeof value !== 'string' || value.length < 12 || value.length > 256) {
+    throw new Error(`${name} must be set to a unique password between 12 and 256 characters before seeding`);
+  }
+  return value;
+}
+
 function seed() {
   const existing = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
   if (existing > 0) {
@@ -54,13 +62,17 @@ function seed() {
     return;
   }
 
+  const adminPassword = requiredSeedPassword('ADMIN_PASSWORD');
+  const customerPassword = requiredSeedPassword('CUSTOMER_PASSWORD');
+  const staffPassword = requiredSeedPassword('STAFF_PASSWORD');
+
   transaction(() => {
     const user = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address)
-      VALUES (?,?,?,?,?,?)`).run('مدير AZA MARKET', 'admin@azamarket.ma', '0612345678', hashPassword('Admin@12345'), 'admin', 'الدار البيضاء، المغرب');
+      VALUES (?,?,?,?,?,?)`).run('مدير AZA MARKET', 'admin@azamarket.ma', '0612345678', hashPassword(adminPassword), 'admin', 'الدار البيضاء، المغرب');
     db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address)
-      VALUES (?,?,?,?,?,?)`).run('عميل تجريبي', 'customer@example.com', '0623456789', hashPassword('Customer@12345'), 'customer', 'مراكش، حي النخيل');
+      VALUES (?,?,?,?,?,?)`).run('عميل تجريبي', 'customer@example.com', '0623456789', hashPassword(customerPassword), 'customer', 'مراكش، حي النخيل');
     db.prepare(`INSERT INTO users (name,email,phone,password_hash,role)
-      VALUES (?,?,?,?,?)`).run('موظف التحضير', 'staff@azamarket.ma', '0634567890', hashPassword('Staff@12345'), 'staff');
+      VALUES (?,?,?,?,?)`).run('موظف التحضير', 'staff@azamarket.ma', '0634567890', hashPassword(staffPassword), 'staff');
 
     const catIds = {};
     const insertCat = db.prepare(`INSERT INTO categories (name_ar,name_fr,slug,icon,sort_order,image)
@@ -110,7 +122,7 @@ function seed() {
         VALUES (?,?,?,?,?,?,?,?,?)`).run(sale.lastInsertRowid, pid, product.name_ar, product.unit, qty, price, cost, qty * price, qty * cost);
     });
 
-    console.log(`Seed complete. Admin: admin@azamarket.ma / Admin@12345 (user id ${user.lastInsertRowid})`);
+    console.log(`Seed complete. Admin account: admin@azamarket.ma (user id ${user.lastInsertRowid}). Passwords were read from environment variables and were not printed.`);
   });
 }
 
