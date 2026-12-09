@@ -45,17 +45,21 @@ async function main() {
     if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).json({ ok: false });
     next();
   };
+  const requirePermission = permission => (req, res, next) => {
+    if (req.user?.role === 'admin' || req.user?.permissions?.includes(permission)) return next();
+    return res.status(req.user ? 403 : 401).json({ ok: false });
+  };
   const requireAdmin = (req, res, next) => {
     if (!req.user || req.user.role !== 'admin') return res.status(403).json({ ok: false });
     next();
   };
-  const router = createPostgresOperationsRouter({ express: fakeExpress(), ...repos, requireStaff, requireAdmin });
+  const router = createPostgresOperationsRouter({ express: fakeExpress(), ...repos, requireStaff, requireAdmin, requirePermission });
   const admin = { id: 2, role: 'admin', name: 'Admin' };
   let response = await invoke(router, 'GET /admin/api/audit', { user: admin, query: { q: 'cash', actor_id: '2', limit: '25' } });
   assert.equal(calls.at(-1)[0], 'audit');
   assert.equal(calls.at(-1)[1], 'list');
   assert.deepEqual(calls.at(-1)[2], { actorUserId: '2', action: null, entityType: null, query: 'cash', limit: '25' });
-  const staff = { id: 3, role: 'staff', name: 'Staff' };
+  const staff = { id: 3, role: 'staff', name: 'Staff', permissions: ['cash','pos','orders','scanner','inventory.read','customers.manage'] };
 
   response = await invoke(router, 'POST /admin/api/products', { user: admin, body: { nameAr: 'تفاح' } });
   assert.equal(response.statusCode, 201);
@@ -157,7 +161,10 @@ async function main() {
     user: staff, params: { id: '1' }, body: { countedStock: 10, note: 'محاولة موظف' }
   });
   assert.equal(response.statusCode, 403);
-  assert.equal(calls.length, beforeStockAdjustment, 'staff cannot alter stock counts');
+  assert.equal(calls.length, beforeStockAdjustment, 'staff without inventory.adjust cannot alter stock counts');
+
+  const deniedProducts = await invoke(router, 'GET /admin/api/products', { user: staff });
+  assert.equal(deniedProducts.statusCode, 403, 'POS staff cannot access product administration');
 
   response = await invoke(router, 'POST /admin/api/purchases', {
     user: admin, body: { supplierId: 1, reference: 'PO-1', items: [{ productId: 1, quantity: 3, unitCost: 4 }] }
