@@ -11,11 +11,13 @@ The Express application still imports the synchronous SQLite database from `data
 
 ## Table coverage
 
-The SQLite schema and isolated `aza_app` baseline cover the same 20 application tables:
+The SQLite schema and isolated `aza_app` baseline cover the same 18 core application tables:
 
 `users`, `sessions`, `categories`, `products`, `orders`, `order_items`, `order_events`, `notifications`, `stock_movements`, `suppliers`, `purchases`, `purchase_items`, `supplier_payments`, `sales`, `sale_items`, `sale_returns`, `customer_payments`, and `expenses`.
 
-The existing Supabase `public` project was previously set up with nine tables (`profiles`, `categories`, `suppliers`, `products`, `orders`, `order_items`, `stock_movements`, `expenses`, `audit_log`). That is a separate schema and is not yet proven equivalent to either application schema. The read-only audit output is still required before planning any migration against it.
+The isolated PostgreSQL baseline additionally defines `aza_app.audit_log`; SQLite currently has no equivalent audit table.
+
+The latest user-provided read-only profile on 2026-12-09 confirms five tables in the existing Supabase `public` schema: `categories`, `customers`, `products`, `orders`, and `order_items`. The profile found 1 product row (confirmed as test data), zero customers/orders/order_items/categories, no orphaned links, and no order-total mismatches. This public schema is separate and materially smaller than the app schema. RLS is enabled on all five tables; only categories and active products have visible SELECT policies, while customers, orders, and order_items have no visible policies. The `customers.country` default was reported as Germany and requires review before new production records are created. A public `adjust_stock(p_product uuid, ...)` function was also reported, which does not match the bigint product IDs. These facts do not authorize deletion or alteration; the test product remains untouched.
 
 ## Confirmed differences and migration risks
 
@@ -24,13 +26,13 @@ The existing Supabase `public` project was previously set up with nine tables (`
 3. **Boolean representation:** SQLite stores flags as integer values (0/1); PostgreSQL returns booleans. Templates and business logic must not assume the old representation.
 4. **Date representation:** SQLite currently stores many timestamps as text produced by `datetime('now')`; PostgreSQL uses `TIMESTAMPTZ` and `DATE`. Formatting, comparisons, JSON serialization, and date-only filters need explicit normalization and timezone tests.
 5. **Email uniqueness:** SQLite declares `email TEXT UNIQUE COLLATE NOCASE`; PostgreSQL's ordinary `UNIQUE(email)` is case-sensitive. Before moving authentication, normalize email consistently and enforce case-insensitive uniqueness in PostgreSQL (for example, a unique index on `lower(email)`).
-6. **Audit log:** the existing Supabase `public` setup includes `audit_log`, while the current SQLite application schema and isolated baseline do not. Determine whether this is an intentional Supabase-only security log or an application feature before mapping it.
+6. **Audit log:** the isolated PostgreSQL baseline includes `aza_app.audit_log`; SQLite has no equivalent table, and the latest five-table Supabase public profile did not show an `audit_log` table. Treat the PostgreSQL audit log as a new isolated application capability until a deliberate migration mapping is approved.
 7. **IDs and driver behavior:** SQLite IDs are integers and better-sqlite3 returns numeric insert IDs; PostgreSQL uses BIGINT identity columns. The `pg` driver may return BIGINT values as strings. Normalize IDs safely and never silently round values outside JavaScript's safe-integer range.
 8. **Runtime dependency:** `package.json` currently does not include the PostgreSQL `pg` driver, and there is no production pool factory. Do not enable PostgreSQL mode until the dependency, pool lifecycle, SSL configuration, and connection failure handling are implemented and tested.
 
 ## Safe next step
 
-Run `schema-audit.sql` in the existing Supabase SQL Editor and compare its JSON output with this application schema. The query is read-only. Do not run the isolated baseline against the existing project, do not delete or rename the current `public` tables, and do not share database credentials or service-role keys.
+The read-only schema audit and row profile have already been run on the existing Supabase project. Before any DDL, re-confirm the selected project/environment and map the five current public tables, their RLS policies, the `adjust_stock` function, and the existing test product. Do not run the isolated baseline against the existing project, do not delete or rename public tables, and do not share database credentials or service-role keys.
 
 ## Release gate
 
