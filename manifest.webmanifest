@@ -1,0 +1,20 @@
+{
+  "name": "AZA MARKET",
+  "short_name": "AZA MARKET",
+  "description": "متجر AZA MARKET للمواد الغذائية",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#080d0b",
+  "theme_color": "#080d0b",
+  "icons": [
+    {
+      "src": "/icons/aza-market.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
