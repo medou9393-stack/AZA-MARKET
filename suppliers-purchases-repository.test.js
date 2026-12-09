@@ -61,6 +61,11 @@ function fakeDatabase() {
           }
           if (sql.includes('FROM aza_app.suppliers') && sql.includes('FOR UPDATE')) return state.suppliers.find(s => s.id === Number(values[0])) || null;
           if (sql.includes('FROM aza_app.purchases WHERE id=$1 FOR UPDATE')) return state.purchases.find(p => p.id === Number(values[0])) || null;
+          if (sql.startsWith('UPDATE aza_app.purchases SET supplier_id=')) {
+            const row = state.purchases.find(p => p.id === Number(values[4]));
+            if (!row) return null;
+            [row.supplier_id,row.reference,row.total,row.notes] = values.slice(0,4); return row;
+          }
           if (sql.startsWith('INSERT INTO aza_app.purchases')) {
             if (state.purchases.some(p => p.reference === values[1])) throw Object.assign(new Error('duplicate reference'), { code: '23505' });
             const row = { id: nextPurchase++, supplier_id: values[0], reference: values[1], total: values[2], paid: values[3], status: values[4], notes: values[5] };
@@ -78,7 +83,9 @@ function fakeDatabase() {
           throw new Error('Unexpected tx.many: ' + sql);
         },
         async query(sql, values = []) {
-          if (sql.startsWith('INSERT INTO aza_app.purchase_items')) {
+          if (sql.startsWith('DELETE FROM aza_app.purchase_items')) {
+            state.items = state.items.filter(item => item.purchase_id !== Number(values[0]));
+          } else if (sql.startsWith('INSERT INTO aza_app.purchase_items')) {
             state.items.push({ id: nextItem++, purchase_id: values[0], product_id: values[1], quantity: values[2], unit_cost: values[3], total: values[4] });
           } else if (sql.startsWith('UPDATE aza_app.products SET stock=')) {
             const p = state.products.find(x => x.id === Number(values[2]));
@@ -146,14 +153,21 @@ async function main() {
   assert.equal(draft.stockReceived, false);
   assert.equal(db.state.products[1].stock, 6, 'draft purchase does not change stock');
   assert.equal(db.state.movements.length, 2, 'draft purchase creates no stock movement');
+  const updatedDraft = await purchases.updateDraft(draft.id, { supplierId: 1, reference: 'PUR-DRAFT-EDIT', notes: 'مراجعة', items: [{ productId: 2, quantity: 6, unitCost: 3.5 }], actorUserId: 5 });
+  assert.equal(updatedDraft.total, 21);
+  assert.equal(updatedDraft.items[0].quantity, 6);
+  assert.equal(db.state.products[1].stock, 6, 'editing a draft never changes stock');
+  assert.equal(db.state.auditLogs.at(-1).action, 'purchase.draft_updated');
+  assert.equal(db.state.auditLogs.at(-1).actor_user_id, 5);
   const receivedDraft = await purchases.receiveDraft(draft.id);
   assert.equal(receivedDraft.status, 'received');
-  assert.equal(db.state.products[1].stock, 11, 'receiving a draft adds stock exactly once');
+  assert.equal(db.state.products[1].stock, 12, 'receiving the edited draft adds its latest quantity exactly once');
   assert.equal(db.state.movements.length, 3);
   assert.equal(db.state.auditLogs.filter(row => row.action === 'purchase.draft_created').length, 1);
   assert.equal(db.state.auditLogs.filter(row => row.action === 'purchase.received').length, 2);
   await assert.rejects(purchases.receiveDraft(draft.id), error => error.status === 409);
-  assert.equal(db.state.products[1].stock, 11, 'a received purchase cannot be received twice');
+  assert.equal(db.state.products[1].stock, 12, 'a received purchase cannot be received twice');
+  await assert.rejects(purchases.updateDraft(draft.id, { supplierId: 1, reference: 'TOO-LATE', items: [{ productId: 2, quantity: 1, unitCost: 1 }] }), error => error.status === 409);
 
   await assert.rejects(purchases.createPurchase({
     supplierId: 1, reference: 'PUR-BAD', items: [{ productId: 999, quantity: 1, unitCost: 1 }]
