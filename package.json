@@ -10,7 +10,7 @@
     "seed": "node seed.js",
     "backup": "node backup.js",
     "test": "node postgres-adapter.test.js && node catalog-repository.test.js && node users-repository.test.js && node notifications-repository.test.js && node audit-repository.test.js && node inventory-repository.test.js && node orders-repository.test.js && node suppliers-purchases-repository.test.js && node expenses-repository.test.js && node reports-repository.test.js && node run.js",
-    "test:postgres-adapter": "node postgres-adapter.test.js && node catalog-repository.test.js && node users-repository.test.js && node inventory-repository.test.js && node orders-repository.test.js && node suppliers-purchases-repository.test.js && node expenses-repository.test.js && node reports-repository.test.js",
+    "test:postgres-adapter": "node postgres-adapter.test.js && node catalog-repository.test.js && node users-repository.test.js && node notifications-repository.test.js && node audit-repository.test.js && node inventory-repository.test.js && node orders-repository.test.js && node suppliers-purchases-repository.test.js && node expenses-repository.test.js && node reports-repository.test.js",
     "test:ui": "node ui.js"
   },
   "engines": {
