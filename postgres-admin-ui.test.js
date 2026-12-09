@@ -35,4 +35,6 @@ const admin = invoke('admin');
 assert.match(admin.body, /data-view="products"/);
 assert.match(admin.body, /data-view="categories"/);
 assert.match(admin.body, /AZA MARKET/);
+assert.match(admin.body, /keys:\['name_ar','type','quantity','stock_after','created_at'\]/);
+assert.doesNotMatch(admin.body, /keys:\['product_name','type','quantity'/);
 console.log('PASS PostgreSQL admin UI role visibility tests');
