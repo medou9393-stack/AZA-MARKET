@@ -1,4 +1,4 @@
-<%- include('../partials/store-header') %>
+<%- include('store-header') %>
 <div class="page-head"><div class="container"><div class="breadcrumb"><a href="/">الرئيسية</a> / سلة التسوق</div><h1>سلة التسوق</h1><p>راجع منتجاتك واختر طريقة الاستلام المناسبة.</p></div></div>
 <div class="container cart-layout" id="cart-page">
   <div><div id="cart-empty" class="empty-state hidden"><div class="empty-icon">🛒</div><h3>سلتك فارغة</h3><p>اكتشف منتجاتنا الطازجة وأضف ما تحتاجه.</p><a class="btn btn-primary" href="/products">تسوق الآن</a></div><div class="cart-items" id="cart-items"></div></div>
@@ -8,4 +8,4 @@
   <div class="form-group hidden" id="delivery-address-wrap"><label for="customer-address">عنوان التوصيل</label><textarea id="customer-address" placeholder="المدينة، الحي، الشارع، رقم المنزل..."><%= user?.address||'' %></textarea></div><div class="form-group"><label for="order-notes">ملاحظات (اختياري)</label><textarea id="order-notes" placeholder="أي تفاصيل تساعدنا في تحضير طلبك"></textarea></div>
   <% if(user){ %><button class="btn btn-primary btn-block btn-lg" id="checkout-btn" type="submit">تأكيد الطلب</button><% }else{ %><a class="btn btn-primary btn-block btn-lg" href="/login?next=/cart">تسجيل الدخول للمتابعة</a><% } %><p class="form-hint text-center mt-2">بالضغط على تأكيد الطلب، سيتم إرساله إلى المتجر للمراجعة. الدفع عند الاستلام أو التوصيل.</p></form></aside>
 </div>
-<%- include('../partials/store-footer') %>
+<%- include('store-footer') %>
