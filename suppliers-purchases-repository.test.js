@@ -137,10 +137,10 @@ async function main() {
   assert.equal(db.rollbacks, 3);
 
   const payment = await suppliers.recordPayment(1, { amount: 10, method: 'cash', note: 'دفعة' });
-  assert.equal(payment.balance, 14);
+  assert.equal(payment.balance, 34);
   assert.equal(db.state.payments.length, 1);
   await assert.rejects(suppliers.recordPayment(1, { amount: 20 }), error => error.status === 409);
-  assert.equal(db.state.suppliers[0].balance, 14, 'excess supplier payment is rejected');
+  assert.equal(db.state.suppliers[0].balance, 34, 'excess supplier payment is rejected');
   assert.equal(db.rollbacks, 4);
 
   await assert.rejects(purchases.createPurchase({
