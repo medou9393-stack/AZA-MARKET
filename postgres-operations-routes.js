@@ -32,7 +32,7 @@ function createPostgresOperationsRouter({
   permPost('cash', '/admin/api/cash/movements', async (req, res) => send(res, await cashRegister.recordMovement({ ...req.body, ...actor(req) }), 201));
   permGet('cash', '/admin/api/cash/:id/movements', async (req, res) => send(res, await cashRegister.listMovements(req.params.id)));
   permPost('cash', '/admin/api/cash/:id/close', async (req, res) => send(res, await cashRegister.closeSession({ sessionId: req.params.id, countedCash: req.body?.countedCash, ...actor(req) })));
-  permGet('cash', '/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
+  adminGet('/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
 
   adminGet('/admin/api/audit', async (req, res) => send(res, await audit.list({ actorUserId: req.query.actor_id || null, action: req.query.action || null, entityType: req.query.entity_type || null, query: req.query.q || '', limit: req.query.limit })));
 
