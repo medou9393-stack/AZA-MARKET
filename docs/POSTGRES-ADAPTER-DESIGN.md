@@ -62,3 +62,9 @@ Isolated async repositories now exist in `sales.repository.js` and `customer-pay
 - Unit-style repository tests cover duplicate lines, stock checks, returns, balances, and audit entries. `postgres-repositories.integration.test.js` also runs these workflows against a real ephemeral PostgreSQL service in GitHub Actions, including stock before/after, return state, and customer balance/payment ledger.
 
 These repositories remain isolated from the live Express/SQLite routes. The PostgreSQL driver is installed temporarily in the CI job for integration testing and is not an application dependency. No production database or Supabase credentials are used.
+
+## Administrative catalog repository
+
+An isolated PostgreSQL catalog administration repository now exists in `catalog-admin.repository.js`. It supports category creation, updates and activation; product creation, updates, activation, filtered listing and lookup. Writes run in transactions and add audit events in the same transaction. Product creation deliberately starts with zero stock: stock must be changed through the inventory repository so quantities cannot bypass stock movements or reservation safeguards. Optional product fields use schema defaults, and absent barcodes are stored as NULL to avoid collisions with the unique barcode constraint.
+
+The repository is covered by `catalog-admin-repository.test.js` and included in the CI test scripts. It is not wired into Express or the active SQLite application. The isolated PostgreSQL schema remains a test/design target only; no Supabase public tables or production data were changed.
