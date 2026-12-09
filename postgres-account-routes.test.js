@@ -77,6 +77,13 @@ async function main() {
   assert.equal(approved.redirectTo, '/account/orders/3?approved=1');
   assert.ok(calls.some(x => x[0] === 'final-price' && x[2] === 7 && x[3] === true));
 
+  const invalidDecision = await invoke(router, 'POST /account/orders/:id/final-price', {
+    user: { id: 7 }, params: { id: '3' }, body: { decision: 'refund' }
+  });
+  assert.equal(invalidDecision.statusCode, 400);
+  assert.equal(invalidDecision.redirectTo, '/account/orders/3?error=invalid_decision');
+  assert.equal(calls.filter(x => x[0] === 'final-price').length, 1, 'invalid decisions never reach the repository');
+
   const rejected = await invoke(router, 'POST /account/orders/:id/final-price', {
     user: { id: 7 }, params: { id: '3' }, body: { decision: 'reject' }
   });
