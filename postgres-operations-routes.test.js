@@ -32,8 +32,9 @@ async function invoke(router, key, req = {}) {
 
 async function main() {
   const calls = [];
+  let cashShiftOpen = true;
   const stub = name => new Proxy({}, { get(_target, method) {
-    return async (...args) => { calls.push([name, method, ...args]); return { method, args }; };
+    return async (...args) => { calls.push([name, method, ...args]); if (name === 'cashRegister' && method === 'getOpenSession') return cashShiftOpen ? { id: 9 } : null; return { method, args }; };
   }});
   const repos = {
     catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), sales: stub('sales'),
@@ -122,6 +123,13 @@ async function main() {
   assert.equal(calls.at(-1)[2], '14');
   assert.equal(calls.at(-1)[3], 3);
   assert.equal(calls.at(-1)[5].actorUserId, staff.id);
+
+  cashShiftOpen = false;
+  const beforeClosedShiftSale = calls.length;
+  response = await invoke(router, 'POST /admin/api/sales', { user: staff, body: { receiptNumber: 'NO-SHIFT', paid: 10, items: [{ productId: 1, quantity: 1 }] } });
+  assert.equal(response.statusCode, 409, 'POS sale requires an open cash shift');
+  assert.equal(calls.slice(beforeClosedShiftSale).some(call => call[0] === 'sales' && call[1] === 'createSale'), false);
+  cashShiftOpen = true;
 
   response = await invoke(router, 'GET /admin/api/suppliers/:id/payments', { user: admin, params: { id: '1' } });
   assert.equal(calls.at(-1)[1], 'listPayments');
