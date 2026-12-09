@@ -26,6 +26,7 @@ const { createPostgresAccountRouter } = require('./postgres-account-routes');
 const { createPostgresOrderAdminRouter } = require('./postgres-order-admin-routes');
 const { createPostgresOperationsRouter } = require('./postgres-operations-routes');
 const { createPostgresAdminUiRouter } = require('./postgres-admin-ui');
+const { createPermissionGuard } = require('./staff-permissions');
 
 /**
  * Compose the complete isolated PostgreSQL app boundary.
@@ -70,6 +71,7 @@ function createPostgresRuntime({
     }
     next();
   };
+  const requirePermission = permission => createPermissionGuard(permission);
   const requireAdmin = (req, res, next) => {
     if (!req.user || req.user.role !== 'admin') {
       return res.status(req.user ? 403 : 401).json({ ok: false, error: 'Administrator access required' });
@@ -92,13 +94,13 @@ function createPostgresRuntime({
       express, orders: repositories.orders, notifications: repositories.notifications,
       customerPayments: repositories.customerPayments, requireAuth
     }),
-    orderAdmin: createPostgresOrderAdminRouter({ express, orders: repositories.orders, requireStaff }),
+    orderAdmin: createPostgresOrderAdminRouter({ express, orders: repositories.orders, requireStaff, requirePermission }),
     adminUi: createPostgresAdminUiRouter({ express, requireStaff }),
     operations: createPostgresOperationsRouter({
       express, catalog: repositories.catalogAdmin, inventory: repositories.inventory, authService,
       orders: repositories.orders, users: repositories.users, audit: repositories.audit, sales: repositories.sales, suppliers: repositories.suppliers, purchases: repositories.purchases,
       customerPayments: repositories.customerPayments, expenses: repositories.expenses, cashRegister: repositories.cashRegister,
-      reports: repositories.reports, requireStaff, requireAdmin
+      reports: repositories.reports, requireStaff, requireAdmin, requirePermission
     })
   };
 
@@ -123,7 +125,7 @@ function createPostgresRuntime({
   router.use(routers.operations);
 
   return Object.freeze({
-    database, repositories, authService, health, healthRouter, middleware, guards: { requireAuth, requireStaff, requireAdmin },
+    database, repositories, authService, health, healthRouter, middleware, guards: { requireAuth, requireStaff, requireAdmin, requirePermission },
     routers, router
   });
 }
