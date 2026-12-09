@@ -5,12 +5,14 @@ const { createOrdersRepository } = require('./orders.repository');
 
 function fakeDatabase(initialProducts) {
   const products = structuredClone(initialProducts);
-  const state = { orders: [], items: [], events: [], movements: [] };
+  const state = { orders: [], items: [], events: [], movements: [], audit: [] };
   let nextId = 1;
   let rollbackCount = 0;
   return {
     state, products,
     get rollbackCount() { return rollbackCount; },
+    async one() { return null; },
+    async many() { return []; },
     async transaction(work) {
       const snapshot = { state: structuredClone(state), products: structuredClone(products) };
       const tx = {
@@ -24,6 +26,12 @@ function fakeDatabase(initialProducts) {
           return values[0].map(id => products.find(p => p.id === Number(id))).filter(Boolean);
         },
         async one(sql, values) {
+          if (sql.includes('INSERT INTO aza_app.audit_log')) {
+            const [actor_user_id, action, entity_type, entity_id, details, ip_address] = values;
+            const row = { id: state.audit.length + 1, actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
+            state.audit.push(row);
+            return row;
+          }
           if (sql.includes('INSERT INTO aza_app.orders')) {
             const [orderNumber,userId,name,phone,address,fulfillment,subtotal,fee,total,notes] = values;
             const row = { id: nextId++, order_number: orderNumber, user_id: userId, customer_name: name,
@@ -95,6 +103,8 @@ async function main() {
   assert.equal(db.state.orders.length, 1);
   assert.equal(db.state.items.length, 2, 'duplicate product lines are combined');
   assert.equal(db.state.events.length, 1);
+  assert.equal(db.state.audit.filter(row => row.entity_type === 'order').length, 1);
+  assert.equal(db.state.audit[0].action, 'order.created');
   assert.equal(db.state.items[0].quantity_ordered, 1.5);
   const confirmed = await repo.confirmOrder(order.id, 'مدير');
   assert.equal(confirmed.status, 'CONFIRMED');
@@ -102,6 +112,7 @@ async function main() {
   assert.equal(db.products[1].reserved, 2);
   assert.equal(db.state.movements.length, 2);
   assert.equal(db.state.events.length, 2);
+  assert.equal(db.state.audit.at(-1).action, 'order.confirmed');
   assert.equal(db.state.orders[0].status, 'CONFIRMED', 'confirmation updates the stored order state');
   await assert.rejects(repo.confirmOrder(order.id), error => error.status === 409);
   const cancelled = await repo.cancelOrder(order.id, 'مدير', 'طلب الزبون');
@@ -110,6 +121,7 @@ async function main() {
   assert.equal(db.products[0].reserved, 2);
   assert.equal(db.products[1].reserved, 0);
   assert.equal(db.state.movements.length, 4, 'reservation and release movements are audited');
+  assert.equal(db.state.audit.at(-1).action, 'order.cancelled');
   await assert.rejects(repo.cancelOrder(order.id), error => error.status === 409);
   const nextOrder = await repo.createOrder({ orderNumber: 'AZA-TEST-LIFE', customerName: 'Test', phone: '0600000000', fulfillment: 'pickup', items: [{ productId: 1, quantity: 1 }] });
   await repo.confirmOrder(nextOrder.id);
@@ -118,6 +130,9 @@ async function main() {
   assert.equal((await repo.advanceOrder(nextOrder.id)).status, 'DELIVERED');
   assert.equal(db.products[0].stock, 19);
   assert.equal(db.products[0].reserved, 2);
+  assert.deepEqual(db.state.audit.slice(-4).map(row => row.action), [
+    'order.created', 'order.confirmed', 'order.status_changed', 'order.status_changed'
+  ].slice(0, 4));
   await assert.rejects(repo.advanceOrder(nextOrder.id), error => error.status === 409);
   await assert.rejects(repo.createOrder({
     orderNumber: 'AZA-TEST-2', customerName: 'Test', phone: '0600000000',
