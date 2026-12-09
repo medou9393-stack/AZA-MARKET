@@ -6,10 +6,10 @@
  */
 function createPostgresOperationsRouter({
   express, catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments,
-  expenses, reports, cashRegister, notifications, requireStaff, requireAdmin, requirePermission
+  expenses, reports, cashRegister, notifications, storeSettings, requireStaff, requireAdmin, requirePermission
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, notifications, audit };
+  const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, notifications, storeSettings, audit };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
@@ -35,6 +35,12 @@ function createPostgresOperationsRouter({
   adminGet('/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
 
   adminGet('/admin/api/audit', async (req, res) => send(res, await audit.list({ actorUserId: req.query.actor_id || null, action: req.query.action || null, entityType: req.query.entity_type || null, query: req.query.q || '', limit: req.query.limit })));
+
+  adminGet('/admin/api/settings', async (_req, res) => send(res, await storeSettings.getSettings()));
+  adminPost('/admin/api/settings', async (req, res) => {
+    try { return send(res, await storeSettings.updateSettings({ ...(req.body || {}), actorUserId: req.user.id })); }
+    catch (error) { if (error?.status === 400) return res.status(400).json({ ok: false, error: error.message }); throw error; }
+  });
 
   staffGet('/admin/api/notifications', async (req, res) => send(res, await notifications.listNotifications(req.user.id, {
     limit: req.query.limit, unreadOnly: req.query.unread_only === 'true'
