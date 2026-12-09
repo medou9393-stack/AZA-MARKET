@@ -1,0 +1,126 @@
+'use strict';
+
+/**
+ * Transactional stock operations for the isolated aza_app PostgreSQL schema.
+ * All stock-changing operations lock product rows and write an audit movement
+ * in the same transaction. This repository is not wired into live routes yet.
+ */
+function createInventoryRepository(database) {
+  if (!database || typeof database.transaction !== 'function') {
+    throw new TypeError('A transactional PostgreSQL database adapter is required');
+  }
+
+  function normalizeItems(items) {
+    if (!Array.isArray(items) || items.length === 0) throw new TypeError('At least one stock item is required');
+    const combined = new Map();
+    for (const item of items) {
+      const id = Number(item.productId ?? item.product_id);
+      const quantity = Number(item.quantity);
+      if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(quantity) || quantity <= 0 || quantity > 999999) {
+        throw Object.assign(new Error('Invalid product or stock quantity'), { status: 400 });
+      }
+      const rounded = Math.round((quantity + Number.EPSILON) * 1000) / 1000;
+      combined.set(id, Math.round(((combined.get(id) || 0) + rounded + Number.EPSILON) * 1000) / 1000);
+    }
+    return [...combined.entries()].sort((a, b) => a[0] - b[0]).map(([productId, quantity]) => ({ productId, quantity }));
+  }
+
+  async function lockProducts(tx, items) {
+    const ids = items.map(item => item.productId);
+    const rows = await tx.many(
+      'SELECT id, stock, reserved, active FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+      [ids]
+    );
+    const byId = new Map(rows.map(row => [Number(row.id), row]));
+    for (const item of items) {
+      const product = byId.get(item.productId);
+      if (!product || product.active !== true) {
+        throw Object.assign(new Error('Product is unavailable'), { status: 404 });
+      }
+      if (Number(product.stock) < 0 || Number(product.reserved) < 0 || Number(product.reserved) > Number(product.stock)) {
+        throw Object.assign(new Error('Stock data is inconsistent'), { status: 409 });
+      }
+    }
+    return byId;
+  }
+
+  async function writeMovement(tx, productId, type, quantity, stock, reserved, referenceType, referenceId, note) {
+    await tx.query(
+      'INSERT INTO aza_app.stock_movements (product_id, type, quantity, stock_after, reserved_after, reference_type, reference_id, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [productId, type, quantity, stock, reserved, referenceType || '', referenceId ?? null, String(note || '').slice(0, 300)]
+    );
+  }
+
+  async function reserveItems(items, { referenceType = 'order', referenceId = null, note = 'Stock reserved' } = {}) {
+    const normalized = normalizeItems(items);
+    return database.transaction(async tx => {
+      const products = await lockProducts(tx, normalized);
+      for (const item of normalized) {
+        const product = products.get(item.productId);
+        const available = Number(product.stock) - Number(product.reserved);
+        if (available < item.quantity) {
+          throw Object.assign(new Error('Insufficient available stock'), { status: 409, productId: item.productId, available });
+        }
+      }
+      const result = [];
+      for (const item of normalized) {
+        const product = products.get(item.productId);
+        const stock = Number(product.stock);
+        const reserved = Number(product.reserved) + item.quantity;
+        await tx.query('UPDATE aza_app.products SET reserved = $1, updated_at = NOW() WHERE id = $2', [reserved, item.productId]);
+        await writeMovement(tx, item.productId, 'reservation', item.quantity, stock, reserved, referenceType, referenceId, note);
+        result.push({ productId: item.productId, stock, reserved, available: stock - reserved });
+      }
+      return result;
+    });
+  }
+
+  async function releaseItems(items, { referenceType = 'order', referenceId = null, note = 'Reserved stock released' } = {}) {
+    const normalized = normalizeItems(items);
+    return database.transaction(async tx => {
+      const products = await lockProducts(tx, normalized);
+      for (const item of normalized) {
+        if (Number(products.get(item.productId).reserved) < item.quantity) {
+          throw Object.assign(new Error('Cannot release more than reserved stock'), { status: 409, productId: item.productId });
+        }
+      }
+      const result = [];
+      for (const item of normalized) {
+        const product = products.get(item.productId);
+        const stock = Number(product.stock);
+        const reserved = Number(product.reserved) - item.quantity;
+        await tx.query('UPDATE aza_app.products SET reserved = $1, updated_at = NOW() WHERE id = $2', [reserved, item.productId]);
+        await writeMovement(tx, item.productId, 'release', -item.quantity, stock, reserved, referenceType, referenceId, note);
+        result.push({ productId: item.productId, stock, reserved, available: stock - reserved });
+      }
+      return result;
+    });
+  }
+
+  async function fulfillItems(items, { referenceType = 'order', referenceId = null, note = 'Reserved stock sold' } = {}) {
+    const normalized = normalizeItems(items);
+    return database.transaction(async tx => {
+      const products = await lockProducts(tx, normalized);
+      for (const item of normalized) {
+        const product = products.get(item.productId);
+        if (Number(product.stock) < item.quantity || Number(product.reserved) < item.quantity) {
+          throw Object.assign(new Error('Reserved stock is insufficient to fulfill sale'), { status: 409, productId: item.productId });
+        }
+      }
+      const result = [];
+      for (const item of normalized) {
+        const product = products.get(item.productId);
+        const stock = Number(product.stock) - item.quantity;
+        const reserved = Number(product.reserved) - item.quantity;
+        await tx.query('UPDATE aza_app.products SET stock = $1, reserved = $2, updated_at = NOW() WHERE id = $3', [stock, reserved, item.productId]);
+        await writeMovement(tx, item.productId, 'sale', -item.quantity, stock, reserved, referenceType, referenceId, note);
+        result.push({ productId: item.productId, stock, reserved, available: stock - reserved });
+      }
+      return result;
+    });
+  }
+
+  return Object.freeze({ reserveItems, releaseItems, fulfillItems });
+}
+
+module.exports = { createInventoryRepository };
