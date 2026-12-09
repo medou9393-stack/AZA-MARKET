@@ -1,0 +1,118 @@
+'use strict';
+
+const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
+
+const SESSION_DAYS = 30;
+const MIN_PASSWORD_LENGTH = 12;
+const MAX_PASSWORD_LENGTH = 256;
+
+function createAuthService({
+  users,
+  passwordHasher = hashPassword,
+  passwordVerifier = verifyPassword,
+  tokenGenerator = randomToken,
+  tokenHasher = sha256,
+  sessionDays = SESSION_DAYS,
+  now = () => new Date()
+} = {}) {
+  const requiredMethods = ['getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'updatePasswordHash', 'updateProfile'];
+  if (!users || requiredMethods.some(method => typeof users[method] !== 'function')) {
+    throw new TypeError('A compatible users repository is required');
+  }
+  if (typeof passwordHasher !== 'function' || typeof passwordVerifier !== 'function' ||
+      typeof tokenGenerator !== 'function' || typeof tokenHasher !== 'function') {
+    throw new TypeError('Authentication primitives must be functions');
+  }
+  if (!Number.isFinite(sessionDays) || sessionDays < 1 || sessionDays > 365) {
+    throw new TypeError('Session duration must be between 1 and 365 days');
+  }
+
+  function validatePassword(password) {
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+      throw new TypeError('Password must be between 12 and 256 characters');
+    }
+  }
+
+  async function issueSession(userId = null) {
+    const token = tokenGenerator(32);
+    const csrfToken = tokenGenerator(24);
+    const createdAt = now();
+    const expiresAt = new Date(createdAt.getTime() + sessionDays * 86400000);
+    await users.createSession({
+      tokenHash: tokenHasher(token),
+      csrfToken,
+      userId,
+      expiresAt: expiresAt.toISOString()
+    });
+    return Object.freeze({ token, csrfToken, expiresAt: expiresAt.toISOString() });
+  }
+
+  async function createGuestSession() {
+    return issueSession(null);
+  }
+
+  async function login({ email, password } = {}) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || typeof password !== 'string' || !password || password.length > MAX_PASSWORD_LENGTH) {
+      return { ok: false, reason: 'invalid_credentials' };
+    }
+    const user = await users.getUserByEmail(cleanEmail);
+    // Run a password check for unknown users too, avoiding a distinct fast path.
+    const validPassword = user
+      ? passwordVerifier(password, user.password_hash)
+      : passwordVerifier(password, '$invalid$');
+    if (!user || !user.active || !validPassword) return { ok: false, reason: 'invalid_credentials' };
+    const session = await issueSession(user.id);
+    const { password_hash, ...safeUser } = user;
+    return { ok: true, user: safeUser, session };
+  }
+
+  async function resolveSession(rawToken) {
+    if (typeof rawToken !== 'string' || rawToken.length < 20 || rawToken.length > 256) return null;
+    const session = await users.getSession(tokenHasher(rawToken));
+    if (!session) return null;
+    const user = session.user_id ? {
+      id: session.user_id, name: session.name, email: session.email, phone: session.phone,
+      role: session.role, address: session.address, balance: session.balance
+    } : null;
+    return {
+      csrfToken: session.csrf_token,
+      expiresAt: session.expires_at,
+      user
+    };
+  }
+
+  async function logout(rawToken) {
+    if (typeof rawToken !== 'string' || rawToken.length < 20 || rawToken.length > 256) return false;
+    return users.deleteSession(tokenHasher(rawToken));
+  }
+
+  async function updateProfile(userId, profile) {
+    return users.updateProfile(userId, profile);
+  }
+
+  async function changePassword(userId, currentPassword, newPassword) {
+    validatePassword(newPassword);
+    if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > MAX_PASSWORD_LENGTH) {
+      return false;
+    }
+    const user = await users.getUserById(userId);
+    if (!user || !user.active) return false;
+    // Fetch the credential only through the email lookup, which is the repository's
+    // intentionally restricted credential-bearing read.
+    const credential = await users.getUserByEmail(user.email);
+    if (!credential || !passwordVerifier(currentPassword, credential.password_hash)) return false;
+    return users.updatePasswordHash(userId, passwordHasher(newPassword));
+  }
+
+  return Object.freeze({
+    createGuestSession,
+    login,
+    resolveSession,
+    logout,
+    updateProfile,
+    changePassword
+  });
+}
+
+module.exports = { createAuthService, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH };
