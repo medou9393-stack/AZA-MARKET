@@ -75,6 +75,11 @@ jobs:
           NODE_PATH: /tmp/aza-market-pg/node_modules
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/aza_market_test
         run: node postgres-repositories.integration.test.js
+      - name: Test complete PostgreSQL runtime through Express
+        env:
+          NODE_PATH: /tmp/aza-market-pg/node_modules
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/aza_market_test
+        run: node postgres-runtime.integration.test.js
       - name: Verify database constraints and retry protection
         env:
           PGPASSWORD: postgres
