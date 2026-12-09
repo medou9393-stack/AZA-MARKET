@@ -203,7 +203,7 @@ async function main() {
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
   response = await invoke(router, 'POST /admin/api/employees/:id/deactivate', { user: admin, params: { id: '8' } });
   assert.equal(calls.at(-1)[1], 'deactivateStaff');
-  assert.equal(calls.at(-1)[2], admin.id);
+  assert.equal(calls.at(-1)[3], admin.id);
   const beforeEmployeeRead = calls.length;
   response = await invoke(router, 'GET /admin/api/employees', { user: staff });
   assert.equal(response.statusCode, 403);
