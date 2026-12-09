@@ -50,6 +50,7 @@ assert.match(admin.body, /data-receive-id/);
 assert.match(admin.body, /\/payments/);
 assert.match(admin.body, /\/receive/);
 assert.match(admin.body, /editorOverride\|\|createViews\[current\]/);
+assert.match(admin.body, /pg-editor-cancel'[\s\S]*?editorOverride=null/);
 assert.match(admin.body, /الحالة \(true أو false\)/);
 assert.match(admin.body, /data.active=String\(data.active\).toLowerCase\(\)==='true'/);
 assert.match(admin.body, /\/active/);
