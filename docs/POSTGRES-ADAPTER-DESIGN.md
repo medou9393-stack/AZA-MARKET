@@ -51,3 +51,14 @@ A first isolated PostgreSQL users/sessions repository now exists in `users.repos
 The isolated baseline adds a unique index on `lower(email)` so email uniqueness is case-insensitive, matching the current SQLite behavior. Repository tests cover validation, parameterization, session handling, and user lookups.
 
 This is a repository foundation only. It is deliberately not wired into Express, and no live Supabase schema or data was changed. The SQLite auth/session path remains active until all domain repositories, async route refactoring, auth/authorization tests, and migration rehearsals are complete.
+
+## POS sales, returns, and customer account payments
+
+Isolated async repositories now exist in `sales.repository.js` and `customer-payments.repository.js`.
+
+- POS sales lock active product rows in ascending ID order, combine duplicate product lines, price from database snapshots, check available stock excluding reservations, and atomically write the sale, sale items, stock changes, stock movements, and audit event.
+- Sale returns lock the sale and matching sale item, reject returns beyond the remaining sold quantity, optionally restock inventory, write a return stock movement, update the sale return state, and audit the operation in the same transaction.
+- Customer account charges and payments lock the customer row before changing the balance. Payments are recorded in the customer payment ledger; both actions write audit events atomically.
+- Unit-style repository tests cover duplicate lines, stock checks, returns, balances, and audit entries. `postgres-repositories.integration.test.js` also runs these workflows against a real ephemeral PostgreSQL service in GitHub Actions, including stock before/after, return state, and customer balance/payment ledger.
+
+These repositories remain isolated from the live Express/SQLite routes. The PostgreSQL driver is installed temporarily in the CI job for integration testing and is not an application dependency. No production database or Supabase credentials are used.
