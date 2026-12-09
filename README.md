@@ -17,13 +17,13 @@
 
 في المعاينة الحالية على Arena، افتح العملية المسمّاة **AZA MARKET**؛ مسار المتجر هو `/` ومسار الإدارة هو `/admin`.
 
-| الحساب | البريد | كلمة المرور | الدور |
-|---|---|---|---|
-| المدير | `admin@azamarket.ma` | `Admin@12345` | admin |
-| عميل تجريبي | `customer@example.com` | `Customer@12345` | customer |
-| موظف | `staff@azamarket.ma` | `Staff@12345` | staff |
+| الحساب | البريد | الدور |
+|---|---|---|
+| المدير | `admin@azamarket.ma` | admin |
+| عميل تجريبي | `customer@example.com` | customer |
+| موظف | `staff@azamarket.ma` | staff |
 
-**إلزامي:** غيّر كلمة مرور المدير فور أول دخول من `/account` → «الأمان وكلمة المرور». غيّر أيضاً كلمات مرور الحسابات التجريبية أو احذفها قبل الإنتاج.
+لا توجد كلمات مرور افتراضية داخل المستودع. عند تهيئة قاعدة فارغة، يطلب `npm run seed` ثلاث كلمات مرور مستقلة من `ADMIN_PASSWORD` و`CUSTOMER_PASSWORD` و`STAFF_PASSWORD` في ملف `.env`، بطول 12 محرفاً على الأقل. لا تشاركها ولا تحفظها في GitHub.
 
 ## 2. التشغيل المحلي
 
@@ -32,7 +32,8 @@
 ```bash
 npm ci
 cp .env.example .env
-# ضع سراً طويلاً وفريداً في QR_SECRET
+# حرّر .env: ضع QR_SECRET عشوائياً وثلاث كلمات مرور فريدة (12 محرفاً على الأقل).
+# يمكن توليد قيمة عشوائية لكل سر بالأمر التالي:
 openssl rand -hex 32
 npm run seed
 npm start
@@ -127,7 +128,7 @@ S3_PUBLIC_BASE_URL=https://cdn.example.com
 
 ## 5. الأمان
 
-- كلمات المرور: `scrypt` مع salt عشوائي.
+- كلمات المرور: `scrypt` مع salt عشوائي. لا توجد كلمات مرور تجريبية ثابتة في المصدر؛ يفرض seed متغيرات بيئة مستقلة للحسابات الأولية.
 - الجلسات: token عشوائي، يُحفظ SHA-256 فقط في القاعدة، cookie من نوع HttpOnly وSameSite=Lax وSecure في الإنتاج.
 - CSRF token لكل جلسة، والتحقق من Origin عند توفره.
 - تحديد محاولات الدخول، فصل أدوار customer/staff/admin.
@@ -140,6 +141,7 @@ S3_PUBLIC_BASE_URL=https://cdn.example.com
 ```bash
 cp .env.example .env
 # حرّر QR_SECRET
+# أضف ADMIN_PASSWORD وCUSTOMER_PASSWORD وSTAFF_PASSWORD إلى .env قبل التهيئة.
 docker compose run --rm app npm run seed
 docker compose up -d --build
 ```
