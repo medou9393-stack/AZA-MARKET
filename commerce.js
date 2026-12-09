@@ -50,10 +50,10 @@ function createOrder({ user, customerName, phone, address, fulfillment, notes, i
     const total = round(subtotal + fee);
     const orderNumber = uniqueRef('AZA');
     const result = db.prepare(`INSERT INTO orders
-      (order_number,user_id,customer_name,phone,address,fulfillment,products_subtotal,delivery_fee,total,notes)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(
+      (order_number,user_id,customer_name,phone,address,fulfillment,products_subtotal,delivery_fee,total,quoted_total,notes)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
       orderNumber, user?.id || null, customerName || user?.name || '', phone || user?.phone || '',
-      address || user?.address || '', fulfillment, subtotal, fee, total, String(notes || '').slice(0, 1000)
+      address || user?.address || '', fulfillment, subtotal, fee, total, total, String(notes || '').slice(0, 1000)
     );
     const orderId = result.lastInsertRowid;
     const insertItem = db.prepare(`INSERT INTO order_items
@@ -135,9 +135,30 @@ function updatePicking(orderId, rows, actorName) {
     const updated = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
     const subtotal = round(updated.reduce((sum, i) => sum + i.price_snapshot * i.quantity_actual, 0));
     const fee = deliveryFee(subtotal, order.fulfillment);
-    db.prepare(`UPDATE orders SET products_subtotal=?,delivery_fee=?,total=?,status='PREPARING',updated_at=datetime('now') WHERE id=?`)
-      .run(subtotal, fee, round(subtotal + fee), orderId);
+    const finalTotal = round(subtotal + fee);
+    const needsApproval = Math.abs(finalTotal - Number(order.quoted_total || order.total)) > 0.009;
+    db.prepare(`UPDATE orders SET products_subtotal=?,delivery_fee=?,total=?,customer_approval_status=?,customer_approved_at=NULL,status='PREPARING',updated_at=datetime('now') WHERE id=?`)
+      .run(subtotal, fee, finalTotal, needsApproval ? 'pending' : 'not_required', orderId);
+    if (needsApproval) {
+      event(orderId, 'PREPARING', `تغير المبلغ بعد الوزن: المبلغ الأصلي ${round(order.quoted_total || order.total)} درهم، والمبلغ النهائي ${finalTotal} درهم. في انتظار موافقة الزبون.`, actorName || 'الإدارة');
+      notifyCustomer(orderId, 'موافقتك مطلوبة على المبلغ النهائي', `تغير مبلغ طلبك إلى ${finalTotal} درهم بعد الوزن. راجع الطلب للموافقة أو الرفض.`);
+    }
     if (order.status === 'CONFIRMED') event(orderId, 'PREPARING', 'بدء تحضير الطلب', actorName || 'الإدارة');
+  });
+}
+
+function respondToFinalPrice(orderId, userId, approved) {
+  if (!approved) return cancelOrder(orderId, 'الزبون', 'رفض الزبون المبلغ النهائي بعد الوزن');
+  return transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=? AND user_id=?').get(orderId, userId);
+    if (!order) throw Object.assign(new Error('الطلب غير موجود'), { status: 404 });
+    if (order.customer_approval_status !== 'pending' || !['CONFIRMED', 'PREPARING'].includes(order.status)) {
+      throw Object.assign(new Error('لا توجد موافقة معلقة على هذا الطلب'), { status: 409 });
+    }
+    db.prepare("UPDATE orders SET customer_approval_status='approved',customer_approved_at=datetime('now'),updated_at=datetime('now') WHERE id=?").run(orderId);
+    event(orderId, 'PREPARING', `وافق الزبون على المبلغ النهائي ${order.total} درهم`, 'الزبون');
+    notifyCustomer(orderId, 'تم تسجيل موافقتك', 'تم تسجيل موافقتك على المبلغ النهائي. سيكمل المتجر تجهيز طلبك.');
+    return true;
   });
 }
 
@@ -145,6 +166,8 @@ function markReady(orderId, actorName) {
   return transaction(() => {
     const order = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
     if (!order || !['CONFIRMED', 'PREPARING'].includes(order.status)) throw Object.assign(new Error('الطلب ليس جاهزاً للمعالجة'), { status: 409 });
+    if (order.customer_approval_status === 'pending') throw Object.assign(new Error('يجب انتظار موافقة الزبون على المبلغ النهائي'), { status: 409 });
+    if (order.customer_approval_status === 'rejected') throw Object.assign(new Error('الزبون رفض المبلغ النهائي، يجب إلغاء الطلب'), { status: 409 });
     const unreviewed = db.prepare('SELECT COUNT(*) AS count FROM order_items WHERE order_id=? AND reviewed=0').get(orderId).count;
     if (unreviewed) throw Object.assign(new Error('يجب مراجعة جميع المنتجات أولاً'), { status: 409 });
     db.prepare(`UPDATE orders SET status='READY_FOR_PICKUP',ready_at=datetime('now'),updated_at=datetime('now') WHERE id=?`).run(orderId);
@@ -305,6 +328,6 @@ function receivePurchase({ supplierId, reference, paid = 0, notes, items }) {
 }
 
 module.exports = {
-  round, deliveryFee, createOrder, confirmOrder, cancelOrder, updatePicking, markReady,
+  round, deliveryFee, createOrder, confirmOrder, cancelOrder, updatePicking, respondToFinalPrice, markReady,
   dispatchOrder, finalizeOrder, scanOrder, createPosSale, returnSale, receivePurchase
 };
