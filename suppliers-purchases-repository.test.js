@@ -180,7 +180,7 @@ async function main() {
     supplierId: 1, reference: 'PUR-DUP', items: [{ productId: 1, quantity: 1, unitCost: 2 }, { productId: 1, quantity: 1, unitCost: 3 }]
   }), error => error.status === 400);
   assert.equal(db.state.products[0].stock, 13, 'failed purchase rolls back inventory');
-  assert.equal(db.rollbacks, 3);
+  assert.equal(db.rollbacks, 4);
 
   const payment = await suppliers.recordPayment(1, { amount: 10, method: 'cash', note: 'دفعة', actorUserId: 12 });
   assert.equal(payment.balance, 34);
