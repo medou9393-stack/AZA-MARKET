@@ -105,6 +105,60 @@ function createPurchasesRepository(database) {
     });
   }
 
+  async function receiveDraft(purchaseId) {
+    const id = Number(purchaseId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid purchase id');
+    return database.transaction(async tx => {
+      const purchase = await tx.one(
+        'SELECT id,supplier_id,reference,total,paid,status FROM aza_app.purchases WHERE id=$1 FOR UPDATE',
+        [id]
+      );
+      if (!purchase) throw fail('Purchase not found', 404);
+      if (purchase.status !== 'draft') throw fail('Only draft purchases can be received', 409);
+      const supplier = await tx.one(
+        'SELECT id,balance,active FROM aza_app.suppliers WHERE id=$1 FOR UPDATE',
+        [purchase.supplier_id]
+      );
+      if (!supplier || supplier.active !== true) throw fail('Supplier is unavailable', 404);
+      const items = await tx.many(
+        'SELECT product_id,quantity,unit_cost FROM aza_app.purchase_items WHERE purchase_id=$1 ORDER BY product_id',
+        [id]
+      );
+      if (!items.length) throw fail('Draft purchase has no items', 409);
+      const ids = items.map(item => Number(item.product_id));
+      const products = await tx.many(
+        'SELECT id,stock,reserved,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        [ids]
+      );
+      const byId = new Map(products.map(product => [Number(product.id), product]));
+      for (const item of items) {
+        const product = byId.get(Number(item.product_id));
+        if (!product || product.active !== true) throw fail('A purchase product is unavailable', 404);
+        if (Number(product.stock) < 0 || Number(product.reserved) < 0 || Number(product.reserved) > Number(product.stock)) {
+          throw fail('Product stock data is inconsistent', 409);
+        }
+      }
+      for (const item of items) {
+        const productId = Number(item.product_id);
+        const product = byId.get(productId);
+        const quantity = Number(item.quantity);
+        const stock = round(Number(product.stock) + quantity, 3);
+        await tx.query(
+          'UPDATE aza_app.products SET stock=$1,purchase_price=$2,updated_at=NOW() WHERE id=$3',
+          [stock, Number(item.unit_cost), productId]
+        );
+        await tx.query(
+          "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'purchase',$2,$3,$4,'purchase',$5,$6)",
+          [productId, quantity, stock, Number(product.reserved), id, 'استلام المشتريات ' + purchase.reference]
+        );
+      }
+      const balance = round(Number(supplier.balance) + Number(purchase.total) - Number(purchase.paid));
+      await tx.query("UPDATE aza_app.purchases SET status='received' WHERE id=$1", [id]);
+      await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [balance, supplier.id]);
+      return { ...purchase, status: 'received', stockReceived: true, items };
+    });
+  }
+
   async function getPurchase(purchaseId) {
     const id = Number(purchaseId);
     if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid purchase id');
@@ -131,7 +185,7 @@ function createPurchasesRepository(database) {
     );
   }
 
-  return Object.freeze({ createPurchase, getPurchase, listPurchases });
+  return Object.freeze({ createPurchase, receiveDraft, getPurchase, listPurchases });
 }
 
 module.exports = { createPurchasesRepository };
