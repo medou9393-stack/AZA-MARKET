@@ -215,6 +215,9 @@ async function main() {
   response = await invoke(router, 'POST /admin/api/sales', { user: { id: 4, role: 'customer' }, body: {} });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, before, 'customers cannot access POS');
+  response = await invoke(router, 'POST /admin/api/sales/:id/returns', { user: { id: 4, role: 'customer' }, params: { id: '14' }, body: { productId: 3, quantity: 1 } });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, before, 'customers cannot record staff returns');
 
   console.log('PASS PostgreSQL operations API authorization and actor tests');
 }
