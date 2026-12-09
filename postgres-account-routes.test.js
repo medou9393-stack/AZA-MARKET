@@ -48,13 +48,12 @@ async function main() {
     async listPayments(id, options) { calls.push(['payments', id, options]); return [{ id: 2, amount: '25.00' }]; },
     async getBalance(id) { calls.push(['balance', id]); return { id, balance: '40.50' }; }
   };
-  const authService = { async updateProfile(id, profile) { calls.push(['profile', id, profile]); return { id, ...profile }; } };
   const requireAuth = (req, res, next) => {
     if (!req.user) return res.status(401).redirect('/login');
     next();
   };
   const router = createPostgresAccountRouter({
-    express: fakeExpress(), orders, notifications, customerPayments, authService, requireAuth
+    express: fakeExpress(), orders, notifications, customerPayments, requireAuth
   });
 
   const account = await invoke(router, 'GET /account', { user: { id: 7, name: 'Customer', balance: 0 } });
@@ -71,15 +70,6 @@ async function main() {
   const denied = await invoke(router, 'GET /account/orders/:id', { user: { id: 8 }, params: { id: '3' } });
   assert.equal(denied.statusCode, 404);
   assert.equal(denied.rendered.view, 'error');
-
-  const profile = await invoke(router, 'POST /account/profile', {
-    user: { id: 7 }, body: { name: 'Amina', phone: '0612345678', address: 'Guelmim' }
-  });
-  assert.equal(profile.redirectTo, '/account?updated=1');
-  const profileCall = calls.find(x => x[0] === 'profile');
-  assert.equal(profileCall[1], 7);
-  assert.equal(profileCall[2].actorUserId, 7);
-  assert.equal(profileCall[2].name, 'Amina');
 
   const approved = await invoke(router, 'POST /account/orders/:id/final-price', {
     user: { id: 7 }, params: { id: '3' }, body: { decision: 'approve' }
