@@ -42,7 +42,49 @@ function createInventoryRepository(database) {
     );
   }
 
-async function lockProducts(tx, items) {
+async function listStockLevels({ lowStockOnly = false, limit = 500 } = {}) {
+    const safeLimit = Math.max(1, Math.min(1000, Math.trunc(Number(limit) || 500)));
+    return database.many(
+      'SELECT id, sku, name_ar, barcode, unit, stock, reserved, low_stock_threshold, (stock - reserved) AS available, (stock - reserved <= low_stock_threshold) AS low_stock FROM aza_app.products WHERE active = TRUE AND ($1::boolean = FALSE OR stock - reserved <= low_stock_threshold) ORDER BY (stock - reserved <= low_stock_threshold) DESC, name_ar, id LIMIT $2',
+      [lowStockOnly === true, safeLimit]
+    );
+  }
+
+  async function adjustStockCount(productId, countedStock, { note, actorUserId = null } = {}) {
+    const id = Number(productId);
+    const counted = Number(countedStock);
+    const reason = String(note || '').trim().slice(0, 300);
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(counted) || counted < 0 || counted > 999999 || Math.round(counted * 1000) !== counted * 1000) {
+      throw Object.assign(new Error('Invalid product or counted stock quantity'), { status: 400 });
+    }
+    if (reason.length < 3) throw Object.assign(new Error('A reason is required for stock adjustment'), { status: 400 });
+    return database.transaction(async tx => {
+      const rows = await tx.many(
+        'SELECT id, stock, reserved, active FROM aza_app.products WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      const product = rows[0];
+      if (!product || product.active !== true) throw Object.assign(new Error('Product is unavailable'), { status: 404 });
+      const stock = Number(product.stock), reserved = Number(product.reserved);
+      if (!Number.isFinite(stock) || !Number.isFinite(reserved) || reserved < 0 || stock < reserved) {
+        throw Object.assign(new Error('Stock data is inconsistent'), { status: 409 });
+      }
+      if (counted < reserved) {
+        throw Object.assign(new Error('Counted stock cannot be lower than stock reserved for orders'), { status: 409, reserved });
+      }
+      const delta = Math.round((counted - stock + Number.EPSILON) * 1000) / 1000;
+      if (delta === 0) return { productId: id, stock, reserved, available: stock - reserved, changed: false };
+      await tx.query('UPDATE aza_app.products SET stock = $1, updated_at = NOW() WHERE id = $2', [counted, id]);
+      await writeMovement(tx, id, 'adjustment', delta, counted, reserved, 'stocktake', null, reason);
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'inventory.stock_count_adjusted', entityType: 'product', entityId: id,
+        details: { previousStock: stock, countedStock: counted, delta, reserved, reason }
+      });
+      return { productId: id, stock: counted, reserved, available: counted - reserved, delta, changed: true };
+    });
+  }
+
+  async function lockProducts(tx, items) {
     const ids = items.map(item => item.productId);
     const rows = await tx.many(
       'SELECT id, stock, reserved, active FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
@@ -149,7 +191,7 @@ async function lockProducts(tx, items) {
     });
   }
 
-  return Object.freeze({ reserveItems, releaseItems, fulfillItems, listMovements });
+  return Object.freeze({ reserveItems, releaseItems, fulfillItems, listMovements, listStockLevels, adjustStockCount });
 }
 
 module.exports = { createInventoryRepository };
