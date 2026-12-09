@@ -6,6 +6,7 @@
  * browser. Stock is rechecked and reserved during order confirmation.
  */
 const { createAuditRepository } = require('./audit.repository');
+const { makeOrderToken } = require('./qr');
 
 function createOrdersRepository(database) {
   if (!database || typeof database.transaction !== 'function' ||
@@ -267,9 +268,10 @@ async function listCustomerOrders(userId, limit = 100) {
           [productId, quantity, Number(product.stock), reserved, id, 'حجز المخزون للطلب']
         );
       }
+      const qrToken = makeOrderToken(id);
       await tx.query(
-        "UPDATE aza_app.orders SET status='CONFIRMED', confirmed_at=NOW(), updated_at=NOW() WHERE id=$1",
-        [id]
+        "UPDATE aza_app.orders SET status='CONFIRMED', qr_token=COALESCE(qr_token,$2), confirmed_at=NOW(), updated_at=NOW() WHERE id=$1",
+        [id, qrToken]
       );
       await tx.query(
         "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'CONFIRMED',$2,$3)",
@@ -279,7 +281,7 @@ async function listCustomerOrders(userId, limit = 100) {
         actorUserId, action: 'order.confirmed', entityType: 'order', entityId: id,
         details: { from: 'NEW', to: 'CONFIRMED', itemCount: items.length }
       });
-      return { id, order_number: order.order_number, status: 'CONFIRMED' };
+      return { id, order_number: order.order_number, status: 'CONFIRMED', qr_token: qrToken };
     });
   }
 
