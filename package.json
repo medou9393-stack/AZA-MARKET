@@ -8,7 +8,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node seed.js",
-    "backup": "node scripts/backup.js",
+    "backup": "node backup.js",
     "test": "node tests/run.js",
     "test:ui": "node tests/ui.js"
   },
