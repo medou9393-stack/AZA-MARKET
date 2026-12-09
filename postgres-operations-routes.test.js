@@ -65,6 +65,7 @@ async function main() {
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[1], 'createProduct');
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+  assert.deepEqual(calls.at(-1)[2].permissions, ['orders','scanner']);
 
   response = await invoke(router, 'POST /admin/api/products/:id/active', {
     user: admin, params: { id: '5' }, body: { active: false }
@@ -83,6 +84,7 @@ async function main() {
   });
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[3].actorUserId, admin.id);
+  assert.deepEqual(calls.at(-1)[3].permissions, ['inventory.read']);
 
   response = await invoke(router, 'GET /admin/api/orders', { user: staff, query: { status: 'NEW' } });
   assert.equal(response.statusCode, 200);
@@ -210,12 +212,12 @@ async function main() {
 
   response = await invoke(router, 'GET /admin/api/employees', { user: admin, query: { q: 'staff' } });
   assert.equal(calls.at(-1)[1], 'listStaff');
-  response = await invoke(router, 'POST /admin/api/employees', { user: admin, body: { name: 'New Staff', email: 'new@example.com', phone: '+212600000001', password: 'long-secure-password', role: 'staff' } });
+  response = await invoke(router, 'POST /admin/api/employees', { user: admin, body: { name: 'New Staff', email: 'new@example.com', phone: '+212600000001', password: 'long-secure-password', role: 'staff', permissions: ['orders','scanner'] } });
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[0], 'authService');
   assert.equal(calls.at(-1)[1], 'createStaff');
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
-  response = await invoke(router, 'POST /admin/api/employees/:id', { user: admin, params: { id: '8' }, body: { name: 'Updated Staff', phone: '+212600000002', role: 'staff' } });
+  response = await invoke(router, 'POST /admin/api/employees/:id', { user: admin, params: { id: '8' }, body: { name: 'Updated Staff', phone: '+212600000002', role: 'staff', permissions: ['inventory.read'] } });
   assert.equal(calls.at(-1)[1], 'updateStaff');
   assert.equal(calls.at(-1)[3].actorUserId, admin.id);
   response = await invoke(router, 'POST /admin/api/employees/:id/deactivate', { user: admin, params: { id: '8' } });
