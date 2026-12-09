@@ -220,7 +220,7 @@ async function listCustomerOrders(userId, limit = 100) {
     }
     return database.transaction(async tx => {
       const order = await tx.one(
-        'SELECT id, order_number, status FROM aza_app.orders WHERE id = $1 FOR UPDATE',
+        'SELECT id, order_number, status, qr_token FROM aza_app.orders WHERE id = $1 FOR UPDATE',
         [id]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
@@ -268,9 +268,9 @@ async function listCustomerOrders(userId, limit = 100) {
           [productId, quantity, Number(product.stock), reserved, id, 'حجز المخزون للطلب']
         );
       }
-      const qrToken = makeOrderToken(id);
+      const qrToken = order.qr_token || makeOrderToken(id);
       await tx.query(
-        "UPDATE aza_app.orders SET status='CONFIRMED', qr_token=COALESCE(qr_token,$2), confirmed_at=NOW(), updated_at=NOW() WHERE id=$1",
+        "UPDATE aza_app.orders SET status='CONFIRMED', qr_token=$2, confirmed_at=NOW(), updated_at=NOW() WHERE id=$1",
         [id, qrToken]
       );
       await tx.query(
