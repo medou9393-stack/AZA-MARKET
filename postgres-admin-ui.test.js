@@ -16,16 +16,16 @@ function response() {
     send(value) { this.body = value; return this; }
   };
 }
-function invoke(role) {
+function invoke(role, permissions = []) {
   const guard = (_req, _res, next) => next();
   const router = createPostgresAdminUiRouter({ express: expressStub(), requireStaff: guard });
   const route = router.routes.find(item => item.path === '/admin/pg');
   assert.ok(route);
   const res = response();
-  route.handlers[1]({ user: { role } }, res);
+  route.handlers[1]({ user: { role, permissions } }, res);
   return res;
 }
-const staff = invoke('staff');
+const staff = invoke('staff', ['cash','pos','orders','scanner','inventory.read']);
 assert.equal(staff.code, 200);
 assert.equal(staff.typeValue, 'html');
 assert.match(staff.body, /data-view="cash"/);
@@ -66,6 +66,9 @@ assert.match(staff.body, /التحقق من الرمز وتنفيذ التسلي
 assert.match(staff.body, /data-view="movements"/);
 assert.doesNotMatch(staff.body, /data-view="products"/);
 assert.doesNotMatch(staff.body, /data-view="categories"/);
+const limitedStaff = invoke('staff', ['products.manage']);
+assert.ok(limitedStaff.body.includes('data-view="products"'));
+assert.ok(!limitedStaff.body.includes('data-view="cash"'));
 const admin = invoke('admin');
 assert.match(admin.body, /data-view="audit"/);
 assert.match(admin.body, /سجل نشاط الموظفين/);
@@ -74,6 +77,7 @@ assert.match(admin.body, /data-view="employees"/);
 assert.match(admin.body, /الموظفون والصلاحيات/);
 assert.match(admin.body, /\/admin\/api\/employees/);
 assert.match(admin.body, /كلمة مرور أولية/);
+assert.match(admin.body, /الصلاحيات/);
 assert.match(admin.body, /data-edit-employee-id/);
 assert.match(admin.body, /تعديل بيانات الموظف/);
 assert.match(admin.body, /data-deactivate-employee-id/);
