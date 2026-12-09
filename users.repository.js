@@ -252,6 +252,15 @@ async function getUserById(id) {
     return result.rowCount;
   }
 
+  async function listUserSessions(userId) {
+    const normalizedUserId = Number(userId);
+    if (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0) throw new TypeError('A valid user ID is required');
+    return database.many(
+      'SELECT token_hash,created_at,expires_at FROM aza_app.sessions WHERE user_id=$1 AND expires_at>NOW() ORDER BY created_at DESC',
+      [normalizedUserId]
+    );
+  }
+
   async function deleteOtherUserSessions(userId, keepTokenHash) {
     const normalizedUserId = Number(userId);
     if (!Number.isSafeInteger(normalizedUserId) || normalizedUserId <= 0) throw new TypeError('A valid user ID is required');
@@ -270,7 +279,7 @@ async function getUserById(id) {
 
   return Object.freeze({
     createUser, createUserWithSession, getUserByEmail, getUserById, listCustomers, listStaff, updateStaff, deactivateStaff, updateProfile, updatePasswordHash, updatePasswordHashAndRevokeSessions,
-    createSession, getSession, deleteSession, deleteUserSessions, deleteOtherUserSessions, deleteExpiredSessions
+    createSession, getSession, deleteSession, deleteUserSessions, listUserSessions, deleteOtherUserSessions, deleteExpiredSessions
   });
 }
 
