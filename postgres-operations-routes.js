@@ -6,10 +6,10 @@
  */
 function createPostgresOperationsRouter({
   express, catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments,
-  expenses, reports, cashRegister, requireStaff, requireAdmin, requirePermission
+  expenses, reports, cashRegister, notifications, requireStaff, requireAdmin, requirePermission
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, audit };
+  const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, notifications, audit };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
@@ -35,6 +35,12 @@ function createPostgresOperationsRouter({
   adminGet('/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
 
   adminGet('/admin/api/audit', async (req, res) => send(res, await audit.list({ actorUserId: req.query.actor_id || null, action: req.query.action || null, entityType: req.query.entity_type || null, query: req.query.q || '', limit: req.query.limit })));
+
+  staffGet('/admin/api/notifications', async (req, res) => send(res, await notifications.listNotifications(req.user.id, {
+    limit: req.query.limit, unreadOnly: req.query.unread_only === 'true'
+  })));
+  staffPost('/admin/api/notifications/:id/read', async (req, res) => send(res, await notifications.markRead(req.params.id, req.user.id)));
+  staffPost('/admin/api/notifications/read-all', async (req, res) => send(res, await notifications.markAllRead(req.user.id)));
 
   // Employee accounts retain the existing admin/staff role model.
   adminGet('/admin/api/employees', async (req, res) => send(res, await users.listStaff({ query: req.query.q || '', limit: req.query.limit })));
