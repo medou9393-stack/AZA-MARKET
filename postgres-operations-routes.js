@@ -67,6 +67,12 @@ function createPostgresOperationsRouter({
     if (!order) return res.status(404).json({ ok: false, error: 'Order not found' });
     return send(res, order);
   });
+  staffGet('/admin/api/inventory/levels', async (req, res) => send(res, await inventory.listStockLevels({
+    lowStockOnly: req.query.low_stock_only === 'true', limit: req.query.limit
+  })));
+  adminPost('/admin/api/inventory/:id/adjust', async (req, res) => send(res, await inventory.adjustStockCount(
+    req.params.id, req.body?.countedStock, { note: req.body?.note, actorUserId: req.user.id }
+  )));
   staffGet('/admin/api/inventory/movements', async (req, res) => send(res, await inventory.listMovements({
     productId: req.query.product_id || null, limit: req.query.limit
   })));
