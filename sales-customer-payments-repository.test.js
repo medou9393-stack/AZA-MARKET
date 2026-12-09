@@ -18,6 +18,8 @@ function fakeDatabase() {
       throw new Error('Unexpected database.one: ' + sql);
     },
     async many(sql, values = []) {
+      if (sql.includes('FROM aza_app.sale_items WHERE sale_id=$1')) return state.saleItems.filter(i => i.sale_id === Number(values[0]));
+      if (sql.includes('FROM aza_app.sale_returns WHERE sale_id=$1')) return state.returns.filter(i => i.sale_id === Number(values[0]));
       if (sql.includes('FROM aza_app.sales WHERE')) return state.sales.slice(0, values[3] || 100);
       if (sql.includes('FROM aza_app.customer_payments')) return state.payments.filter(p => p.customer_id === Number(values[0]));
       throw new Error('Unexpected database.many: ' + sql);
@@ -79,7 +81,7 @@ function fakeDatabase() {
       catch (error) { Object.assign(state, snapshot); rollbacks++; throw error; }
     }
   };
-  return { ...executor, state, get rollbacks() { return rollbacks; } };
+  return { one: executor.one, many: executor.many, transaction: executor.transaction, state, get rollbacks() { return rollbacks; } };
 }
 
 async function main() {
