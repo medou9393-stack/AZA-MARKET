@@ -60,7 +60,7 @@ const products = [
 
 function requiredSeedPassword(name) {
   const value = process.env[name];
-  if (typeof value !== 'string' || value.length < 12 || value.length > 256) {
+  if (typeof value !== 'string' || value.length < 12 || value.length > 256 || value.startsWith('replace-with-')) {
     throw new Error(`${name} must be set to a unique password between 12 and 256 characters before seeding`);
   }
   return value;
@@ -76,6 +76,9 @@ function seed() {
   const adminPassword = requiredSeedPassword('ADMIN_PASSWORD');
   const customerPassword = requiredSeedPassword('CUSTOMER_PASSWORD');
   const staffPassword = requiredSeedPassword('STAFF_PASSWORD');
+  if (new Set([adminPassword, customerPassword, staffPassword]).size !== 3) {
+    throw new Error('ADMIN_PASSWORD, CUSTOMER_PASSWORD, and STAFF_PASSWORD must all be different');
+  }
 
   transaction(() => {
     const user = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address)
