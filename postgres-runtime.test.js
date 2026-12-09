@@ -74,6 +74,16 @@ async function main() {
   assert.equal(called, true);
 
   res = response();
+  runtime.guards.requirePermission('cash')({ user: { role: 'staff', permissions: ['cash'] } }, res, () => { called = true; });
+  assert.equal(res.statusCode, 200);
+  res = response();
+  runtime.guards.requirePermission('inventory.adjust')({ user: { role: 'staff', permissions: ['cash'] } }, res, () => { called = true; });
+  assert.equal(res.statusCode, 403, 'staff without inventory permission is denied');
+  res = response();
+  runtime.guards.requirePermission('inventory.adjust')({ user: { role: 'admin' } }, res, () => { called = true; });
+  assert.equal(res.statusCode, 200, 'admins bypass scoped permission checks');
+
+  res = response();
   runtime.guards.requireAdmin({ user: { role: 'staff' } }, res, () => { called = true; });
   assert.equal(res.statusCode, 403);
   res = response();
