@@ -52,6 +52,14 @@ async function main() {
       return { ...session, ...(user || {}) };
     },
     async deleteSession(hash) { return sessions.delete(hash); },
+    async listUserSessions(userId) {
+      return [...sessions.values()].filter(session => session.user_id === userId).map(session => ({ token_hash: session.tokenHash, created_at: '2026-12-09T10:00:00Z', expires_at: session.expiresAt }));
+    },
+    async deleteOtherUserSessions(userId, keepHash) {
+      let removed = 0;
+      for (const [hash, session] of sessions) if (session.user_id === userId && hash !== keepHash) { sessions.delete(hash); removed++; }
+      return removed;
+    },
     async deleteUserSessions(userId) {
       let removed = 0;
       for (const [hash, session] of sessions) {
@@ -132,6 +140,21 @@ async function main() {
   assert.equal(await service.resolveSession(loggedIn.session.token), null, 'password changes revoke existing sessions');
   assert.equal(await service.login({ email: 'customer@example.com', password: 'a new secure password' }).then(result => result.ok), true);
   await assert.rejects(() => service.changePassword(7, 'x', 'short'), /12 and 256/);
+  const secondLogin = await service.login({ email: 'customer@example.com', password: 'a new secure password' });
+  const sessionRows = await service.listUserSessions(7, secondLogin.session.token);
+  assert.equal(sessionRows.length, 1);
+  assert.equal(sessionRows[0].current, true);
+  assert.equal(Object.hasOwn(sessionRows[0], 'token_hash'), false, 'session tokens and hashes are never exposed');
+  const extraLogin = await service.login({ email: 'customer@example.com', password: 'a new secure password' });
+  assert.equal(await service.revokeOtherSessions(7, secondLogin.session.token), 1);
+  assert.ok(await service.resolveSession(secondLogin.session.token));
+  assert.equal(await service.resolveSession(extraLogin.session.token), null);
+  const reset = await service.adminResetPassword(7, 'administrator reset password', 1);
+  assert.deepEqual(reset, { changed: true, sessionsRevoked: true });
+  assert.equal(await service.resolveSession(secondLogin.session.token), null);
+  assert.equal((await service.login({ email: 'customer@example.com', password: 'administrator reset password' })).ok, true);
+  await assert.rejects(() => service.adminResetPassword(7, 'short', 1), /12 and 256/);
+
   assert.equal(await service.logout(loggedIn.session.token), false);
   assert.equal(await service.resolveSession(loggedIn.session.token), null);
   assert.equal(await service.logout('short'), false);
