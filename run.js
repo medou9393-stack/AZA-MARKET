@@ -198,6 +198,22 @@ async function run() {
     assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, beforeCancel - 10);
   });
 
+  const reservedBeforeRejectedOrder = db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved;
+  const rejectedOrder = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 2 }] });
+  await admin.post(`/admin/orders/${rejectedOrder.json.id}/action`, { action: 'confirm' });
+  const rejectedItem = db.prepare('SELECT * FROM order_items WHERE order_id=?').get(rejectedOrder.json.id);
+  await admin.post(`/admin/picking/${rejectedOrder.json.id}`, {
+    'rows[0][id]': rejectedItem.id, 'rows[0][actual]': 1, 'rows[0][missing_reason]': 'تغير الوزن'
+  });
+  const rejectedResponse = await customer.post(`/account/orders/${rejectedOrder.json.id}/final-price`, { decision: 'reject' });
+  test('customer rejection cancels order and releases reserved stock', () => {
+    const order = db.prepare('SELECT * FROM orders WHERE id=?').get(rejectedOrder.json.id);
+    assert.equal(rejectedResponse.status, 302);
+    assert.equal(order.status, 'CANCELLED');
+    assert.equal(order.customer_approval_status, 'rejected');
+    assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, reservedBeforeRejectedOrder);
+  });
+
   const availableBeforeReservation = db.prepare('SELECT stock-reserved AS available FROM products WHERE id=1').get().available;
   const reservedOrder = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 5 }] });
   await admin.post(`/admin/orders/${reservedOrder.json.id}/action`, { action: 'confirm' });
