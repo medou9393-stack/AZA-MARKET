@@ -11,11 +11,12 @@ function fakeDatabase() {
       { id: 1, name_ar: 'تفاح', stock: 10, reserved: 2, purchase_price: 8, active: true },
       { id: 2, name_ar: 'حليب', stock: 4, reserved: 0, purchase_price: 5, active: true }
     ],
-    purchases: [], items: [], movements: [], payments: []
+    purchases: [], items: [], movements: [], payments: [], auditLogs: []
   };
   let nextPurchase = 1;
   let nextItem = 1;
   let nextPayment = 1;
+  let nextAudit = 1;
   let rollbacks = 0;
   return {
     state,
@@ -44,6 +45,11 @@ function fakeDatabase() {
       const snapshot = structuredClone(state);
       const tx = {
         async one(sql, values = []) {
+          if (sql.startsWith('INSERT INTO aza_app.audit_log')) {
+            const [actor_user_id, action, entity_type, entity_id, details, ip_address] = values;
+            const row = { id: nextAudit++, actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
+            state.auditLogs.push(row); return row;
+          }
           if (sql.includes('FROM aza_app.suppliers') && sql.includes('FOR UPDATE')) return state.suppliers.find(s => s.id === Number(values[0])) || null;
           if (sql.includes('FROM aza_app.purchases WHERE id=$1 FOR UPDATE')) return state.purchases.find(p => p.id === Number(values[0])) || null;
           if (sql.startsWith('INSERT INTO aza_app.purchases')) {
@@ -112,6 +118,8 @@ async function main() {
   assert.equal(db.state.suppliers[0].balance, 24, 'unpaid purchase balance is added to supplier');
   assert.equal(db.state.payments.length, 1, 'upfront amount is recorded in supplier payment history');
   assert.equal(db.state.payments[0].amount, 5);
+  assert.equal(db.state.auditLogs[0].action, 'purchase.received');
+  assert.equal(db.state.auditLogs[0].entity_id, String(received.id));
 
   const draft = await purchases.createPurchase({
     supplierId: 1, reference: 'PUR-DRAFT', status: 'draft',
@@ -124,6 +132,8 @@ async function main() {
   assert.equal(receivedDraft.status, 'received');
   assert.equal(db.state.products[1].stock, 11, 'receiving a draft adds stock exactly once');
   assert.equal(db.state.movements.length, 3);
+  assert.equal(db.state.auditLogs.filter(row => row.action === 'purchase.draft_created').length, 1);
+  assert.equal(db.state.auditLogs.filter(row => row.action === 'purchase.received').length, 2);
   await assert.rejects(purchases.receiveDraft(draft.id), error => error.status === 409);
   assert.equal(db.state.products[1].stock, 11, 'a received purchase cannot be received twice');
 
@@ -140,9 +150,12 @@ async function main() {
   assert.equal(db.state.products[0].stock, 13, 'failed purchase rolls back inventory');
   assert.equal(db.rollbacks, 3);
 
-  const payment = await suppliers.recordPayment(1, { amount: 10, method: 'cash', note: 'دفعة' });
+  const payment = await suppliers.recordPayment(1, { amount: 10, method: 'cash', note: 'دفعة', actorUserId: 12 });
   assert.equal(payment.balance, 34);
   assert.equal(db.state.payments.length, 2);
+  const paymentAudit = db.state.auditLogs.find(row => row.action === 'supplier.payment_recorded');
+  assert.equal(paymentAudit.actor_user_id, 12);
+  assert.equal(paymentAudit.entity_id, String(payment.id));
   await assert.rejects(suppliers.recordPayment(1, { amount: 40 }), error => error.status === 409);
   assert.equal(db.state.suppliers[0].balance, 34, 'excess supplier payment is rejected');
   assert.equal(db.rollbacks, 4);
