@@ -64,6 +64,10 @@ async function main() {
 
   const advanced = await invoke(router, '/admin/orders/:id/advance', { user: staff, params: { id: '8' } });
   assert.equal(advanced.redirectTo, '/admin/orders/8?updated=1');
+  const advancedJson = await invoke(router, '/admin/orders/:id/advance', { user: staff, params: { id: '8' }, headers: { accept: 'application/json' } });
+  assert.equal(advancedJson.body.ok, true, 'advance action supports the PostgreSQL admin UI JSON workflow');
+  const pickingJson = await invoke(router, '/admin/picking/:id', { user: staff, params: { id: '8' }, body: { rows: [] }, headers: { accept: 'application/json' } });
+  assert.equal(pickingJson.body.ok, true, 'picking action supports the PostgreSQL admin UI JSON workflow');
 
   const denied = await invoke(router, '/admin/picking/:id', { user: { id: 9, role: 'customer' }, params: { id: '8' }, body: {} });
   assert.equal(denied.statusCode, 403);
