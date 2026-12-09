@@ -143,6 +143,14 @@ A follow-up review of the live entry point, package manifest, Docker image, envi
 - Added `postgres-pool.test.js` for invalid configuration, pool bounds, TLS configuration, lazy connection, verification, and idempotent shutdown. The test is part of `npm test`.
 - The production dependency on `pg`, environment documentation, deployment health check, and server lifecycle wiring remain deliberately unmodified. This module is not connected to `server.js` and does not activate PostgreSQL.
 
+### Real Express + PostgreSQL runtime integration (implemented, CI-gated)
+
+- Added `postgres-runtime.integration.test.js`, which mounts the complete composed PostgreSQL router into a real Express application and uses the disposable PostgreSQL service from CI.
+- The integration test exercises database-independent liveness, database/schema readiness, guest-session creation and persistence, HttpOnly/SameSite cookie attributes, public storefront settings, CSRF rejection for a state-changing request, and logout revocation of the guest session.
+- CI runs this test after applying the isolated migrations and installing the PostgreSQL driver into its temporary test-only directory.
+- This is an integration harness, not a production bootstrap: it does not mount PostgreSQL into `server.js`, alter the live SQLite path, connect to the owner's Supabase project, or apply migrations outside the disposable CI database.
+- Full customer login/registration, multipart upload CSRF, static asset parity, graceful process shutdown, and route/template parity remain separate cutover gates.
+
 ### Safe next implementation sequence
 
 1. Keep the live app on SQLite. Do not add a runtime flag or mount the isolated router as a partial workaround.
