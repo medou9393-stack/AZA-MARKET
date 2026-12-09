@@ -89,7 +89,7 @@ function createCatalogAdminRepository(database) {
 
   function productFields(input, partial = false) {
     const result = {};
-    const defaults = { barcode: '', name_fr: '', description: '', category_id: null, image: '', purchase_price: 0, selling_price: 0, unit: 'piece', low_stock_threshold: 5, expiry_date: null };
+    const defaults = { barcode: null, name_fr: '', description: '', category_id: null, image: '', purchase_price: 0, selling_price: 0, unit: 'piece', low_stock_threshold: 5, expiry_date: null };
     const pick = (keys, target, parser) => {
       const key = keys.find(k => input[k] !== undefined);
       if (key !== undefined) result[target] = parser(input[key]);
