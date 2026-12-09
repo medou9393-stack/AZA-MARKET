@@ -102,6 +102,7 @@ async function main() {
   assert.equal(db.products[1].reserved, 2);
   assert.equal(db.state.movements.length, 2);
   assert.equal(db.state.events.length, 2);
+  assert.equal(db.state.orders[0].status, 'CONFIRMED', 'confirmation updates the stored order state');
   await assert.rejects(repo.confirmOrder(order.id), error => error.status === 409);
   const cancelled = await repo.cancelOrder(order.id, 'مدير', 'طلب الزبون');
   assert.equal(cancelled.status, 'CANCELLED');
