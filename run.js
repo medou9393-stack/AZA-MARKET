@@ -84,8 +84,8 @@ async function run() {
   const test = (name, fn) => { fn(); results.push(name); console.log('PASS', name); };
 
   console.log('Running AZA MARKET integration tests...');
-  const customer = await login('customer@example.com', 'Customer@12345');
-  const admin = await login('admin@azamarket.ma', 'Admin@12345');
+  const customer = await login('customer@example.com', env.CUSTOMER_PASSWORD);
+  const admin = await login('admin@azamarket.ma', env.ADMIN_PASSWORD);
 
   test('public storefront, catalog and PWA manifest', () => {});
   {
