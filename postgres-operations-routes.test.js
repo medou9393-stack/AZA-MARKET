@@ -39,7 +39,7 @@ async function main() {
   const repos = {
     catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), authService: stub('authService'), audit: stub('audit'), sales: stub('sales'),
     suppliers: stub('suppliers'), purchases: stub('purchases'),
-    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister'), notifications: stub('notifications')
+    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister'), notifications: stub('notifications'), storeSettings: stub('storeSettings')
   };
   const requireStaff = (req, res, next) => {
     if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).json({ ok: false });
@@ -59,7 +59,20 @@ async function main() {
   assert.equal(calls.at(-1)[0], 'audit');
   assert.equal(calls.at(-1)[1], 'list');
   assert.deepEqual(calls.at(-1)[2], { actorUserId: '2', action: null, entityType: null, query: 'cash', limit: '25' });
+  response = await invoke(router, 'GET /admin/api/settings', { user: admin });
+  assert.equal(calls.at(-1)[0], 'storeSettings');
+  assert.equal(calls.at(-1)[1], 'getSettings');
+  response = await invoke(router, 'POST /admin/api/settings', { user: admin, body: { store_name: 'AZA MARKET' } });
+  assert.equal(calls.at(-1)[0], 'storeSettings');
+  assert.equal(calls.at(-1)[1], 'updateSettings');
+  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+
   const staff = { id: 3, role: 'staff', name: 'Staff', permissions: ['cash','pos','orders','scanner','inventory.read','customers.manage'] };
+
+  const staffSettingsCalls = calls.filter(call => call[0] === 'storeSettings').length;
+  response = await invoke(router, 'GET /admin/api/settings', { user: staff });
+  assert.equal(response.statusCode, 403, 'staff cannot read central store settings');
+  assert.equal(calls.filter(call => call[0] === 'storeSettings').length, staffSettingsCalls);
 
   response = await invoke(router, 'GET /admin/api/notifications', { user: staff, query: { limit: '15', unread_only: 'true' } });
   assert.equal(response.statusCode, 200);
