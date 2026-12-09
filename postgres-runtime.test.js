@@ -33,12 +33,15 @@ async function main() {
     'suppliers', 'purchases', 'sales', 'customerPayments', 'expenses', 'reports'
   ]) assert.ok(runtime.repositories[name], 'missing repository ' + name);
 
-  assert.equal(runtime.router.stack.length, 9);
-  assert.equal(runtime.router.stack[0][0], runtime.middleware.session);
-  assert.equal(runtime.router.stack[1][0], runtime.middleware.requestContext);
-  assert.equal(runtime.router.stack[2][0], csrf);
-  assert.equal(runtime.router.stack[3][0], runtime.routers.auth);
-  assert.equal(runtime.router.stack[8][0], runtime.routers.operations);
+  assert.equal(runtime.router.stack.length, 10);
+  assert.equal(runtime.router.stack[0][0], runtime.healthRouter);
+  assert.equal(runtime.router.stack[1][0], runtime.middleware.session);
+  assert.equal(runtime.router.stack[2][0], runtime.middleware.requestContext);
+  assert.equal(runtime.router.stack[3][0], csrf);
+  assert.equal(runtime.router.stack[4][0], runtime.routers.auth);
+  assert.equal(runtime.router.stack[9][0], runtime.routers.operations);
+  assert.ok(runtime.healthRouter.routes.some(route => route[0] === 'GET' && route[1] === '/health/live'));
+  assert.ok(runtime.healthRouter.routes.some(route => route[0] === 'GET' && route[1] === '/health/ready'));
   assert.ok(runtime.routers.auth.routes.length > 0);
   assert.ok(runtime.routers.storefront.routes.length > 0);
   assert.ok(runtime.routers.publicOrders.routes.length > 0);
