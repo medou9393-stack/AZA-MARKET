@@ -15,17 +15,20 @@ function createPostgresOrderAdminRouter({ express, orders, requireStaff } = {}) 
 
   router.post('/admin/picking/:id', requireStaff, asyncRoute(async (req, res) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
-    await orders.updatePicking(req.params.id, rows, req.user.name, req.user.id);
+    const result = await orders.updatePicking(req.params.id, rows, req.user.name, req.user.id);
+    if (req.headers?.accept?.includes('application/json')) return res.json({ ok: true, data: result });
     return res.redirect('/admin/picking/' + encodeURIComponent(req.params.id) + '?saved=1');
   }));
 
   router.post('/admin/orders/:id/confirm', requireStaff, asyncRoute(async (req, res) => {
-    await orders.confirmOrder(req.params.id, req.user.name, req.user.id);
+    const result = await orders.confirmOrder(req.params.id, req.user.name, req.user.id);
+    if (req.headers?.accept?.includes('application/json')) return res.json({ ok: true, data: result });
     return res.redirect('/admin/orders/' + encodeURIComponent(req.params.id) + '?confirmed=1');
   }));
 
   router.post('/admin/orders/:id/advance', requireStaff, asyncRoute(async (req, res) => {
-    await orders.advanceOrder(req.params.id, req.user.name, req.user.id);
+    const result = await orders.advanceOrder(req.params.id, req.user.name, req.user.id);
+    if (req.headers?.accept?.includes('application/json')) return res.json({ ok: true, data: result });
     return res.redirect('/admin/orders/' + encodeURIComponent(req.params.id) + '?updated=1');
   }));
 
