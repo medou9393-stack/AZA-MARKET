@@ -111,7 +111,7 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'createSale');
   assert.equal(calls.at(-1)[2].actorUserId, staff.id);
 
-  response = await invoke(router, 'POST /admin/api/suppliers/:id/payments', {
+  response = await invoke(router, 'GET /admin/api/sales/:id', { user: staff, params: { id: '14' } });\n  assert.equal(response.statusCode, 200);\n  assert.equal(calls.at(-1)[1], 'getSale');\n  assert.equal(calls.at(-1)[2], '14');\n\n  response = await invoke(router, 'POST /admin/api/sales/:id/returns', { user: staff, params: { id: '14' }, body: { productId: 3, quantity: 1, reason: 'تالف', restock: false } });\n  assert.equal(response.statusCode, 201);\n  assert.equal(calls.at(-1)[1], 'returnSale');\n  assert.equal(calls.at(-1)[2], '14');\n  assert.equal(calls.at(-1)[3], 3);\n  assert.equal(calls.at(-1)[5].actorUserId, staff.id);\n\n  response = await invoke(router, 'GET /admin/api/suppliers/:id/payments', { user: admin, params: { id: '1' } });\n  assert.equal(calls.at(-1)[1], 'listPayments');\n\n  response = await invoke(router, 'POST /admin/api/suppliers/:id/payments', {
     user: admin, params: { id: '1' }, body: { amount: 25, method: 'cash' }
   });
   assert.equal(response.statusCode, 201);
