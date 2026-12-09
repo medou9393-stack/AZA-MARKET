@@ -46,8 +46,12 @@ async function main() {
     if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).redirect('/');
     next();
   };
-  const router = createPostgresOrderAdminRouter({ express: fakeExpress(), orders, requireStaff });
-  const staff = { id: 4, name: 'Staff', role: 'staff' };
+  const requirePermission = permission => (req, res, next) => {
+    if (req.user?.role === 'admin' || req.user?.permissions?.includes(permission)) return next();
+    return res.status(403).json({ ok: false });
+  };
+  const router = createPostgresOrderAdminRouter({ express: fakeExpress(), orders, requireStaff, requirePermission });
+  const staff = { id: 4, name: 'Staff', role: 'staff', permissions: ['orders','scanner'] };
 
   const picking = await invoke(router, '/admin/picking/:id', {
     user: staff, params: { id: '8' }, body: { rows: [{ id: 22, actual: 1.5, missing_reason: 'نقص الوزن' }] }
