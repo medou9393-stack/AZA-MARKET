@@ -160,7 +160,7 @@ async function main() {
     fulfillment: 'pickup', items: [{ productId: 1, quantity: 1 }]
   }), error => error.status === 409);
   db.products[0].selling_price = '12.50';
-  assert.equal(db.rollbackCount, 8);
+  assert.equal(db.rollbackCount, 6, 'only failures after a transaction starts trigger rollback');
   assert.equal(db.state.orders.length, 2, 'invalid quantities and catalog pricing leave no partial records');
   console.log('PASS PostgreSQL orders repository tests');
 }
