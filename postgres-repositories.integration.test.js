@@ -78,7 +78,7 @@ async function main() {
     assert.equal(Number(purchaseInventory.stock), 10, 'draft creation must not change stock');
     await purchases.updateDraft(draft.id, {
       supplierId, reference: purchaseReference, notes: 'CI edited draft',
-      items: [{ productId, quantity: 3, unitCost: 5 }], actorUserId: userId
+      items: [{ productId, quantity: 1, unitCost: 5 }, { productId, quantity: 2, unitCost: 5 }], actorUserId: userId
     });
     const editedDraft = await purchases.getPurchase(draft.id);
     assert.equal(Number(editedDraft.total), 15);
