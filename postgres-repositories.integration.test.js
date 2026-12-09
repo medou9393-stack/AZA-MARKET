@@ -82,12 +82,14 @@ async function main() {
     assert.equal(Number(session.user.id), authUserId);
     assert.equal(session.csrfToken, authenticated.session.csrfToken);
     assert.equal(await auth.changePassword(authUserId, 'CI secure password 123', 'CI changed password 456'), true);
-    assert.equal((await auth.login({
+    assert.equal(await auth.resolveSession(authenticated.session.token), null, 'password change revokes prior sessions');
+    const reauthenticated = await auth.login({
       email: registered.user.email,
       password: 'CI changed password 456'
-    })).ok, true);
-    assert.equal(await auth.logout(authenticated.session.token), true);
-    assert.equal(await auth.resolveSession(authenticated.session.token), null);
+    });
+    assert.equal(reauthenticated.ok, true);
+    assert.equal(await auth.logout(reauthenticated.session.token), true);
+    assert.equal(await auth.resolveSession(reauthenticated.session.token), null);
 
     console.log('PASS real PostgreSQL sales, returns, customer payments and auth integration');
   } finally {
