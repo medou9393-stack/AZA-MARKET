@@ -97,7 +97,7 @@ function createCatalogAdminRepository(database) {
       else if (!partial) throw fail(target + ' is required');
     };
     pick(['sku'], 'sku', v => text(v, 80, 'SKU', true));
-    pick(['barcode'], 'barcode', v => text(v, 80, 'Barcode'));
+    pick(['barcode'], 'barcode', v => text(v, 80, 'Barcode') || null);
     pick(['nameAr', 'name_ar'], 'name_ar', v => text(v, 180, 'Arabic product name', true));
     pick(['nameFr', 'name_fr'], 'name_fr', v => text(v, 180, 'French product name'));
     pick(['description'], 'description', v => text(v, 4000, 'Description'));
