@@ -20,7 +20,7 @@ function fakeDatabase(products) {
         },
         async one(sql, values) {
           assert.match(sql, /INSERT INTO aza_app\.orders/);
-          const [orderNumber,userId,name,phone,address,fulfillment,subtotal,fee,total,,notes] = values;
+          const [orderNumber,userId,name,phone,address,fulfillment,subtotal,fee,total,notes] = values;
           const row = { id: nextId++, order_number: orderNumber, user_id: userId, customer_name: name,
             phone, address, fulfillment, status: 'NEW', products_subtotal: subtotal,
             delivery_fee: fee, total, quoted_total: total, notes };
