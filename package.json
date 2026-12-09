@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "seed": "node db/seed.js",
+    "seed": "node seed.js",
     "backup": "node scripts/backup.js",
     "test": "node tests/run.js",
     "test:ui": "node tests/ui.js"
