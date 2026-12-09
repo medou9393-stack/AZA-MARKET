@@ -113,31 +113,28 @@ function createReportsRepository(database) {
   async function byCategory(options = {}) {
     const [from, to] = range(options);
     return database.many(
-      `WITH sold AS (
-         SELECT si.product_id,SUM(si.quantity) AS quantity,SUM(si.line_total) AS revenue,
-           SUM(si.line_cost) AS cost
+      `WITH movements AS (
+         SELECT si.product_id, SUM(si.quantity) AS quantity,
+           SUM(si.line_total) AS revenue, SUM(si.line_cost) AS cost
          FROM aza_app.sale_items si JOIN aza_app.sales s ON s.id=si.sale_id
          WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY si.product_id
-       ), returned AS (
-         SELECT r.product_id,SUM(r.quantity) AS quantity,SUM(r.amount) AS revenue,
-           SUM(r.cost_amount) AS cost
+         UNION ALL
+         SELECT r.product_id, -SUM(r.quantity), -SUM(r.amount), -SUM(r.cost_amount)
          FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
          WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY r.product_id
+       ), net AS (
+         SELECT product_id,SUM(quantity) AS quantity,SUM(revenue) AS revenue,SUM(cost) AS cost
+         FROM movements GROUP BY product_id
        )
        SELECT c.id AS category_id,c.name_ar,
-         SUM(COALESCE(s.quantity,0)-COALESCE(r.quantity,0)) AS quantity,
-         SUM(COALESCE(s.revenue,0)-COALESCE(r.revenue,0)) AS revenue,
-         SUM(COALESCE(s.cost,0)-COALESCE(r.cost,0)) AS cost,
-         SUM((COALESCE(s.revenue,0)-COALESCE(r.revenue,0))-
-             (COALESCE(s.cost,0)-COALESCE(r.cost,0))) AS profit
-       FROM sold x FULL OUTER JOIN returned r ON r.product_id=x.product_id
-       JOIN aza_app.products p ON p.id=COALESCE(x.product_id,r.product_id)
+         SUM(net.quantity) AS quantity,SUM(net.revenue) AS revenue,
+         SUM(net.cost) AS cost,SUM(net.revenue-net.cost) AS profit
+       FROM net JOIN aza_app.products p ON p.id=net.product_id
        LEFT JOIN aza_app.categories c ON c.id=p.category_id
-       LEFT JOIN sold s ON s.product_id=p.id
        GROUP BY c.id,c.name_ar ORDER BY revenue DESC`,
       [from, to]
     );
