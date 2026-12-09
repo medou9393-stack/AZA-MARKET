@@ -18,7 +18,7 @@ async function main() {
       }
       const user = {
         id: records.size + 1, name: input.name, email: input.email, phone: input.phone,
-        role: input.role, address: input.address, balance: 0, active: true,
+        role: input.role || 'customer', address: input.address, balance: 0, active: true,
         password_hash: input.passwordHash
       };
       records.set(input.email, user);
