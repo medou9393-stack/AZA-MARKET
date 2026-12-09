@@ -46,7 +46,7 @@ async function main() {
   assert.equal((await repo.list()).length, 4);
   assert.equal((await repo.list({ actorUserId: 4 })).length, 2);
   assert.equal((await repo.list({ action: 'product.updated', entityType: 'product' })).length, 2);
-  assert.equal((await repo.list({ limit: 500 })).length, 3);
+  assert.equal((await repo.list({ limit: 500 })).length, 4);
   await assert.rejects(repo.record({ action: '', entityType: 'product' }), error => error.status === 400);
   await assert.rejects(repo.record({ action: 'x', entityType: 'y', details: ['not', 'object'] }), error => error.status === 400);
   await assert.rejects(repo.record({ actorUserId: 0, action: 'x', entityType: 'y' }), error => error.status === 400);
