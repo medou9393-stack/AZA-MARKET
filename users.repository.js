@@ -37,6 +37,38 @@ function createUsersRepository(database) {
     });
   }
 
+  async function createUserWithSession({ name, email, phone, passwordHash, address = '', tokenHash, csrfToken, expiresAt } = {}) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhone = String(phone || '').trim();
+    const cleanAddress = String(address || '').trim();
+    if (cleanName.length < 2 || cleanName.length > 120) throw new TypeError('A valid user name is required');
+    const emailParts = cleanEmail.split('@');
+    if (emailParts.length !== 2 || !emailParts[0] || !emailParts[1].includes('.') || [...cleanEmail].some(char => char.charCodeAt(0) <= 32) || cleanEmail.length > 254) throw new TypeError('A valid email is required');
+    if (!cleanPhone || cleanPhone.length > 32) throw new TypeError('A valid phone is required');
+    if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
+    if (cleanAddress.length > 1000) throw new TypeError('Address is too long');
+    if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(tokenHash)) throw new TypeError('A SHA-256 session token hash is required');
+    if (typeof csrfToken !== 'string' || csrfToken.length < 24 || csrfToken.length > 256) throw new TypeError('A CSRF token is required');
+    const expiry = new Date(expiresAt);
+    if (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()) throw new TypeError('A future session expiry is required');
+    return database.transaction(async tx => {
+      const user = await tx.one(
+        "INSERT INTO aza_app.users (name,email,phone,password_hash,role,address) VALUES ($1,$2,$3,$4,'customer',$5) RETURNING id,name,email,phone,role,address,balance,active,created_at",
+        [cleanName, cleanEmail, cleanPhone, passwordHash, cleanAddress]
+      );
+      const session = await tx.one(
+        'INSERT INTO aza_app.sessions (token_hash,csrf_token,user_id,expires_at) VALUES ($1,$2,$3,$4) RETURNING token_hash,user_id,expires_at,created_at',
+        [tokenHash.toLowerCase(), csrfToken, user.id, expiry.toISOString()]
+      );
+      await audit.recordInTransaction(tx, {
+        actorUserId: user.id, action: 'user.created', entityType: 'user', entityId: user.id,
+        details: { role: 'customer', sessionCreated: true }
+      });
+      return { user, session };
+    });
+  }
+
   async function getUserByEmail(email) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail) return null;
@@ -99,6 +131,25 @@ function createUsersRepository(database) {
     });
   }
 
+  async function updatePasswordHashAndRevokeSessions(id, passwordHash, actorUserId = null) {
+    const userId = Number(id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) throw new TypeError('A valid user ID is required');
+    if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
+    return database.transaction(async tx => {
+      const result = await tx.query(
+        'UPDATE aza_app.users SET password_hash=$2 WHERE id=$1 AND active=TRUE',
+        [userId, passwordHash]
+      );
+      if (result.rowCount !== 1) return false;
+      await tx.query('DELETE FROM aza_app.sessions WHERE user_id=$1', [userId]);
+      await audit.recordInTransaction(tx, {
+        actorUserId: actorUserId ?? userId, action: 'user.password_changed',
+        entityType: 'user', entityId: userId, details: { passwordChanged: true, sessionsRevoked: true }
+      });
+      return true;
+    });
+  }
+
   async function createSession({ tokenHash, csrfToken, userId = null, expiresAt } = {}) {
     if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(tokenHash)) throw new TypeError('A SHA-256 session token hash is required');
     if (typeof csrfToken !== 'string' || csrfToken.length < 24 || csrfToken.length > 256) throw new TypeError('A CSRF token is required');
@@ -155,7 +206,7 @@ function createUsersRepository(database) {
   }
 
   return Object.freeze({
-    createUser, getUserByEmail, getUserById, updateProfile, updatePasswordHash,
+    createUser, createUserWithSession, getUserByEmail, getUserById, updateProfile, updatePasswordHash, updatePasswordHashAndRevokeSessions,
     createSession, getSession, deleteSession, deleteUserSessions, deleteOtherUserSessions, deleteExpiredSessions
   });
 }
