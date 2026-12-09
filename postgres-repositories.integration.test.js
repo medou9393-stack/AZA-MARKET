@@ -5,12 +5,15 @@ const { Pool } = require('pg');
 const { createPostgresDatabase } = require('./postgres');
 const { createSalesRepository } = require('./sales.repository');
 const { createCustomerPaymentsRepository } = require('./customer-payments.repository');
+const { createUsersRepository } = require('./users.repository');
+const { createAuthService } = require('./auth-service');
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for PostgreSQL integration tests');
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
   const database = createPostgresDatabase(pool);
   let userId = null;
+  let authUserId = null;
   let productId = null;
   let receiptNumber = 'CI-SALE-' + Date.now();
   try {
@@ -58,10 +61,39 @@ async function main() {
     assert.equal(Number(balance.balance), 30);
     assert.equal((await accounts.listPayments(userId)).length, 1);
 
-    console.log('PASS real PostgreSQL sales, returns and customer payments integration');
+    const users = createUsersRepository(database);
+    const auth = createAuthService({ users });
+    const registered = await auth.register({
+      name: 'CI Auth Customer',
+      email: 'ci-auth-' + Date.now() + '@example.test',
+      phone: '+212600000001',
+      password: 'CI secure password 123'
+    });
+    assert.equal(registered.ok, true);
+    authUserId = Number(registered.user.id);
+    assert.equal(registered.user.role, 'customer');
+    assert.equal(Object.hasOwn(registered.user, 'password_hash'), false);
+    const authenticated = await auth.login({
+      email: registered.user.email,
+      password: 'CI secure password 123'
+    });
+    assert.equal(authenticated.ok, true);
+    const session = await auth.resolveSession(authenticated.session.token);
+    assert.equal(Number(session.user.id), authUserId);
+    assert.equal(session.csrfToken, authenticated.session.csrfToken);
+    assert.equal(await auth.changePassword(authUserId, 'CI secure password 123', 'CI changed password 456'), true);
+    assert.equal((await auth.login({
+      email: registered.user.email,
+      password: 'CI changed password 456'
+    })).ok, true);
+    assert.equal(await auth.logout(authenticated.session.token), true);
+    assert.equal(await auth.resolveSession(authenticated.session.token), null);
+
+    console.log('PASS real PostgreSQL sales, returns, customer payments and auth integration');
   } finally {
     if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
     if (userId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [userId]);
+    if (authUserId !== null) await database.query('DELETE FROM aza_app.users WHERE id=$1', [authUserId]);
     if (productId !== null) await database.query('DELETE FROM aza_app.products WHERE id=$1', [productId]);
     await pool.end();
   }
