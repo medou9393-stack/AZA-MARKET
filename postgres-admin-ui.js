@@ -9,7 +9,7 @@ function createPostgresAdminUiRouter({ express, requireStaff } = {}) {
   router.get('/admin/pg', requireStaff, (req, res) => {
     const isAdmin = req.user?.role === 'admin';
     const staffTabs = [['notifications','الإشعارات (' + Number(res.locals?.unreadNotifications || 0) + ')'],['cash','صندوق الكاشير'],['pos','نقطة البيع POS'],['orders','الطلبات'],['scanner','ماسح QR وتسليم الطلبات'],['sales','المبيعات'],['movements','حركات المخزون']];
-    const adminTabs = [['employees','الموظفون والصلاحيات'],['audit','سجل نشاط الموظفين'],['inventory','الجرد ومراقبة المخزون'],['products','المنتجات'],['categories','الفئات'],['suppliers','الموردون'],['purchases','المشتريات'],['customers','العملاء'],['expenses','المصاريف'],['summary','ملخص الأرباح'],['daily','المبيعات اليومية'],['top-products','أفضل المنتجات'],['by-category','المبيعات حسب الفئة']];
+    const adminTabs = [['settings','إعدادات المتجر'],['employees','الموظفون والصلاحيات'],['audit','سجل نشاط الموظفين'],['inventory','الجرد ومراقبة المخزون'],['products','المنتجات'],['categories','الفئات'],['suppliers','الموردون'],['purchases','المشتريات'],['customers','العملاء'],['expenses','المصاريف'],['summary','ملخص الأرباح'],['daily','المبيعات اليومية'],['top-products','أفضل المنتجات'],['by-category','المبيعات حسب الفئة']];
     const tabPermission = { cash:'cash', pos:'pos', orders:'orders', scanner:'scanner', sales:'pos', movements:'inventory.read', inventory:'inventory.read', products:'products.manage', categories:'categories.manage', suppliers:'suppliers.manage', purchases:'purchases.manage', customers:'customers.manage', expenses:'expenses.manage', summary:'reports.view', daily:'reports.view', 'top-products':'reports.view', 'by-category':'reports.view' };
     const tabs = [...staffTabs, ...adminTabs]
       .filter(([id]) => id === 'notifications' || isAdmin || Boolean(tabPermission[id] && req.user?.permissions?.includes(tabPermission[id])))
@@ -26,7 +26,7 @@ body{background:#080d0b;color:#e8f0eb;font-family:Arial,sans-serif}.pg-wrap{max-
 const canAdjustInventory=${Boolean(canAdjustInventory)};
 (function(){
 const views={
-audit:{title:'سجل نشاط الموظفين',url:'/admin/api/audit',headers:['الموظف','العملية','نوع العنصر','رقم العنصر','التفاصيل','التاريخ'],keys:['actor_name','action','entity_type','entity_id','details','created_at'],filter:'q'},\nnotifications:{title:'مركز الإشعارات',url:'/admin/api/notifications',headers:['العنوان','التفاصيل','النوع','الحالة','التاريخ','إجراء'],keys:['title','message','type','read','created_at']},
+settings:{title:'إعدادات المتجر',url:'/admin/api/settings',settings:true},\naudit:{title:'سجل نشاط الموظفين',url:'/admin/api/audit',headers:['الموظف','العملية','نوع العنصر','رقم العنصر','التفاصيل','التاريخ'],keys:['actor_name','action','entity_type','entity_id','details','created_at'],filter:'q'},\nnotifications:{title:'مركز الإشعارات',url:'/admin/api/notifications',headers:['العنوان','التفاصيل','النوع','الحالة','التاريخ','إجراء'],keys:['title','message','type','read','created_at']},
 employees:{title:'الموظفون والصلاحيات',url:'/admin/api/employees',headers:['الموظف','البريد الإلكتروني','الهاتف','الدور','الصلاحيات','الحالة','إجراء'],keys:['name','email','phone','role','permissions','active']},
 
 orders:{title:'الطلبات',url:'/admin/api/orders',headers:['رقم الطلب','العميل','الحالة','الإجمالي','التاريخ'],keys:['order_number','customer_name','status','total','created_at'],filter:'status'},
@@ -55,7 +55,7 @@ suppliers:{title:'إضافة مورد',url:'/admin/api/suppliers',fields:[['name
 purchases:{title:'إنشاء مسودة مشتريات',url:'/admin/api/purchases',fields:[['supplierId','رقم المورد','number',true],['reference','مرجع الفاتورة','text',true],['itemsJson','بنود الفاتورة (JSON)','textarea',true],['notes','ملاحظات','textarea'],['status','الحالة: draft فقط','text',true]]},
 employees:{title:'إضافة موظف',url:'/admin/api/employees',fields:[['name','الاسم الكامل','text',true],['email','البريد الإلكتروني','email',true],['phone','الهاتف','tel',true],['role','الدور (staff أو admin)','text',true],['permissions','الصلاحيات: cash للصندوق، pos للكاشير، orders للطلبات، scanner لمسح QR، inventory.read لعرض المخزون، inventory.adjust لتعديله، products.manage للمنتجات، categories.manage للفئات، suppliers.manage للموردين، purchases.manage للمشتريات، customers.manage للعملاء، expenses.manage للمصاريف، reports.view للتقارير؛ اترك الحقل فارغاً لمنع جميع الصلاحيات','textarea',false],['password','كلمة مرور أولية (12 حرفاً على الأقل)','password',true]]},\nexpenses:{title:'إضافة مصروف',url:'/admin/api/expenses',fields:[['title','وصف المصروف','text',true],['category','التصنيف','text'],['amount','المبلغ بالدرهم','number',true],['expense_date','التاريخ','date'],['notes','ملاحظات','text']]}
 };
-if(createButton)createButton.hidden=!createViews[current];
+if(createButton)createButton.hidden=!createViews[current]||current==='settings';
 function buildEditor(item=null){
 const config=editorOverride||createViews[current];if(!config||!createButton)return;
 editingId=item?.id??null;editorTitle.textContent=editingId?'تعديل '+config.title.replace('إضافة ','') : config.title;editorFields.replaceChildren();editorError.textContent='';
@@ -167,14 +167,31 @@ const title=document.getElementById('pg-title'),head=document.getElementById('pg
 function addCell(row,value){const td=document.createElement('td');td.textContent=value==null?'—':String(value);row.append(td)}
 async function load(){
 const view=views[current];title.textContent=view.title;status.textContent=view.scanner?'جاهز لمسح QR':'جارٍ تحميل البيانات…';rows.replaceChildren();head.replaceChildren();metrics.replaceChildren();
-const scannerPanel=document.getElementById('pg-scanner');scannerPanel.hidden=!view.scanner;const cashPanel=document.getElementById('pg-cash');cashPanel.hidden=current!=='cash';const posPanel=document.getElementById('pg-pos');posPanel.hidden=current!=='pos';document.querySelector('table').hidden=current==='pos'||current==='cash'||Boolean(view.scanner);document.getElementById('pg-pos-receipt').hidden=true;document.getElementById('pg-search').hidden=Boolean(view.scanner)||current==='pos'||current==='cash';document.getElementById('pg-refresh').hidden=Boolean(view.scanner)||current==='pos'||current==='cash';if(view.scanner||current==='pos'||current==='cash'){if(current==='pos')renderPosCart();if(current==='cash')loadCashRegister();return;}
+const scannerPanel=document.getElementById('pg-scanner');scannerPanel.hidden=!view.scanner;const cashPanel=document.getElementById('pg-cash');cashPanel.hidden=current!=='cash';const posPanel=document.getElementById('pg-pos');posPanel.hidden=current!=='pos';document.querySelector('table').hidden=current==='pos'||current==='cash'||current==='settings'||Boolean(view.scanner);document.getElementById('pg-pos-receipt').hidden=true;document.getElementById('pg-search').hidden=Boolean(view.scanner)||current==='pos'||current==='cash'||current==='settings';document.getElementById('pg-refresh').hidden=Boolean(view.scanner)||current==='pos'||current==='cash';if(view.scanner||current==='pos'||current==='cash'){if(current==='pos')renderPosCart();if(current==='cash')loadCashRegister();return;}
 if(view.headers){const header=document.createElement('tr');view.headers.forEach(label=>{const th=document.createElement('th');th.textContent=label;header.append(th)});if(['products','categories','suppliers','purchases','employees','inventory'].includes(current)){const th=document.createElement('th');th.textContent='إجراء';header.append(th)}head.append(header)}
 try{
 const url=new URL(view.url,location.origin),query=search.value.trim();if(query&&view.filter)url.searchParams.set(view.filter,query);
 const response=await fetch(url,{headers:{Accept:'application/json'}}),payload=await response.json();
 if(!response.ok)throw new Error(payload.error||'تعذر تحميل البيانات');
 const data=payload.data;
-if(view.metrics&&data&&typeof data==='object'&&!Array.isArray(data)){
+if(view.settings&&data&&typeof data==='object'){
+ const form=document.createElement('form');form.className='pos-box';form.style.display='grid';form.style.gap='12px';form.style.maxWidth='760px';
+ const fields=[
+  ['store_name','اسم المتجر','text',data.store_name,true],
+  ['store_phone','هاتف المتجر','tel',data.store_phone,false],
+  ['store_address','عنوان المتجر','text',data.store_address,false],
+  ['invoice_footer','النص أسفل الفاتورة','text',data.invoice_footer,false],
+  ['delivery_fee_per_600','مصاريف التوصيل لكل 600 درهم من السلة','number',data.delivery_fee_per_600,true],
+  ['free_delivery_threshold','عتبة التوصيل المجاني (اتركها فارغة لتعطيلها)','number',data.free_delivery_threshold??'',false],
+  ['default_low_stock_threshold','الحد الافتراضي لتنبيه المخزون','number',data.default_low_stock_threshold,true]
+ ];
+ fields.forEach(([name,label,type,value,required])=>{const wrap=document.createElement('label');wrap.textContent=label;wrap.style.display='grid';wrap.style.gap='6px';const input=document.createElement('input');input.name=name;input.type=type;input.value=value??'';input.required=required;if(type==='number'){input.min='0';input.step=name==='default_low_stock_threshold'?'0.001':'0.01'}input.style.padding='10px';input.style.background='#080d0b';input.style.color='#fff';input.style.border='1px solid #405647';input.style.borderRadius='8px';wrap.append(input);form.append(wrap)});
+ [['delivery_enabled','تفعيل التوصيل',data.delivery_enabled],['pickup_enabled','تفعيل الاستلام من المتجر',data.pickup_enabled]].forEach(([name,label,checked])=>{const wrap=document.createElement('label');const input=document.createElement('input');input.type='checkbox';input.name=name;input.checked=Boolean(checked);wrap.append(input,document.createTextNode(' '+label));form.append(wrap)});
+ const save=document.createElement('button');save.type='submit';save.textContent='حفظ إعدادات المتجر';save.className='pos-action';form.append(save);
+ const updated=document.createElement('small');updated.textContent=data.updated_at?'آخر تحديث: '+new Date(data.updated_at).toLocaleString('ar-MA'):'الإعدادات الافتراضية';form.append(updated);
+ form.addEventListener('submit',async event=>{event.preventDefault();const payload={};new FormData(form).forEach((value,key)=>payload[key]=value);payload.delivery_fee_per_600=Number(payload.delivery_fee_per_600);payload.free_delivery_threshold=payload.free_delivery_threshold===''?null:Number(payload.free_delivery_threshold);payload.default_low_stock_threshold=Number(payload.default_low_stock_threshold);payload.delivery_enabled=form.elements.delivery_enabled.checked;payload.pickup_enabled=form.elements.pickup_enabled.checked;save.disabled=true;status.textContent='جارٍ حفظ إعدادات المتجر…';try{const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'',response=await fetch('/admin/api/settings',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','x-csrf-token':csrf},body:JSON.stringify(payload)}),result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'تعذر حفظ الإعدادات');status.textContent='تم حفظ الإعدادات بنجاح';await load()}catch(error){status.textContent=error.message;save.disabled=false}});
+ metrics.append(form);currentRows=[];status.textContent='تقدر تبدل إعدادات المتجر وتحفظها من هنا';
+}else if(view.metrics&&data&&typeof data==='object'&&!Array.isArray(data)){
 const labels={revenue:'المبيعات',returns:'المرتجعات',cogs:'تكلفة البضاعة',gross_profit:'الربح الإجمالي',expenses:'المصاريف',net_profit:'صافي الربح',sales_count:'عدد عمليات البيع',expense_count:'عدد المصاريف',average_sale:'متوسط البيع'};
 Object.entries(labels).forEach(([key,label])=>{const card=document.createElement('div');card.className='pg-metric';card.textContent=label+': '+(data[key]??0)+(key.includes('count')?'':' د.م.');metrics.append(card)});status.textContent='تم تحميل الملخص';
 }else{
