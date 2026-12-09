@@ -38,6 +38,29 @@ function createPostgresOperationsRouter({
 
   // Employee accounts retain the existing admin/staff role model.
   adminGet('/admin/api/employees', async (req, res) => send(res, await users.listStaff({ query: req.query.q || '', limit: req.query.limit })));
+  adminGet('/admin/api/employees/:id/sessions', async (req, res) => {
+    const employee = await users.getUserById(req.params.id);
+    if (!employee || !['staff','admin'].includes(employee.role)) return res.status(404).json({ ok: false, error: 'الموظف غير موجود' });
+    return send(res, await authService.listUserSessions(employee.id, req.session?.rawToken));
+  });
+  adminPost('/admin/api/employees/:id/sessions/revoke', async (req, res) => {
+    const employee = await users.getUserById(req.params.id);
+    if (!employee || !['staff','admin'].includes(employee.role)) return res.status(404).json({ ok: false, error: 'الموظف غير موجود' });
+    const result = await authService.revokeAllSessions(employee.id, req.user.id);
+    await audit.record({ actorUserId: req.user.id, action: 'staff.sessions_revoked', entityType: 'user', entityId: employee.id, details: result });
+    return send(res, result);
+  });
+  adminPost('/admin/api/employees/:id/password', async (req, res) => {
+    try {
+      const result = await authService.adminResetPassword(req.params.id, req.body?.newPassword, req.user.id);
+      if (!result.changed) return res.status(404).json({ ok: false, error: 'الموظف غير موجود أو غير نشط' });
+      await audit.record({ actorUserId: req.user.id, action: 'staff.password_reset', entityType: 'user', entityId: req.params.id, details: { sessionsRevoked: true } });
+      return send(res, result);
+    } catch (error) {
+      if (error instanceof TypeError) return res.status(400).json({ ok: false, error: error.message });
+      throw error;
+    }
+  });
   adminPost('/admin/api/employees', async (req, res) => {
     try {
       const data = await authService.createStaff({ ...(req.body || {}), actorUserId: req.user.id });
