@@ -104,7 +104,122 @@ async function main() {
     );
     assert.equal(afterLogout.rowCount, 0, 'logout revokes the PostgreSQL guest session');
 
-    console.log('PASS real Express + PostgreSQL runtime integration (health, readiness, guest session, storefront settings, CSRF, logout)');
+    // Exercise real customer registration and login through Express and PostgreSQL.
+    const registerPage = await request(base, '/register');
+    assert.equal(registerPage.status, 200);
+    const registerCookie = registerPage.headers.get('set-cookie')?.split(';')[0] || '';
+    assert.match(registerCookie, /^aza_session=/);
+    const registerToken = decodeURIComponent(registerCookie.slice('aza_session='.length));
+    const registerHash = sha256(registerToken);
+    const registerSession = await managed.pool.query(
+      'SELECT csrf_token,user_id FROM aza_app.sessions WHERE token_hash=$1',
+      [registerHash]
+    );
+    assert.equal(registerSession.rowCount, 1, 'registration starts from a persisted guest session');
+    assert.equal(registerSession.rows[0].user_id, null);
+    const registrationCsrf = registerSession.rows[0].csrf_token;
+    const email = 'ci-customer-' + require('node:crypto').randomUUID() + '@example.com';
+    const password = 'CI-customer-password-2026';
+    const registrationBody = new URLSearchParams({
+      name: 'CI Customer',
+      email,
+      phone: '0612345678',
+      address: 'Agadir',
+      password
+    });
+    const registered = await request(base, '/register', {
+      method: 'POST',
+      headers: {
+        Cookie: registerCookie,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRF-Token': registrationCsrf
+      },
+      body: registrationBody.toString()
+    });
+    assert.equal(registered.status, 302, 'valid customer registration succeeds');
+    assert.equal(registered.headers.get('location'), '/account');
+    const customerCookie = registered.headers.get('set-cookie')?.split(';')[0] || '';
+    assert.match(customerCookie, /^aza_session=/);
+    assert.match(registered.headers.get('set-cookie') || '', /HttpOnly/i);
+    assert.match(registered.headers.get('set-cookie') || '', /SameSite=Lax/i);
+    assert.match(registered.headers.get('set-cookie') || '', /Secure/i);
+    const customerToken = decodeURIComponent(customerCookie.slice('aza_session='.length));
+    const customerHash = sha256(customerToken);
+    assert.notEqual(customerHash, registerHash, 'registration rotates the guest session token');
+
+    const customerRow = await managed.pool.query(
+      'SELECT id,name,email,phone,role,password_hash FROM aza_app.users WHERE lower(email)=lower($1)',
+      [email]
+    );
+    assert.equal(customerRow.rowCount, 1, 'customer is persisted');
+    assert.equal(customerRow.rows[0].role, 'customer');
+    assert.equal(customerRow.rows[0].name, 'CI Customer');
+    assert.notEqual(customerRow.rows[0].password_hash, password, 'password is never stored in plaintext');
+    assert.match(customerRow.rows[0].password_hash, /^[a-f0-9]{32}:[a-f0-9]{128}$/i);
+
+    const registeredSession = await managed.pool.query(
+      'SELECT user_id,csrf_token,expires_at FROM aza_app.sessions WHERE token_hash=$1',
+      [customerHash]
+    );
+    assert.equal(registeredSession.rowCount, 1, 'authenticated customer session is persisted');
+    assert.equal(Number(registeredSession.rows[0].user_id), Number(customerRow.rows[0].id));
+    assert.ok(new Date(registeredSession.rows[0].expires_at).getTime() > Date.now());
+    const guestAfterRegister = await managed.pool.query(
+      'SELECT 1 FROM aza_app.sessions WHERE token_hash=$1',
+      [registerHash]
+    );
+    assert.equal(guestAfterRegister.rowCount, 0, 'registration revokes the previous guest session');
+
+    const resolvedCustomer = await runtime.authService.resolveSession(customerToken);
+    assert.equal(Number(resolvedCustomer.user.id), Number(customerRow.rows[0].id));
+    assert.equal(resolvedCustomer.user.email, email);
+    assert.equal(resolvedCustomer.user.role, 'customer');
+
+    const badLogin = await request(base, '/login', {
+      method: 'POST',
+      headers: {
+        Cookie: customerCookie,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRF-Token': registeredSession.rows[0].csrf_token
+      },
+      body: new URLSearchParams({ email, password: 'incorrect-password' }).toString()
+    });
+    assert.equal(badLogin.status, 401, 'invalid customer credentials are rejected');
+
+    const login = await request(base, '/login', {
+      method: 'POST',
+      headers: {
+        Cookie: customerCookie,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRF-Token': registeredSession.rows[0].csrf_token
+      },
+      body: new URLSearchParams({ email: email.toUpperCase(), password, next: '/account' }).toString()
+    });
+    assert.equal(login.status, 302, 'valid customer login succeeds');
+    assert.equal(login.headers.get('location'), '/account');
+    const loginCookie = login.headers.get('set-cookie')?.split(';')[0] || '';
+    assert.match(loginCookie, /^aza_session=/);
+    assert.match(login.headers.get('set-cookie') || '', /HttpOnly/i);
+    assert.match(login.headers.get('set-cookie') || '', /SameSite=Lax/i);
+    assert.match(login.headers.get('set-cookie') || '', /Secure/i);
+    const loginToken = decodeURIComponent(loginCookie.slice('aza_session='.length));
+    const loginHash = sha256(loginToken);
+    assert.notEqual(loginHash, customerHash, 'login rotates the session token');
+    const loginSession = await managed.pool.query(
+      'SELECT user_id FROM aza_app.sessions WHERE token_hash=$1',
+      [loginHash]
+    );
+    assert.equal(loginSession.rowCount, 1, 'login creates a persisted authenticated session');
+    assert.equal(Number(loginSession.rows[0].user_id), Number(customerRow.rows[0].id));
+    const previousLoginSession = await managed.pool.query(
+      'SELECT 1 FROM aza_app.sessions WHERE token_hash=$1',
+      [customerHash]
+    );
+    assert.equal(previousLoginSession.rowCount, 0, 'login revokes the prior session');
+    const resolvedLogin = await runtime.authService.resolveSession(loginToken);
+    assert.equal(Number(resolvedLogin.user.id), Number(customerRow.rows[0].id));
+
+    console.log('PASS real Express + PostgreSQL runtime integration (health, readiness, settings, CSRF, guest logout, customer registration, password hashing, login, session rotation and revocation)');
   } finally {
     await new Promise(resolve => server.close(resolve));
     await managed.close();
