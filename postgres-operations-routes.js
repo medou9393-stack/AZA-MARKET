@@ -31,6 +31,14 @@ function createPostgresOperationsRouter({
     active: req.query.active === 'true' ? true : req.query.active === 'false' ? false : null,
     limit: req.query.limit
   })));
+  adminGet('/admin/api/products/:id', async (req, res) => {
+    const product = await catalog.getProduct(req.params.id);
+    if (!product) return res.status(404).json({ ok: false, error: 'Product not found' });
+    return send(res, product);
+  });
+  adminGet('/admin/api/categories', async (req, res) => send(res, await catalog.listCategories({
+    includeInactive: req.query.include_inactive !== 'false'
+  })));
   adminPost('/admin/api/products', async (req, res) => send(res, await catalog.createProduct({ ...(req.body || {}), ...actor(req) }), 201));
   adminPost('/admin/api/products/:id', async (req, res) => send(res, await catalog.updateProduct(req.params.id, { ...(req.body || {}), ...actor(req) })));
   adminPost('/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true, actor(req))));
