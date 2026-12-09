@@ -82,6 +82,17 @@ async function main() {
   response = await invoke(router, 'GET /admin/api/orders/:id', { user: staff, params: { id: '12' } });
   assert.equal(calls.at(-1)[1], 'getAdminOrder');
 
+  response = await invoke(router, 'GET /admin/api/inventory/levels', { user: staff, query: { low_stock_only: 'true' } });
+  assert.equal(calls.at(-1)[1], 'listStockLevels');
+  assert.equal(calls.at(-1)[2].lowStockOnly, true);
+
+  response = await invoke(router, 'POST /admin/api/inventory/:id/adjust', {
+    user: admin, params: { id: '1' }, body: { countedStock: 7.5, note: 'جرد فعلي' }
+  });
+  assert.equal(calls.at(-1)[1], 'adjustStockCount');
+  assert.equal(calls.at(-1)[2], '1');
+  assert.equal(calls.at(-1)[3].actorUserId, admin.id);
+
   response = await invoke(router, 'GET /admin/api/inventory/movements', { user: staff, query: { product_id: '1' } });
   assert.equal(calls.at(-1)[1], 'listMovements');
 
@@ -108,6 +119,13 @@ async function main() {
 
   response = await invoke(router, 'GET /admin/api/purchases/:id', { user: admin, params: { id: '8' } });
   assert.equal(calls.at(-1)[1], 'getPurchase');
+
+  const beforeStockAdjustment = calls.length;
+  response = await invoke(router, 'POST /admin/api/inventory/:id/adjust', {
+    user: staff, params: { id: '1' }, body: { countedStock: 10, note: 'محاولة موظف' }
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, beforeStockAdjustment, 'staff cannot alter stock counts');
 
   response = await invoke(router, 'POST /admin/api/purchases', {
     user: admin, body: { supplierId: 1, reference: 'PO-1', items: [{ productId: 1, quantity: 3, unitCost: 4 }] }
