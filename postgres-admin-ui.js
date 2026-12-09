@@ -9,7 +9,7 @@ function createPostgresAdminUiRouter({ express, requireStaff } = {}) {
   router.get('/admin/pg', requireStaff, (req, res) => {
     const isAdmin = req.user?.role === 'admin';
     const staffTabs = [['cash','صندوق الكاشير'],['pos','نقطة البيع POS'],['orders','الطلبات'],['scanner','ماسح QR وتسليم الطلبات'],['sales','المبيعات'],['movements','حركات المخزون']];
-    const adminTabs = [['employees','الموظفون والصلاحيات'],['inventory','الجرد ومراقبة المخزون'],['products','المنتجات'],['categories','الفئات'],['suppliers','الموردون'],['purchases','المشتريات'],['customers','العملاء'],['expenses','المصاريف'],['summary','ملخص الأرباح'],['daily','المبيعات اليومية'],['top-products','أفضل المنتجات'],['by-category','المبيعات حسب الفئة']];
+    const adminTabs = [['employees','الموظفون والصلاحيات'],['audit','سجل نشاط الموظفين'],['inventory','الجرد ومراقبة المخزون'],['products','المنتجات'],['categories','الفئات'],['suppliers','الموردون'],['purchases','المشتريات'],['customers','العملاء'],['expenses','المصاريف'],['summary','ملخص الأرباح'],['daily','المبيعات اليومية'],['top-products','أفضل المنتجات'],['by-category','المبيعات حسب الفئة']];
     const tabs = [...staffTabs, ...(isAdmin ? adminTabs : [])]
       .map(([id,label], index) => '<button type="button" data-view="' + id + '" aria-selected="' + (index === 0) + '">' + label + '</button>')
       .join('');
@@ -22,6 +22,7 @@ body{background:#080d0b;color:#e8f0eb;font-family:Arial,sans-serif}.pg-wrap{max-
 <script>
 (function(){
 const views={
+audit:{title:'سجل نشاط الموظفين',url:'/admin/api/audit',headers:['الموظف','العملية','نوع العنصر','رقم العنصر','التفاصيل','التاريخ'],keys:['actor_name','action','entity_type','entity_id','details','created_at'],filter:'q'},
 employees:{title:'الموظفون والصلاحيات',url:'/admin/api/employees',headers:['الموظف','البريد الإلكتروني','الهاتف','الدور','الحالة','إجراء'],keys:['name','email','phone','role','active']},
 
 orders:{title:'الطلبات',url:'/admin/api/orders',headers:['رقم الطلب','العميل','الحالة','الإجمالي','التاريخ'],keys:['order_number','customer_name','status','total','created_at'],filter:'status'},
