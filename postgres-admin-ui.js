@@ -10,7 +10,9 @@ function createPostgresAdminUiRouter({ express, requireStaff } = {}) {
     const isAdmin = req.user?.role === 'admin';
     const staffTabs = [['cash','صندوق الكاشير'],['pos','نقطة البيع POS'],['orders','الطلبات'],['scanner','ماسح QR وتسليم الطلبات'],['sales','المبيعات'],['movements','حركات المخزون']];
     const adminTabs = [['employees','الموظفون والصلاحيات'],['audit','سجل نشاط الموظفين'],['inventory','الجرد ومراقبة المخزون'],['products','المنتجات'],['categories','الفئات'],['suppliers','الموردون'],['purchases','المشتريات'],['customers','العملاء'],['expenses','المصاريف'],['summary','ملخص الأرباح'],['daily','المبيعات اليومية'],['top-products','أفضل المنتجات'],['by-category','المبيعات حسب الفئة']];
-    const tabs = [...staffTabs, ...(isAdmin ? adminTabs : [])]
+    const tabPermission = { cash:'cash', pos:'pos', orders:'orders', scanner:'scanner', sales:'pos', movements:'inventory.read', inventory:'inventory.read', products:'products.manage', categories:'categories.manage', suppliers:'suppliers.manage', purchases:'purchases.manage', customers:'customers.manage', expenses:'expenses.manage', summary:'reports.view', daily:'reports.view', 'top-products':'reports.view', 'by-category':'reports.view' };
+    const tabs = [...staffTabs, ...adminTabs]
+      .filter(([id]) => isAdmin || Boolean(tabPermission[id] && req.user?.permissions?.includes(tabPermission[id])))
       .map(([id,label], index) => '<button type="button" data-view="' + id + '" aria-selected="' + (index === 0) + '">' + label + '</button>')
       .join('');
     res.status(200).type('html').send(`<!doctype html>
@@ -23,7 +25,7 @@ body{background:#080d0b;color:#e8f0eb;font-family:Arial,sans-serif}.pg-wrap{max-
 (function(){
 const views={
 audit:{title:'سجل نشاط الموظفين',url:'/admin/api/audit',headers:['الموظف','العملية','نوع العنصر','رقم العنصر','التفاصيل','التاريخ'],keys:['actor_name','action','entity_type','entity_id','details','created_at'],filter:'q'},
-employees:{title:'الموظفون والصلاحيات',url:'/admin/api/employees',headers:['الموظف','البريد الإلكتروني','الهاتف','الدور','الحالة','إجراء'],keys:['name','email','phone','role','active']},
+employees:{title:'الموظفون والصلاحيات',url:'/admin/api/employees',headers:['الموظف','البريد الإلكتروني','الهاتف','الدور','الصلاحيات','الحالة','إجراء'],keys:['name','email','phone','role','permissions','active']},
 
 orders:{title:'الطلبات',url:'/admin/api/orders',headers:['رقم الطلب','العميل','الحالة','الإجمالي','التاريخ'],keys:['order_number','customer_name','status','total','created_at'],filter:'status'},
 scanner:{title:'ماسح QR وتسليم الطلبات',scanner:true},
@@ -42,20 +44,20 @@ daily:{title:'المبيعات اليومية',url:'/admin/api/reports/daily',he
 'top-products':{title:'أفضل المنتجات',url:'/admin/api/reports/top-products',headers:['المنتج','الكمية','المبيعات','التكلفة','الربح'],keys:['name_snapshot','quantity','revenue','cost','profit']},
 'by-category':{title:'المبيعات حسب الفئة',url:'/admin/api/reports/categories',headers:['الفئة','الكمية','المبيعات','التكلفة','الربح'],keys:['name_ar','quantity','revenue','cost','profit']}
 };
-let current='orders',editingId=null,currentRows=[],editorOverride=null;
+let current=document.querySelector('.pg-tabs [data-view]')?.dataset.view||'orders',editingId=null,currentRows=[],editorOverride=null;
 const createButton=document.getElementById('pg-create'),editor=document.getElementById('pg-editor'),editorFields=document.getElementById('pg-editor-fields'),editorTitle=document.getElementById('pg-editor-title'),editorError=document.getElementById('pg-editor-error');
 const createViews={
 products:{title:'إضافة منتج',url:'/admin/api/products',fields:[['sku','SKU','text',true],['name_ar','اسم المنتج بالعربية','text',true],['name_fr','الاسم بالفرنسية','text'],['barcode','الباركود','text'],['category_id','رقم الفئة','number'],['purchase_price','ثمن الشراء','number'],['selling_price','ثمن البيع','number',true],['unit','الوحدة (piece/kg/gram/liter/box)','text',true],['low_stock_threshold','حد التنبيه للمخزون','number']]},
 categories:{title:'إضافة فئة',url:'/admin/api/categories',fields:[['name_ar','اسم الفئة بالعربية','text',true],['name_fr','الاسم بالفرنسية','text'],['slug','الرابط المختصر بالإنجليزية','text',true],['icon','الأيقونة','text'],['sort_order','الترتيب','number']]},
 suppliers:{title:'إضافة مورد',url:'/admin/api/suppliers',fields:[['name','اسم المورد','text',true],['phone','الهاتف','tel'],['address','العنوان','text'],['notes','ملاحظات','text'],['active','الحالة (true أو false)','text']]},
 purchases:{title:'إنشاء مسودة مشتريات',url:'/admin/api/purchases',fields:[['supplierId','رقم المورد','number',true],['reference','مرجع الفاتورة','text',true],['itemsJson','بنود الفاتورة (JSON)','textarea',true],['notes','ملاحظات','textarea'],['status','الحالة: draft فقط','text',true]]},
-employees:{title:'إضافة موظف',url:'/admin/api/employees',fields:[['name','الاسم الكامل','text',true],['email','البريد الإلكتروني','email',true],['phone','الهاتف','tel',true],['role','الدور (staff أو admin)','text',true],['password','كلمة مرور أولية (12 حرفاً على الأقل)','password',true]]},\nexpenses:{title:'إضافة مصروف',url:'/admin/api/expenses',fields:[['title','وصف المصروف','text',true],['category','التصنيف','text'],['amount','المبلغ بالدرهم','number',true],['expense_date','التاريخ','date'],['notes','ملاحظات','text']]}
+employees:{title:'إضافة موظف',url:'/admin/api/employees',fields:[['name','الاسم الكامل','text',true],['email','البريد الإلكتروني','email',true],['phone','الهاتف','tel',true],['role','الدور (staff أو admin)','text',true],['permissions','الصلاحيات (افصل بينها بفاصلة، اتركها فارغة لمنع صلاحيات الموظف)','textarea',false],['password','كلمة مرور أولية (12 حرفاً على الأقل)','password',true]]},\nexpenses:{title:'إضافة مصروف',url:'/admin/api/expenses',fields:[['title','وصف المصروف','text',true],['category','التصنيف','text'],['amount','المبلغ بالدرهم','number',true],['expense_date','التاريخ','date'],['notes','ملاحظات','text']]}
 };
 if(createButton)createButton.hidden=!createViews[current];
 function buildEditor(item=null){
 const config=editorOverride||createViews[current];if(!config||!createButton)return;
 editingId=item?.id??null;editorTitle.textContent=editingId?'تعديل '+config.title.replace('إضافة ','') : config.title;editorFields.replaceChildren();editorError.textContent='';
-config.fields.forEach(([name,label,type,required])=>{const wrap=document.createElement('label');wrap.style.display='grid';wrap.style.gap='5px';wrap.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');input.name=name;if(type!=='textarea')input.type=type;input.required=Boolean(required);if(type==='number')input.step='any';if(name==='active')input.placeholder='true أو false';if(name==='itemsJson'){input.rows=7;input.dir='ltr';input.placeholder='[{"productId":1,"quantity":2,"unitCost":5},{"productId":2,"quantity":1.5,"unitCost":8}]';input.style.width='100%'}input.style.cssText='background:#080d0b;color:white;border:1px solid #405647;border-radius:8px;padding:10px;min-width:180px';if(item&&item[name]!=null)input.value=String(item[name]);wrap.append(input);editorFields.append(wrap)});
+config.fields.forEach(([name,label,type,required])=>{const wrap=document.createElement('label');wrap.style.display='grid';wrap.style.gap='5px';wrap.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');input.name=name;if(type!=='textarea')input.type=type;input.required=Boolean(required);if(type==='number')input.step='any';if(name==='active')input.placeholder='true أو false';if(name==='itemsJson'||name==='permissions'){input.rows=name==='permissions'?4:7;input.dir='ltr';input.placeholder='[{"productId":1,"quantity":2,"unitCost":5},{"productId":2,"quantity":1.5,"unitCost":8}]';input.style.width='100%'}input.style.cssText='background:#080d0b;color:white;border:1px solid #405647;border-radius:8px;padding:10px;min-width:180px';if(item&&item[name]!=null)input.value=String(item[name]);wrap.append(input);editorFields.append(wrap)});
 if(current==='purchases'&&!editingId){const purchaseStatus=editorFields.querySelector('[name="status"]');if(purchaseStatus)purchaseStatus.value='draft';}
 editor.hidden=false;
 }
@@ -65,7 +67,7 @@ document.getElementById('pg-rows').addEventListener('click',async event=>{
 const editEmployee=event.target.closest('[data-edit-employee-id]');
 if(editEmployee){
  const employee=currentRows.find(item=>String(item.id)===editEmployee.dataset.editEmployeeId);if(!employee)return;
- editorOverride={title:'تعديل بيانات الموظف',url:'/admin/api/employees',method:'POST',fields:[['name','الاسم الكامل','text',true],['phone','الهاتف','tel',true],['role','الدور (staff أو admin)','text',true]]};
+ editorOverride={title:'تعديل بيانات الموظف',url:'/admin/api/employees',method:'POST',fields:[['name','الاسم الكامل','text',true],['phone','الهاتف','tel',true],['role','الدور (staff أو admin)','text',true],['permissions','الصلاحيات (افصل بينها بفاصلة)','textarea',false]]};
  buildEditor(employee);return;
 }
 const deactivateEmployee=event.target.closest('[data-deactivate-employee-id]');
@@ -135,6 +137,7 @@ event.preventDefault();const config=editorOverride||createViews[current];if(!con
 const data=Object.fromEntries(new FormData(editor).entries());
 for(const [key,value] of Object.entries(data)){if(value==='')delete data[key];else if(['supplierId','productId','quantity','unitCost','paid','category_id','purchase_price','selling_price','low_stock_threshold','sort_order','amount'].includes(key))data[key]=Number(value);}
 if(data.active!==undefined)data.active=String(data.active).toLowerCase()==='true';
+if(current==='employees'&&data.permissions!==undefined){data.permissions=data.permissions.split(',').map(value=>value.trim()).filter(Boolean)}
 if(current==='purchases'){if(data.itemsJson){try{data.items=JSON.parse(data.itemsJson)}catch{editorError.textContent='صيغة بنود الفاتورة JSON غير صحيحة';return}delete data.itemsJson}else{editorError.textContent='أدخل بنود الفاتورة قبل الحفظ';return}if(!Array.isArray(data.items)||!data.items.length){editorError.textContent='خاص الفاتورة تحتوي على منتج واحد على الأقل';return}if(!editingId)data.status='draft';}
 if(current==='inventory'&&editorOverride?.suffix){data.countedStock=Number(data.countedStock)}
 const token=document.querySelector('meta[name="csrf-token"]')?.content||'';
