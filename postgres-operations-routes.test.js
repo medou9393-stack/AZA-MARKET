@@ -115,6 +115,11 @@ async function main() {
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
 
+  response = await invoke(router, 'POST /admin/api/purchases/:id', { user: admin, params: { id: '8' }, body: { supplierId: 1, reference: 'PO-EDIT', items: [{ productId: 1, quantity: 2, unitCost: 3 }] } });
+  assert.equal(calls.at(-1)[1], 'updateDraft');
+  assert.equal(calls.at(-1)[2], '8');
+  assert.equal(calls.at(-1)[3].actorUserId, admin.id);
+
   response = await invoke(router, 'POST /admin/api/purchases/:id/receive', {
     user: admin, params: { id: '8' }
   });
