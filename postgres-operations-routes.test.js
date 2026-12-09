@@ -165,6 +165,12 @@ async function main() {
 
   const deniedProducts = await invoke(router, 'GET /admin/api/products', { user: staff });
   assert.equal(deniedProducts.statusCode, 403, 'POS staff cannot access product administration');
+  const productManager = { id: 5, role: 'staff', name: 'Product Manager', permissions: ['products.manage'] };
+  response = await invoke(router, 'GET /admin/api/products', { user: productManager });
+  assert.equal(response.statusCode, 200, 'product permission grants product API access');
+  const stockManager = { id: 6, role: 'staff', name: 'Stock Manager', permissions: ['inventory.adjust'] };
+  response = await invoke(router, 'POST /admin/api/inventory/:id/adjust', { user: stockManager, params: { id: '1' }, body: { countedStock: 9, note: 'جرد' } });
+  assert.equal(response.statusCode, 200, 'inventory.adjust grants stock adjustment');
 
   response = await invoke(router, 'POST /admin/api/purchases', {
     user: admin, body: { supplierId: 1, reference: 'PO-1', items: [{ productId: 1, quantity: 3, unitCost: 4 }] }
