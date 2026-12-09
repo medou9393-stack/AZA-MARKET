@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const QRCode = require('qrcode');
 const Database = require('better-sqlite3');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = __dirname;
 const RUNTIME = path.join(__dirname, 'ui-runtime');
 const DB_PATH = path.join(RUNTIME, 'ui.db');
 const PORT = 3200 + Math.floor(Math.random() * 500);
@@ -36,7 +36,7 @@ async function run() {
   fs.rmSync(RUNTIME, { recursive: true, force: true });
   fs.mkdirSync(RUNTIME, { recursive: true });
   const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'ui-test-secret', NODE_ENV: 'test' };
-  const seed = spawnSync(process.execPath, ['db/seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
+  const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stderr.on('data', data => process.stderr.write(data));
