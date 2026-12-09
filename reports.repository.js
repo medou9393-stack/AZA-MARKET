@@ -29,8 +29,7 @@ function createReportsRepository(database) {
       `SELECT COALESCE(SUM(total),0) AS revenue,
         COALESCE(SUM(cost_total),0) AS cogs, COUNT(*)::int AS sales_count
        FROM aza_app.sales
-       WHERE status <> 'returned'
-         AND ($1::date IS NULL OR created_at >= $1::date)
+       WHERE ($1::date IS NULL OR created_at >= $1::date)
          AND ($2::date IS NULL OR created_at < ($2::date + INTERVAL '1 day'))`,
       [from, to]
     );
@@ -67,8 +66,7 @@ function createReportsRepository(database) {
       `WITH movements AS (
          SELECT s.created_at::date AS day, s.total AS revenue, s.gross_profit AS profit
          FROM aza_app.sales s
-         WHERE s.status <> 'returned'
-           AND ($1::date IS NULL OR s.created_at >= $1::date)
+         WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
          UNION ALL
          SELECT s.created_at::date, -r.amount, -(r.amount-r.cost_amount)
@@ -90,8 +88,7 @@ function createReportsRepository(database) {
          SELECT si.product_id, si.name_snapshot, SUM(si.quantity) AS quantity,
            SUM(si.line_total) AS revenue, SUM(si.line_cost) AS cost
          FROM aza_app.sale_items si JOIN aza_app.sales s ON s.id=si.sale_id
-         WHERE s.status <> 'returned'
-           AND ($1::date IS NULL OR s.created_at >= $1::date)
+         WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY si.product_id,si.name_snapshot
        ), returned AS (
@@ -120,8 +117,7 @@ function createReportsRepository(database) {
          SELECT si.product_id,SUM(si.quantity) AS quantity,SUM(si.line_total) AS revenue,
            SUM(si.line_cost) AS cost
          FROM aza_app.sale_items si JOIN aza_app.sales s ON s.id=si.sale_id
-         WHERE s.status <> 'returned'
-           AND ($1::date IS NULL OR s.created_at >= $1::date)
+         WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY si.product_id
        ), returned AS (
