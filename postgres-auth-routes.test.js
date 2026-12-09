@@ -9,6 +9,7 @@ function fakeExpress() {
     Router() {
       return {
         routes,
+        get(path, ...handlers) { routes.set('GET ' + path, handlers); },
         post(path, ...handlers) { routes.set(path, handlers); }
       };
     }
@@ -55,6 +56,14 @@ async function main() {
   };
   const express = fakeExpress();
   const router = createPostgresAuthRouter({ express, authService: auth, isProduction: true });
+  const loginPage = await call(router, 'GET /login', { query: { next: '//evil.example' } });
+  assert.equal(loginPage.rendered.view, 'login');
+  assert.equal(loginPage.rendered.data.next, '/account');
+  assert.equal(loginPage.rendered.data.error, null);
+  const registerPage = await call(router, 'GET /register', {});
+  assert.equal(registerPage.rendered.view, 'register');
+  assert.equal(registerPage.rendered.data.error, null);
+
   const limiter = router.routes.get('/login')[0];
   let limited = false;
   await limiter({}, {}, () => { limited = true; });
