@@ -17,10 +17,10 @@ function fakeDatabase() {
       return row;
     },
     async many(sql, values) {
-      const [actor, action, entityType, limit] = values;
+      const [actor, action, entityType, query, pattern, limit] = values;
       return rows.filter(row => (actor == null || row.actor_user_id === actor) &&
         (action == null || row.action === action) &&
-        (entityType == null || row.entity_type === entityType))
+        (entityType == null || row.entity_type === entityType) && (!query || row.action.includes(query) || row.entity_type.includes(query) || String(row.entity_id || '').includes(query) || String(row.actor_name || '').includes(query)))
         .sort((a, b) => b.id - a.id).slice(0, limit);
     }
   };
@@ -47,6 +47,7 @@ async function main() {
   assert.equal((await repo.list({ actorUserId: 4 })).length, 2);
   assert.equal((await repo.list({ action: 'product.updated', entityType: 'product' })).length, 2);
   assert.equal((await repo.list({ limit: 500 })).length, 4);
+  assert.equal((await repo.list({ query: 'product' })).length, 3);
   await assert.rejects(repo.record({ action: '', entityType: 'product' }), error => error.status === 400);
   await assert.rejects(repo.record({ action: 'x', entityType: 'y', details: ['not', 'object'] }), error => error.status === 400);
   await assert.rejects(repo.record({ actorUserId: 0, action: 'x', entityType: 'y' }), error => error.status === 400);
