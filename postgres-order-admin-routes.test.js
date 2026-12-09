@@ -85,6 +85,16 @@ async function main() {
   assert.equal(calls.at(-1)[1], 8);
   assert.equal(calls.at(-1)[3], staff.id);
 
+  scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'delivery', status: 'PREPARING' } };
+  const earlyDeliveryQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
+  assert.equal(earlyDeliveryQr.statusCode, 409, 'delivery QR cannot complete handover before dispatch');
+
+  scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'delivery', status: 'OUT_FOR_DELIVERY' } };
+  const deliveryHandover = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
+  assert.equal(deliveryHandover.body.ok, true, 'delivery QR is accepted only after dispatch');
+  assert.equal(calls.at(-1)[0], 'advance');
+  assert.equal(calls.at(-1)[1], 8);
+
   console.log('PASS PostgreSQL staff order route tests');
 }
 
