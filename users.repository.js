@@ -13,7 +13,8 @@ function createUsersRepository(database) {
     const cleanPhone = String(phone || '').trim();
     const cleanAddress = String(address || '').trim();
     if (cleanName.length < 2 || cleanName.length > 120) throw new TypeError('A valid user name is required');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 254) throw new TypeError('A valid email is required');
+    const emailParts = cleanEmail.split('@');
+    if (emailParts.length !== 2 || !emailParts[0] || !emailParts[1].includes('.') || /\\s/.test(cleanEmail) || cleanEmail.length > 254) throw new TypeError('A valid email is required');
     if (!cleanPhone || cleanPhone.length > 32) throw new TypeError('A valid phone is required');
     if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
     if (!ROLES.has(role)) throw new TypeError('Unsupported user role');
