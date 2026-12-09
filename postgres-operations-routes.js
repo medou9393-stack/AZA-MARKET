@@ -1,0 +1,101 @@
+'use strict';
+
+/**
+ * Isolated PostgreSQL operations API. Mount only behind the PostgreSQL session
+ * middleware and CSRF guard; never mount beside SQLite-backed admin handlers.
+ */
+function createPostgresOperationsRouter({
+  express, catalog, inventory, sales, suppliers, purchases, customerPayments,
+  expenses, reports, requireStaff, requireAdmin
+} = {}) {
+  if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
+  const required = { catalog, inventory, sales, suppliers, purchases, customerPayments, expenses, reports };
+  for (const [name, value] of Object.entries(required)) {
+    if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
+  }
+  if (typeof requireStaff !== 'function' || typeof requireAdmin !== 'function') {
+    throw new TypeError('Staff and admin authorization middleware are required');
+  }
+  const router = express.Router();
+  const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+  const adminGet = (path, handler) => router.get(path, requireAdmin, asyncRoute(handler));
+  const adminPost = (path, handler) => router.post(path, requireAdmin, asyncRoute(handler));
+  const staffGet = (path, handler) => router.get(path, requireStaff, asyncRoute(handler));
+  const staffPost = (path, handler) => router.post(path, requireStaff, asyncRoute(handler));
+  const actor = req => ({ actorUserId: req.user.id });
+  const send = (res, data, status = 200) => res.status(status).json({ ok: true, data });
+
+  // Catalog and stock are deliberately separate: catalog writes never accept stock.
+  adminGet('/admin/api/products', async (req, res) => send(res, await catalog.listProducts({
+    query: req.query.q || '', categoryId: req.query.category_id || null,
+    active: req.query.active === 'true' ? true : req.query.active === 'false' ? false : null,
+    limit: req.query.limit
+  })));
+  adminPost('/admin/api/products', async (req, res) => send(res, await catalog.createProduct(req.body || {}), 201));
+  adminPost('/admin/api/products/:id', async (req, res) => send(res, await catalog.updateProduct(req.params.id, req.body || {})));
+  adminPost('/admin/api/products/:id/active', async (req, res) => send(res, await catalog.setProductActive(req.params.id, req.body?.active === true)));
+  adminPost('/admin/api/categories', async (req, res) => send(res, await catalog.createCategory(req.body || {}), 201));
+  adminPost('/admin/api/categories/:id', async (req, res) => send(res, await catalog.updateCategory(req.params.id, req.body || {})));
+  adminPost('/admin/api/categories/:id/active', async (req, res) => send(res, await catalog.setCategoryActive(req.params.id, req.body?.active === true)));
+
+  adminPost('/admin/api/inventory/reserve', async (req, res) => send(res, await inventory.reserveItems(req.body?.items, {
+    ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
+    note: req.body?.note || 'حجز مخزون إداري'
+  }), 201));
+  adminPost('/admin/api/inventory/release', async (req, res) => send(res, await inventory.releaseItems(req.body?.items, {
+    ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
+    note: req.body?.note || 'تحرير مخزون إداري'
+  })));
+  adminPost('/admin/api/inventory/fulfill', async (req, res) => send(res, await inventory.fulfillItems(req.body?.items, {
+    ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
+    note: req.body?.note || 'صرف مخزون إداري'
+  })));
+
+  // POS is available to staff, but pricing and stock snapshots are repository-derived.
+  staffGet('/admin/api/sales', async (req, res) => send(res, await sales.listSales({
+    from: req.query.from || null, to: req.query.to || null,
+    status: req.query.status || null, limit: req.query.limit
+  })));
+  staffPost('/admin/api/sales', async (req, res) => send(res, await sales.createSale({
+    ...(req.body || {}), ...actor(req)
+  }), 201));
+  staffGet('/admin/api/sales/:id', async (req, res) => {
+    const sale = await sales.getSale(req.params.id);
+    if (!sale) return res.status(404).json({ ok: false, error: 'Sale not found' });
+    return send(res, sale);
+  });
+  staffPost('/admin/api/sales/:id/returns', async (req, res) => send(res, await sales.returnSale(
+    req.params.id, req.body?.productId, req.body?.quantity,
+    { restock: req.body?.restock !== false, reason: req.body?.reason || '', actorUserId: req.user.id }
+  ), 201));
+
+  adminGet('/admin/api/suppliers', async (req, res) => send(res, await suppliers.listSuppliers({ query: req.query.q || '', active: null, limit: req.query.limit })));
+  adminPost('/admin/api/suppliers', async (req, res) => send(res, await suppliers.createSupplier({ ...(req.body || {}), ...actor(req) }), 201));
+  adminPost('/admin/api/suppliers/:id', async (req, res) => send(res, await suppliers.updateSupplier(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  adminGet('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.listPayments(req.params.id, { limit: req.query.limit })));
+  adminPost('/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+
+  adminGet('/admin/api/purchases', async (req, res) => send(res, await purchases.listPurchases({
+    supplierId: req.query.supplier_id || null, status: req.query.status || null, limit: req.query.limit
+  })));
+  adminPost('/admin/api/purchases', async (req, res) => send(res, await purchases.createPurchase({ ...(req.body || {}), ...actor(req) }), 201));
+  adminPost('/admin/api/purchases/:id/receive', async (req, res) => send(res, await purchases.receiveDraft(req.params.id, req.user.id)));
+
+  adminPost('/admin/api/customers/:id/charges', async (req, res) => send(res, await customerPayments.recordCharge(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+  adminPost('/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+  adminGet('/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.listPayments(req.params.id, { limit: req.query.limit })));
+
+  adminGet('/admin/api/expenses', async (req, res) => send(res, await expenses.listExpenses({
+    from: req.query.from || null, to: req.query.to || null,
+    category: req.query.category || null, limit: req.query.limit
+  })));
+  adminPost('/admin/api/expenses', async (req, res) => send(res, await expenses.createExpense({ ...(req.body || {}), ...actor(req) }), 201));
+  adminGet('/admin/api/reports/summary', async (req, res) => send(res, await reports.summary({ from: req.query.from || null, to: req.query.to || null })));
+  adminGet('/admin/api/reports/daily', async (req, res) => send(res, await reports.daily({ from: req.query.from || null, to: req.query.to || null })));
+  adminGet('/admin/api/reports/top-products', async (req, res) => send(res, await reports.topProducts({ from: req.query.from || null, to: req.query.to || null, limit: req.query.limit })));
+  adminGet('/admin/api/reports/categories', async (req, res) => send(res, await reports.byCategory({ from: req.query.from || null, to: req.query.to || null })));
+
+  return router;
+}
+
+module.exports = { createPostgresOperationsRouter };
