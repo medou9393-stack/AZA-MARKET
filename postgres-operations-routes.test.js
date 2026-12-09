@@ -150,6 +150,25 @@ async function main() {
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, before, 'staff cannot access admin-only catalog changes');
 
+  const beforeProtectedWrites = calls.length;
+  response = await invoke(router, 'POST /admin/api/purchases', {
+    user: staff, body: { supplierId: 1, reference: 'STAFF-MUST-NOT-CREATE', items: [] }
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, beforeProtectedWrites, 'staff cannot create supplier purchases');
+
+  response = await invoke(router, 'POST /admin/api/purchases/:id', {
+    user: staff, params: { id: '8' }, body: { supplierId: 1, reference: 'STAFF-MUST-NOT-EDIT', items: [] }
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, beforeProtectedWrites, 'staff cannot edit purchase drafts');
+
+  response = await invoke(router, 'POST /admin/api/suppliers/:id/payments', {
+    user: staff, params: { id: '1' }, body: { amount: 1 }
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(calls.length, beforeProtectedWrites, 'staff cannot record supplier payments');
+
   response = await invoke(router, 'POST /admin/api/sales', { user: { id: 4, role: 'customer' }, body: {} });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, before, 'customers cannot access POS');
