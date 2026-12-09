@@ -5,6 +5,7 @@ const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
 const SESSION_DAYS = 30;
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 256;
+const DUMMY_PASSWORD_HASH = '00'.repeat(16) + ':' + '00'.repeat(64);
 
 function createAuthService({
   users,
@@ -60,7 +61,7 @@ function createAuthService({
     // Run a password check for unknown users too, avoiding a distinct fast path.
     const validPassword = user
       ? passwordVerifier(password, user.password_hash)
-      : passwordVerifier(password, '$invalid$');
+      : passwordVerifier(password, DUMMY_PASSWORD_HASH);
     if (!user || !user.active || !validPassword) return { ok: false, reason: 'invalid_credentials' };
     const session = await issueSession(user.id);
     const { password_hash, ...safeUser } = user;
