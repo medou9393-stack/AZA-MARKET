@@ -49,6 +49,7 @@ The audit repository is covered by automated tests and is now called atomically 
 - Expense creation (`expense.created`).
 - Purchase creation as received or draft (`purchase.received`, `purchase.draft_created`).
 - Receiving a draft purchase (`purchase.received`).
+- User registration, profile updates, and password changes (`user.created`, `user.profile_updated`, `user.password_changed`). Passwords and hashes are never included in audit details.
 - Supplier profile creation and updates (`supplier.created`, `supplier.updated`).
 - Supplier payments (`supplier.payment_recorded`).
 - Order creation (`order.created`).
