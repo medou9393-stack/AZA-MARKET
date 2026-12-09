@@ -1,0 +1,38 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createPostgresAdminUiRouter } = require('./postgres-admin-ui');
+
+function expressStub() {
+  return { Router() {
+    return { routes: [], get(path, ...handlers) { this.routes.push({ method: 'GET', path, handlers }); } };
+  } };
+}
+function response() {
+  return { code: 200, typeValue: '', body: '',
+    status(code) { this.code = code; return this; },
+    type(value) { this.typeValue = value; return this; },
+    send(value) { this.body = value; return this; }
+  };
+}
+function invoke(role) {
+  const guard = (_req, _res, next) => next();
+  const router = createPostgresAdminUiRouter({ express: expressStub(), requireStaff: guard });
+  const route = router.routes.find(item => item.path === '/admin/pg');
+  assert.ok(route);
+  const res = response();
+  route.handlers[1]({ user: { role } }, res);
+  return res;
+}
+const staff = invoke('staff');
+assert.equal(staff.code, 200);
+assert.equal(staff.typeValue, 'html');
+assert.match(staff.body, /data-view="orders"/);
+assert.match(staff.body, /data-view="movements"/);
+assert.doesNotMatch(staff.body, /data-view="products"/);
+assert.doesNotMatch(staff.body, /data-view="categories"/);
+const admin = invoke('admin');
+assert.match(admin.body, /data-view="products"/);
+assert.match(admin.body, /data-view="categories"/);
+assert.match(admin.body, /AZA MARKET/);
+console.log('PASS PostgreSQL admin UI role visibility tests');
