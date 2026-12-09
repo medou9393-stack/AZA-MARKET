@@ -5,10 +5,17 @@ const { createUsersRepository } = require('./users.repository');
 
 async function main() {
   assert.throws(() => createUsersRepository(null), /adapter/);
+  assert.throws(() => createUsersRepository({ one: async()=>null, many: async()=>[], query: async()=>({rowCount:0}) }), /adapter/);
   const calls = [];
+  const auditRows = [];
   const db = {
     async one(sql, values = []) {
       calls.push({ method: 'one', sql, values });
+      if (sql.includes('INSERT INTO aza_app.audit_log')) {
+        const [actor_user_id, action, entity_type, entity_id, details, ip_address] = values;
+        const row = { actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
+        auditRows.push(row); return row;
+      }
       if (sql.includes('INSERT INTO aza_app.users')) return { id: 12, email: values[1], role: values[4] };
       if (sql.includes('lower(email)')) return { id: 12, email: values[0], password_hash: 'scrypt-hash' };
       if (sql.includes('FROM aza_app.users WHERE id=$1')) return { id: 12, name: 'Test User' };
@@ -21,6 +28,13 @@ async function main() {
     async query(sql, values = []) {
       calls.push({ method: 'query', sql, values });
       return { rowCount: 1, rows: [] };
+    },
+    async transaction(work) {
+      return work({
+        one: (sql, values) => db.one(sql, values),
+        many: (sql, values) => db.many(sql, values),
+        query: (sql, values) => db.query(sql, values)
+      });
     }
   };
   const repo = createUsersRepository(db);
@@ -32,6 +46,9 @@ async function main() {
   assert.equal(calls[0].values[0], 'Test User');
   assert.equal(calls[0].values[1], 'test@example.com');
   assert.equal(calls[0].values[4], 'customer');
+  assert.equal(auditRows[0].action, 'user.created');
+  assert.equal(auditRows[0].entity_id, '12');
+  assert.deepEqual(auditRows[0].details, { role: 'customer' });
   assert.ok(!calls[0].sql.includes('test@example.com'), 'email is parameterized');
 
   await assert.rejects(() => repo.createUser({ name: 'x', email: 'bad', phone: '1', passwordHash: 'scrypt-hash-with-sufficient-length' }), /name|email/);
@@ -40,7 +57,12 @@ async function main() {
   assert.equal((await repo.getUserById('12')).id, 12);
   assert.equal(await repo.getUserById('nope'), null);
   assert.equal((await repo.updateProfile(12, { name: 'New Name', phone: '+212600000000' })).name, 'New Name');
+  assert.equal(auditRows.at(-1).action, 'user.profile_updated');
+  assert.deepEqual(auditRows.at(-1).details, { fields: ['name', 'phone', 'address'] });
   assert.equal(await repo.updatePasswordHash(12, 'scrypt-hash-with-sufficient-length'), true);
+  assert.equal(auditRows.at(-1).action, 'user.password_changed');
+  assert.deepEqual(auditRows.at(-1).details, { passwordChanged: true });
+  assert.ok(auditRows.every(row => !JSON.stringify(row).includes('scrypt-hash')), 'audit never stores password hashes');
 
   const tokenHash = 'a'.repeat(64);
   const expiry = new Date(Date.now() + 60_000).toISOString();
