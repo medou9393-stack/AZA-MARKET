@@ -27,6 +27,17 @@ function validateImage(file) {
   if (!file || !extensions[file.mimetype]) throw Object.assign(new Error('صيغة الصورة غير مدعومة'), { status: 400 });
   if (!file.buffer || file.buffer.length === 0) throw Object.assign(new Error('ملف الصورة فارغ'), { status: 400 });
   if (file.buffer.length > 5 * 1024 * 1024) throw Object.assign(new Error('حجم الصورة كبير جداً (الحد 5MB)'), { status: 400 });
+
+  // Verify the actual file signature; never trust the client-supplied MIME type alone.
+  const data = file.buffer;
+  const signatures = {
+    'image/jpeg': data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff,
+    'image/png': data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    'image/webp': data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP'
+  };
+  if (!signatures[file.mimetype]) {
+    throw Object.assign(new Error('محتوى الملف لا يطابق صيغة الصورة المعلنة'), { status: 400 });
+  }
 }
 
 function objectKey(file) {
@@ -61,4 +72,4 @@ async function getImage(key) {
   return { body: Buffer.from(await response.Body.transformToByteArray()), contentType: response.ContentType || 'application/octet-stream' };
 }
 
-module.exports = { saveImage, getImage, isS3Configured, publicBaseUrl };
+module.exports = { saveImage, getImage, validateImage, isS3Configured, publicBaseUrl };
