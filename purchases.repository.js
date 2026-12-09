@@ -122,7 +122,7 @@ function createPurchasesRepository(database) {
     });
   }
 
-  async function receiveDraft(purchaseId) {
+  async function receiveDraft(purchaseId, actorUserId = null) {
     const id = Number(purchaseId);
     if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid purchase id');
     return database.transaction(async tx => {
@@ -173,6 +173,7 @@ function createPurchasesRepository(database) {
       await tx.query("UPDATE aza_app.purchases SET status='received' WHERE id=$1", [id]);
       await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [balance, supplier.id]);
       await audit.recordInTransaction(tx, {
+        actorUserId,
         action: 'purchase.received',
         entityType: 'purchase',
         entityId: id,
