@@ -67,8 +67,8 @@ function createOrdersRepository(database) {
 
     return database.transaction(async tx => {
       const storeSettings = await tx.one(
-        'SELECT delivery_fee_per_600,free_delivery_threshold,delivery_enabled,pickup_enabled FROM aza_app.store_settings WHERE id=1'
-      ) || { delivery_fee_per_600: 10, free_delivery_threshold: null, delivery_enabled: true, pickup_enabled: true };
+        'SELECT delivery_fee_per_600,free_delivery_threshold,delivery_enabled,pickup_enabled,notify_new_orders FROM aza_app.store_settings WHERE id=1'
+      ) || { delivery_fee_per_600: 10, free_delivery_threshold: null, delivery_enabled: true, pickup_enabled: true, notify_new_orders: true };
       if (fulfillment === 'delivery' && storeSettings.delivery_enabled === false) {
         throw Object.assign(new Error('Delivery is currently unavailable'), { status: 409 });
       }
@@ -115,12 +115,14 @@ function createOrdersRepository(database) {
           fulfillment, subtotal, deliveryFee, total, String(input.notes || '').slice(0, 1000)]
       );
 
+      if (storeSettings.notify_new_orders !== false) {
       await tx.query(
         `INSERT INTO aza_app.notifications (user_id,order_id,type,title,message)
          SELECT u.id,$1,'order',$2,$3 FROM aza_app.users u
          WHERE u.active=TRUE AND (u.role='admin' OR (u.role='staff' AND u.permissions @> ARRAY['orders']::text[]))`,
         [order.id, 'طلب جديد رقم ' + order.order_number, 'توصل المتجر بطلب جديد. راجع قائمة الطلبات لمعالجته.']
       );
+      }
 
       await audit.recordInTransaction(tx, {
         actorUserId: input.actorUserId ?? input.userId ?? input.user_id ?? null,
@@ -290,13 +292,16 @@ async function listCustomerOrders(userId, limit = 100) {
         const previousAvailable = Number(product.stock) - Number(product.reserved);
         const available = Number(product.stock) - reserved;
         if (Number.isFinite(threshold) && previousAvailable > threshold && available <= threshold) {
-          await tx.query(
-            `INSERT INTO aza_app.notifications (user_id,type,title,message)
-             SELECT u.id,'stock',$1,$2 FROM aza_app.users u
-             WHERE u.active=TRUE AND (u.role='admin' OR
-               (u.role='staff' AND (u.permissions @> ARRAY['inventory.read']::text[] OR u.permissions @> ARRAY['inventory.adjust']::text[])))`,
-            ['تنبيه: مخزون منخفض — ' + String(product.name_ar || 'منتج'), 'هبط المخزون المتاح إلى ' + available + ' بعد حجز طلب ' + order.order_number + '.']
-          );
+          const alertPrefs = await tx.one('SELECT notify_low_stock FROM aza_app.store_settings WHERE id=1');
+          if (alertPrefs?.notify_low_stock !== false) {
+            await tx.query(
+              `INSERT INTO aza_app.notifications (user_id,type,title,message)
+               SELECT u.id,'stock',$1,$2 FROM aza_app.users u
+               WHERE u.active=TRUE AND (u.role='admin' OR
+                 (u.role='staff' AND (u.permissions @> ARRAY['inventory.read']::text[] OR u.permissions @> ARRAY['inventory.adjust']::text[])))`,
+              ['تنبيه: مخزون منخفض — ' + String(product.name_ar || 'منتج'), 'هبط المخزون المتاح إلى ' + available + ' بعد حجز طلب ' + order.order_number + '.']
+            );
+          }
         }
       }
       const qrToken = order.qr_token || makeOrderToken(id);
