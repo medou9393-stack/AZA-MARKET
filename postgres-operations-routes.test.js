@@ -226,6 +226,22 @@ async function main() {
   const beforeEmployeeRead = calls.length;
   response = await invoke(router, 'GET /admin/api/audit', { user: staff });
   assert.equal(response.statusCode, 403);
+  response = await invoke(router, 'GET /admin/api/employees/:id/sessions', { user: admin, params: { id: '8' }, session: { rawToken: 'current-session-token-1234567890' } });
+  assert.equal(calls.at(-1)[0], 'users');
+  assert.equal(calls.at(-1)[1], 'getUserById');
+  assert.equal(calls.at(-2)[0], 'authService');
+  assert.equal(calls.at(-2)[1], 'listUserSessions');
+  response = await invoke(router, 'POST /admin/api/employees/:id/sessions/revoke', { user: admin, params: { id: '8' } });
+  assert.equal(calls.at(-1)[0], 'audit');
+  assert.equal(calls.at(-1)[1], 'record');
+  assert.equal(calls.at(-2)[0], 'authService');
+  assert.equal(calls.at(-2)[1], 'revokeAllSessions');
+  response = await invoke(router, 'POST /admin/api/employees/:id/password', { user: admin, params: { id: '8' }, body: { newPassword: 'a sufficiently long password' } });
+  assert.equal(calls.at(-2)[0], 'audit');
+  assert.equal(calls.at(-2)[1], 'record');
+  assert.equal(calls.at(-3)[0], 'authService');
+  assert.equal(calls.at(-3)[1], 'adminResetPassword');
+
   response = await invoke(router, 'GET /admin/api/employees', { user: staff });
   assert.equal(response.statusCode, 403);
   assert.equal(calls.length, beforeEmployeeRead);
