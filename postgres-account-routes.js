@@ -5,6 +5,7 @@ function createPostgresAccountRouter({
   orders,
   notifications,
   customerPayments,
+  authService,
   requireAuth
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
@@ -17,6 +18,7 @@ function createPostgresAccountRouter({
   if (!customerPayments || typeof customerPayments.listPayments !== 'function' || typeof customerPayments.getBalance !== 'function') {
     throw new TypeError('A PostgreSQL customer payments repository is required');
   }
+  if (!authService || typeof authService.updateProfile !== 'function') throw new TypeError('A PostgreSQL auth service is required');
   if (typeof requireAuth !== 'function') throw new TypeError('Authentication middleware is required');
 
   const router = express.Router();
@@ -52,6 +54,17 @@ function createPostgresAccountRouter({
       events: result.events,
       qr: null
     });
+  }));
+
+  router.post('/account/profile', requireAuth, asyncRoute(async (req, res) => {
+    const profile = {
+      name: req.body?.name,
+      phone: req.body?.phone,
+      address: req.body?.address,
+      actorUserId: req.user.id
+    };
+    await authService.updateProfile(req.user.id, profile);
+    return res.redirect('/account?updated=1');
   }));
 
   router.post('/account/orders/:id/final-price', requireAuth, asyncRoute(async (req, res) => {
