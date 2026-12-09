@@ -136,8 +136,8 @@ async function main() {
   assert.equal(db.state.suppliers[0].balance, 24, 'unpaid purchase balance is added to supplier');
   assert.equal(db.state.payments.length, 1, 'upfront amount is recorded in supplier payment history');
   assert.equal(db.state.payments[0].amount, 5);
-  assert.equal(db.state.auditLogs[0].action, 'purchase.received');
-  assert.equal(db.state.auditLogs[0].entity_id, String(received.id));
+  const receivedAudit = db.state.auditLogs.find(row => row.action === 'purchase.received');
+  assert.equal(receivedAudit.entity_id, String(received.id));
 
   const draft = await purchases.createPurchase({
     supplierId: 1, reference: 'PUR-DRAFT', status: 'draft',
