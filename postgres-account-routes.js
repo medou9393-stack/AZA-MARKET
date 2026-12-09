@@ -1,11 +1,14 @@
 'use strict';
 
+const { qrDataUrl: defaultQrDataUrl } = require('./qr');
+
 function createPostgresAccountRouter({
   express,
   orders,
   notifications,
   customerPayments,
-  requireAuth
+  requireAuth,
+  qrDataUrl = defaultQrDataUrl
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
   if (!orders || typeof orders.listCustomerOrders !== 'function' || typeof orders.getCustomerOrder !== 'function' || typeof orders.cancelCustomerOrder !== 'function' || typeof orders.respondToFinalPrice !== 'function') {
@@ -45,12 +48,14 @@ function createPostgresAccountRouter({
     if (!result) return res.status(404).render('error', {
       title: 'الطلب غير موجود', message: 'لم يتم العثور على الطلب أو لا تملك صلاحية عرضه.'
     });
+    const canShowQr = Boolean(result.order.qr_token) && !['NEW', 'CANCELLED'].includes(result.order.status);
+    const qr = canShowQr ? await qrDataUrl(result.order.qr_token) : null;
     return res.render('order', {
       title: 'تفاصيل الطلب ' + result.order.order_number,
       order: result.order,
       items: result.items,
       events: result.events,
-      qr: null
+      qr
     });
   }));
 
