@@ -1,6 +1,6 @@
 'use strict';
 
-// PostgreSQL administration screens. All writes are admin-only and sent through the CSRF-protected API.
+// PostgreSQL staff and administration screens. Every write is CSRF-protected and permission-checked by the API.
 function createPostgresAdminUiRouter({ express, requireStaff } = {}) {
   if (!express || typeof express.Router !== 'function' || typeof requireStaff !== 'function') {
     throw new TypeError('Express and staff authorization are required');
@@ -152,7 +152,7 @@ function addCell(row,value){const td=document.createElement('td');td.textContent
 async function load(){
 const view=views[current];title.textContent=view.title;status.textContent=view.scanner?'جاهز لمسح QR':'جارٍ تحميل البيانات…';rows.replaceChildren();head.replaceChildren();metrics.replaceChildren();
 const scannerPanel=document.getElementById('pg-scanner');scannerPanel.hidden=!view.scanner;const cashPanel=document.getElementById('pg-cash');cashPanel.hidden=current!=='cash';const posPanel=document.getElementById('pg-pos');posPanel.hidden=current!=='pos';document.querySelector('table').hidden=current==='pos'||current==='cash'||Boolean(view.scanner);document.getElementById('pg-pos-receipt').hidden=true;document.getElementById('pg-search').hidden=Boolean(view.scanner)||current==='pos'||current==='cash';document.getElementById('pg-refresh').hidden=Boolean(view.scanner)||current==='pos'||current==='cash';if(view.scanner||current==='pos'||current==='cash'){if(current==='pos')renderPosCart();if(current==='cash')loadCashRegister();return;}
-if(view.headers){const header=document.createElement('tr');view.headers.forEach(label=>{const th=document.createElement('th');th.textContent=label;header.append(th)});if(['products','categories','suppliers','purchases','employees'].includes(current)){const th=document.createElement('th');th.textContent='إجراء';header.append(th)}head.append(header)}
+if(view.headers){const header=document.createElement('tr');view.headers.forEach(label=>{const th=document.createElement('th');th.textContent=label;header.append(th)});if(['products','categories','suppliers','purchases','employees','inventory'].includes(current)){const th=document.createElement('th');th.textContent='إجراء';header.append(th)}head.append(header)}
 try{
 const url=new URL(view.url,location.origin),query=search.value.trim();if(query&&view.filter)url.searchParams.set(view.filter,query);
 const response=await fetch(url,{headers:{Accept:'application/json'}}),payload=await response.json();
