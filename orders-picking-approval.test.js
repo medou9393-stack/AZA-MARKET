@@ -107,6 +107,10 @@ async function main() {
   assert.equal(db.state.order.status, 'PREPARING');
   assert.ok(db.state.order.customer_approved_at);
   assert.equal(db.state.audit.at(-1).action, 'order.final_price_approved');
+  assert.equal((await repo.advanceOrder(5)).status, 'OUT_FOR_DELIVERY');
+  assert.equal((await repo.advanceOrder(5)).status, 'DELIVERED');
+  assert.equal(db.state.products[0].stock, 8.5, 'delivery deducts the final weighed quantity');
+  assert.equal(db.state.products[0].reserved, 0, 'delivery releases exactly the remaining reservation');
   await assert.rejects(repo.updatePicking(5, [{ id: 11, actual: 2.5, missing_reason: '' }]), error => error.status === 409,
     'picking cannot be edited after customer approval');
 
