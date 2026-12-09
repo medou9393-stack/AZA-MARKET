@@ -16,7 +16,7 @@ function createAuthService({
   sessionDays = SESSION_DAYS,
   now = () => new Date()
 } = {}) {
-  const requiredMethods = ['createUser', 'getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'updatePasswordHash', 'updateProfile'];
+  const requiredMethods = ['createUser', 'getUserByEmail', 'getUserById', 'createSession', 'getSession', 'deleteSession', 'deleteUserSessions', 'updatePasswordHash', 'updateProfile'];
   if (!users || requiredMethods.some(method => typeof users[method] !== 'function')) {
     throw new TypeError('A compatible users repository is required');
   }
@@ -128,7 +128,9 @@ function createAuthService({
     // intentionally restricted credential-bearing read.
     const credential = await users.getUserByEmail(user.email);
     if (!credential || !passwordVerifier(currentPassword, credential.password_hash)) return false;
-    return users.updatePasswordHash(userId, passwordHasher(newPassword));
+    const updated = await users.updatePasswordHash(userId, passwordHasher(newPassword));
+    if (updated) await users.deleteUserSessions(userId);
+    return updated;
   }
 
   return Object.freeze({
