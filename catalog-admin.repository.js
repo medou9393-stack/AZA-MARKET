@@ -173,6 +173,13 @@ function createCatalogAdminRepository(database) {
     });
   }
 
+  async function listCategories({ includeInactive = true } = {}) {
+    return database.many(
+      'SELECT id,name_ar,name_fr,slug,icon,image,sort_order,active FROM aza_app.categories WHERE ($1::boolean OR active=TRUE) ORDER BY sort_order,name_ar,id',
+      [includeInactive === true]
+    );
+  }
+
   async function listProducts({ query = '', categoryId = null, active = null, limit = 100 } = {}) {
     const q = text(query, 120, 'Search query');
     const category = categoryId == null || categoryId === '' ? null : positiveId(categoryId, 'category id');
@@ -192,7 +199,7 @@ function createCatalogAdminRepository(database) {
     );
   }
 
-  return Object.freeze({ createCategory, updateCategory, setCategoryActive, createProduct, updateProduct, setProductActive, listProducts, getProduct });
+  return Object.freeze({ createCategory, updateCategory, setCategoryActive, createProduct, updateProduct, setProductActive, listCategories, listProducts, getProduct });
 }
 
 module.exports = { createCatalogAdminRepository };
