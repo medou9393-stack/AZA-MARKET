@@ -25,6 +25,15 @@ async function main() {
       const { password_hash, ...safeUser } = user;
       return safeUser;
     },
+    async createUserWithSession(input) {
+      const user = await users.createUser(input);
+      const session = {
+        tokenHash: input.tokenHash, csrfToken: input.csrfToken, userId: user.id,
+        expiresAt: input.expiresAt
+      };
+      await users.createSession(session);
+      return { user, session };
+    },
     async getUserByEmail(email) {
       calls.push(['getUserByEmail', email]);
       return records.get(email) || null;
@@ -52,6 +61,11 @@ async function main() {
       if (!user) return false;
       user.password_hash = hash;
       return true;
+    },
+    async updatePasswordHashAndRevokeSessions(id, hash) {
+      const updated = await users.updatePasswordHash(id, hash);
+      if (updated) await users.deleteUserSessions(id);
+      return updated;
     },
     async updateProfile(id, profile) { return { id, ...profile }; }
   };
