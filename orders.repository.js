@@ -5,10 +5,14 @@
  * Pricing and product snapshots are read from the database, never from the
  * browser. Stock is rechecked and reserved during order confirmation.
  */
+const { createAuditRepository } = require('./audit.repository');
+
 function createOrdersRepository(database) {
-  if (!database || typeof database.transaction !== 'function') {
+  if (!database || typeof database.transaction !== 'function' ||
+      typeof database.one !== 'function' || typeof database.many !== 'function') {
     throw new TypeError('A transactional PostgreSQL database adapter is required');
   }
+  const audit = createAuditRepository(database);
 
   function round(value) {
     return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -91,6 +95,12 @@ function createOrdersRepository(database) {
           fulfillment, subtotal, deliveryFee, total, String(input.notes || '').slice(0, 1000)]
       );
 
+      await audit.recordInTransaction(tx, {
+        actorUserId: input.actorUserId ?? input.userId ?? input.user_id ?? null,
+        action: 'order.created', entityType: 'order', entityId: order.id,
+        details: { status: 'NEW', total, fulfillment, itemCount: snapshots.length }
+      });
+
       for (const item of snapshots) {
         await tx.query(
           `INSERT INTO aza_app.order_items
@@ -109,7 +119,7 @@ function createOrdersRepository(database) {
   }
 
 
-  async function confirmOrder(orderId, actorName = 'الإدارة') {
+  async function confirmOrder(orderId, actorName = 'الإدارة', actorUserId = null) {
     const id = Number(orderId);
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw Object.assign(new Error('Invalid order id'), { status: 400 });
@@ -172,12 +182,16 @@ function createOrdersRepository(database) {
         "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'CONFIRMED',$2,$3)",
         [id, 'تم تأكيد الطلب وحجز المخزون', String(actorName || 'الإدارة').slice(0, 120)]
       );
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'order.confirmed', entityType: 'order', entityId: id,
+        details: { from: 'NEW', to: 'CONFIRMED', itemCount: items.length }
+      });
       return { id, order_number: order.order_number, status: 'CONFIRMED' };
     });
   }
 
 
-  async function cancelOrder(orderId, actorName = 'الإدارة', reason = 'تم إلغاء الطلب') {
+  async function cancelOrder(orderId, actorName = 'الإدارة', reason = 'تم إلغاء الطلب', actorUserId = null) {
     const id = Number(orderId);
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw Object.assign(new Error('Invalid order id'), { status: 400 });
@@ -244,12 +258,16 @@ function createOrdersRepository(database) {
         "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'CANCELLED',$2,$3)",
         [id, String(reason || 'تم إلغاء الطلب').slice(0, 300), String(actorName || 'الإدارة').slice(0, 120)]
       );
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'order.cancelled', entityType: 'order', entityId: id,
+        details: { from: order.status, to: 'CANCELLED', reservationReleased: wasConfirmed }
+      });
       return { id, order_number: order.order_number, status: 'CANCELLED', releasedReservation: wasConfirmed };
     });
   }
 
 
-  async function advanceOrder(orderId, actorName = 'الإدارة') {
+  async function advanceOrder(orderId, actorName = 'الإدارة', actorUserId = null) {
     const id = Number(orderId);
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw Object.assign(new Error('Invalid order id'), { status: 400 });
@@ -335,6 +353,10 @@ function createOrdersRepository(database) {
         'INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,$2,$3,$4)',
         [id, nextStatus, nextStatus === 'DELIVERED' ? 'تم تسليم الطلب وخصم المخزون' : 'تم تحديث مرحلة الطلب', String(actorName || 'الإدارة').slice(0, 120)]
       );
+      await audit.recordInTransaction(tx, {
+        actorUserId, action: 'order.status_changed', entityType: 'order', entityId: id,
+        details: { from: order.status, to: nextStatus }
+      });
       return { id, order_number: order.order_number, status: nextStatus };
     });
   }
