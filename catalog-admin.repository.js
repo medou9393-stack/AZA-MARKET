@@ -127,7 +127,16 @@ function createCatalogAdminRepository(database) {
   }
 
   async function createProduct(input = {}) {
-    const fields = productFields(input);
+    const effectiveInput = { ...input };
+    if (input.lowStockThreshold === undefined && input.low_stock_threshold === undefined) {
+      const setting = await database.one(
+        'SELECT default_low_stock_threshold FROM aza_app.store_settings WHERE id=1'
+      );
+      if (setting?.default_low_stock_threshold != null) {
+        effectiveInput.low_stock_threshold = setting.default_low_stock_threshold;
+      }
+    }
+    const fields = productFields(effectiveInput);
     return database.transaction(async tx => {
       await ensureCategory(tx, fields.category_id);
       const columns = Object.keys(fields);
