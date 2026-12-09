@@ -100,7 +100,7 @@ function createPostgresRuntime({
       express, catalog: repositories.catalogAdmin, inventory: repositories.inventory, authService,
       orders: repositories.orders, users: repositories.users, audit: repositories.audit, sales: repositories.sales, suppliers: repositories.suppliers, purchases: repositories.purchases,
       customerPayments: repositories.customerPayments, expenses: repositories.expenses, cashRegister: repositories.cashRegister,
-      reports: repositories.reports, requireStaff, requireAdmin, requirePermission
+      reports: repositories.reports, notifications: repositories.notifications, requireStaff, requireAdmin, requirePermission
     })
   };
 
