@@ -54,7 +54,7 @@ function fakeDatabase() {
             const remaining = items.filter(i => state.returns.filter(r => r.sale_id === i.sale_id && r.product_id === i.product_id).reduce((sum, r) => sum + r.quantity, 0) < i.quantity).length;
             return { items_remaining: remaining };
           }
-          if (sql.startsWith('SELECT id,receipt_number,total,status FROM aza_app.sales')) return state.sales.find(s => s.id === Number(values[0])) || null;
+          if (sql.startsWith('SELECT id,receipt_number,subtotal,discount,total,status FROM aza_app.sales')) return state.sales.find(s => s.id === Number(values[0])) || null;
           if (sql.startsWith('INSERT INTO aza_app.customer_payments')) {
             const [customer_id, amount, method, note] = values;
             const row = { id: nextPayment++, customer_id, amount, method, note };
