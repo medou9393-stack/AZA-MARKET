@@ -4,9 +4,9 @@ const assert = require('node:assert/strict');
 const { createOrdersRepository } = require('./orders.repository');
 const { verifyOrderToken } = require('./qr');
 
-function fakeDatabase(initialProducts) {
+function fakeDatabase(initialProducts, storeSettings = null) {
   const products = structuredClone(initialProducts);
-  const state = { orders: [], items: [], events: [], movements: [], audit: [] };
+  const state = { orders: [], items: [], events: [], movements: [], audit: [], storeSettings };
   let nextId = 1;
   let rollbackCount = 0;
   return {
@@ -27,6 +27,7 @@ function fakeDatabase(initialProducts) {
           return values[0].map(id => products.find(p => p.id === Number(id))).filter(Boolean);
         },
         async one(sql, values) {
+          if (sql.includes('FROM aza_app.store_settings')) return state.storeSettings;
           if (sql.includes('INSERT INTO aza_app.audit_log')) {
             const [actor_user_id, action, entity_type, entity_id, details, ip_address] = values;
             const row = { id: state.audit.length + 1, actor_user_id, action, entity_type, entity_id, details: JSON.parse(details), ip_address };
@@ -104,6 +105,21 @@ async function main() {
   assert.equal(order.delivery_fee, 10);
   assert.equal(order.total, 42.75);
   assert.equal(db.state.orders.length, 1);
+
+  const configuredDb = fakeDatabase([
+    { id: 1, name_ar: 'تفاح', unit: 'kg', selling_price: '12.50', purchase_price: '8.00', stock: '20', reserved: '0', active: true }
+  ], { delivery_fee_per_600: '7', free_delivery_threshold: '30', delivery_enabled: true, pickup_enabled: true });
+  const configuredOrders = createOrdersRepository(configuredDb);
+  const freeDeliveryOrder = await configuredOrders.createOrder({
+    orderNumber: 'AZA-SETTINGS-FREE', customerName: 'Test', phone: '0600000000',
+    fulfillment: 'delivery', address: 'Marrakech', items: [{ productId: 1, quantity: 3 }]
+  });
+  assert.equal(freeDeliveryOrder.delivery_fee, 0, 'free delivery threshold is applied from central settings');
+  configuredDb.state.storeSettings.delivery_enabled = false;
+  await assert.rejects(configuredOrders.createOrder({
+    orderNumber: 'AZA-SETTINGS-DISABLED', customerName: 'Test', phone: '0600000000',
+    fulfillment: 'delivery', address: 'Marrakech', items: [{ productId: 1, quantity: 1 }]
+  }), error => error.status === 409, 'disabled delivery cannot be selected');
   assert.equal(db.state.items.length, 2, 'duplicate product lines are combined');
   assert.equal(db.state.events.length, 1);
   assert.equal(db.state.audit.filter(row => row.entity_type === 'order').length, 1);
