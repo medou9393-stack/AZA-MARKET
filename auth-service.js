@@ -107,7 +107,7 @@ function createAuthService({
     if (!session) return null;
     const user = session.user_id ? {
       id: session.user_id, name: session.name, email: session.email, phone: session.phone,
-      role: session.role, address: session.address, balance: session.balance
+      role: session.role, permissions: session.permissions || [], address: session.address, balance: session.balance
     } : null;
     return {
       csrfToken: session.csrf_token,
@@ -139,11 +139,11 @@ function createAuthService({
     return users.updatePasswordHashAndRevokeSessions(userId, passwordHasher(newPassword));
   }
 
-  async function createStaff({ name, email, phone, role = 'staff', password, actorUserId } = {}) {
+  async function createStaff({ name, email, phone, role = 'staff', permissions, password, actorUserId } = {}) {
     validatePassword(password);
     if (!['staff','admin'].includes(role)) throw new TypeError('Unsupported employee role');
     if (!Number.isSafeInteger(Number(actorUserId)) || Number(actorUserId) <= 0) throw new TypeError('Administrator actor is required');
-    return users.createUser({ name, email, phone, role, passwordHash: passwordHasher(password), actorUserId: Number(actorUserId) });
+    return users.createUser({ name, email, phone, role, permissions, passwordHash: passwordHasher(password), actorUserId: Number(actorUserId) });
   }
 
   return Object.freeze({
