@@ -115,6 +115,6 @@ Changing only the session store would make PostgreSQL user IDs flow into SQLite 
 
 ## PostgreSQL customer profile phase (implemented, isolated)
 
-- The customer account page now has a PostgreSQL-backed profile update handler. It takes the user ID exclusively from the authenticated session and records the profile update through the auth service and audited users repository.
-- Added route coverage for the profile form's redirect and server-derived actor ID.
-- The account password form is not switched yet: password changes revoke sessions, so the final handler must explicitly expire the current cookie and send the customer through a fresh login flow rather than reusing the SQLite route.
+- The PostgreSQL auth router already handles both customer profile updates and password changes. Profile writes derive the user ID from the authenticated session and use the audited users repository.
+- Password changes validate the new password, verify the current password, revoke existing sessions, clear the current session cookie, and redirect the customer to a fresh login. Auth-route tests cover both flows.
+- The account router remains focused on order ownership, final-price approval, cancellation, and notifications; duplicate profile handling was removed.
