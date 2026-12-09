@@ -5,11 +5,11 @@
  * middleware and CSRF guard; never mount beside SQLite-backed admin handlers.
  */
 function createPostgresOperationsRouter({
-  express, catalog, inventory, sales, suppliers, purchases, customerPayments,
+  express, catalog, inventory, orders, users, sales, suppliers, purchases, customerPayments,
   expenses, reports, requireStaff, requireAdmin
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  const required = { catalog, inventory, sales, suppliers, purchases, customerPayments, expenses, reports };
+  const required = { catalog, inventory, orders, users, sales, suppliers, purchases, customerPayments, expenses, reports };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
@@ -49,6 +49,21 @@ function createPostgresOperationsRouter({
   adminPost('/admin/api/inventory/fulfill', async (req, res) => send(res, await inventory.fulfillItems(req.body?.items, {
     ...actor(req), referenceType: req.body?.referenceType || 'manual', referenceId: req.body?.referenceId ?? null,
     note: req.body?.note || 'صرف مخزون إداري'
+  })));
+
+  staffGet('/admin/api/orders', async (req, res) => send(res, await orders.listAdminOrders({
+    status: req.query.status || null, limit: req.query.limit
+  })));
+  staffGet('/admin/api/orders/:id', async (req, res) => {
+    const order = await orders.getAdminOrder(req.params.id);
+    if (!order) return res.status(404).json({ ok: false, error: 'Order not found' });
+    return send(res, order);
+  });
+  staffGet('/admin/api/inventory/movements', async (req, res) => send(res, await inventory.listMovements({
+    productId: req.query.product_id || null, limit: req.query.limit
+  })));
+  staffGet('/admin/api/customers', async (req, res) => send(res, await users.listCustomers({
+    query: req.query.q || '', limit: req.query.limit
   })));
 
   // POS is available to staff, but pricing and stock snapshots are repository-derived.
