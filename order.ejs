@@ -5,6 +5,22 @@
 <div class="panel"><div class="between wrap"><h2 style="margin:0">حالة الطلب</h2><span class="badge <%= order.status.toLowerCase() %>"><%= statusLabels[order.status] %></span></div><div class="timeline"><% events.forEach(e=>{ %><div class="timeline-item <%= e.status==='CANCELLED'?'cancelled':'' %>"><span class="timeline-dot">✓</span><div><b><%= statusLabels[e.status]||e.status %></b><small><%= e.note %> · <%= datetime(e.created_at) %></small></div></div><% }) %></div><% if(order.status==='NEW'){ %><form method="post" action="/account/orders/<%= order.id %>/cancel" onsubmit="return confirm('هل تريد إلغاء الطلب؟')"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger btn-sm" type="submit">إلغاء الطلب</button></form><% } %></div>
 <div class="panel"><h2>المنتجات</h2><div class="table-wrap"><table><thead><tr><th>المنتج</th><th>الكمية</th><th>السعر</th><th>المجموع</th></tr></thead><tbody><% items.forEach(i=>{ %><tr><td><%= i.name_snapshot %><div class="tiny muted"><%= unitLabels[i.unit_snapshot] %></div></td><td><%= num(i.quantity_actual) %></td><td><%= mad(i.price_snapshot) %></td><td class="price"><%= mad(i.price_snapshot*i.quantity_actual) %></td></tr><% }) %></tbody></table></div><div class="summary-row total"><span>المجموع النهائي</span><b><%= mad(order.total) %></b></div></div>
 </div><aside class="stack"><div class="panel"><h2>معلومات الاستلام</h2><div class="data-list"><div class="data-row"><span>الطريقة</span><b><%= order.fulfillment==='pickup'?'استلام من المتجر':'توصيل للمنزل' %></b></div><div class="data-row"><span>الاسم</span><b><%= order.customer_name %></b></div><div class="data-row"><span>الهاتف</span><b dir="ltr"><%= order.phone %></b></div><% if(order.fulfillment==='delivery'){ %><div class="data-row"><span>العنوان</span><b><%= order.address %></b></div><% } %><div class="data-row"><span>المنتجات</span><b><%= mad(order.products_subtotal) %></b></div><div class="data-row"><span>التوصيل</span><b><%= order.delivery_fee?mad(order.delivery_fee):'مجاني' %></b></div><div class="data-row"><span>الدفع</span><b><%= order.payment_status==='paid'?'مدفوع':'عند الاستلام' %></b></div></div></div>
+<% if(query.approved){ %><div class="alert alert-success">تم تسجيل موافقتك على المبلغ النهائي.</div><% } %>
+<% if(order.customer_approval_status==='pending'){ %>
+<div class="panel">
+  <h2>موافقتك مطلوبة على الثمن بعد الوزن</h2>
+  <p>الثمن التقديري قبل الوزن: <b><%= mad(order.quoted_total) %></b></p>
+  <p>الثمن النهائي بعد الوزن: <b class="price"><%= mad(order.total) %></b></p>
+  <p class="small muted">تبدلات الكمية الفعلية بعد التحضير. وافق على الثمن الجديد أو ارفضه. لن يتم تسليم الطلب قبل موافقتك.</p>
+  <form method="post" action="/account/orders/<%= order.id %>/final-price" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <button class="btn btn-primary" type="submit" name="decision" value="approve">أوافق على الثمن النهائي</button>
+    <button class="btn btn-danger" type="submit" name="decision" value="reject" onclick="return confirm('هل تريد رفض الثمن وإلغاء الطلب؟')">أرفض الثمن وألغي الطلب</button>
+  </form>
+</div>
+<% }else if(order.customer_approval_status==='approved'){ %>
+<div class="alert alert-success">وافقت على الثمن النهائي: <b><%= mad(order.total) %></b>.</div>
+<% } %>
 <% if(qr){ %><div class="panel qr-box"><h2>رمز الطلب</h2><img src="<%= qr %>" alt="رمز QR خاص بالطلب"><p class="small muted">اعرض هذا الرمز عند الاستلام. لا تشاركه مع أي شخص آخر.</p><div class="qr-actions"><button class="btn btn-primary btn-sm" type="button" data-share-qr="<%= qr %>" data-order="<%= order.order_number %>">مشاركة الرمز</button><button class="btn btn-outline btn-sm" type="button" data-copy="<%= order.order_number %>">نسخ رقم الطلب</button></div></div><% }else{ %><div class="panel"><h2>رمز QR</h2><p class="small muted">سيظهر الرمز بعد تأكيد المتجر لطلبك.</p></div><% } %>
 </aside></div>
 <%- include('store-footer') %>
