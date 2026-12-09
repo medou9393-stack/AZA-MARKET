@@ -14,6 +14,7 @@ const { createSalesRepository } = require('./sales.repository');
 const { createCustomerPaymentsRepository } = require('./customer-payments.repository');
 const { createExpensesRepository } = require('./expenses.repository');
 const { createReportsRepository } = require('./reports.repository');
+const { createCashRegisterRepository } = require('./cash-register.repository');
 const { createAuthService } = require('./auth-service');
 const { createPostgresSessionMiddleware } = require('./postgres-auth-middleware');
 const { createPostgresRequestContextMiddleware } = require('./postgres-request-context');
@@ -52,7 +53,8 @@ function createPostgresRuntime({
     sales: createSalesRepository(database),
     customerPayments: createCustomerPaymentsRepository(database),
     expenses: createExpensesRepository(database),
-    reports: createReportsRepository(database)
+    reports: createReportsRepository(database),
+    cashRegister: createCashRegisterRepository(database)
   };
   const authService = createAuthService({ users: repositories.users, sessionDays });
   const health = createPostgresHealthService(database);
@@ -93,7 +95,7 @@ function createPostgresRuntime({
     operations: createPostgresOperationsRouter({
       express, catalog: repositories.catalogAdmin, inventory: repositories.inventory,
       orders: repositories.orders, users: repositories.users, sales: repositories.sales, suppliers: repositories.suppliers, purchases: repositories.purchases,
-      customerPayments: repositories.customerPayments, expenses: repositories.expenses,
+      customerPayments: repositories.customerPayments, expenses: repositories.expenses, cashRegister: repositories.cashRegister,
       reports: repositories.reports, requireStaff, requireAdmin
     })
   };
