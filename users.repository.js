@@ -1,5 +1,7 @@
 'use strict';
 
+const { normalizePermissions } = require('./staff-permissions');
+
 const { createAuditRepository } = require('./audit.repository');
 
 const ROLES = new Set(['customer', 'staff', 'admin']);
@@ -11,7 +13,7 @@ function createUsersRepository(database) {
 
   const audit = createAuditRepository(database);
 
-  async function createUser({ name, email, phone, passwordHash, role = 'customer', address = '', actorUserId = null } = {}) {
+  async function createUser({ name, email, phone, passwordHash, role = 'customer', address = '', permissions, actorUserId = null } = {}) {
     const cleanName = String(name || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPhone = String(phone || '').trim();
@@ -23,10 +25,11 @@ function createUsersRepository(database) {
     if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
     if (!ROLES.has(role)) throw new TypeError('Unsupported user role');
     if (cleanAddress.length > 1000) throw new TypeError('Address is too long');
+    const staffPermissions = role === 'staff' ? normalizePermissions(permissions) : [];
     return database.transaction(async tx => {
       const user = await tx.one(
-        'INSERT INTO aza_app.users (name,email,phone,password_hash,role,address) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,name,email,phone,role,address,balance,active,created_at',
-        [cleanName, cleanEmail, cleanPhone, passwordHash, role, cleanAddress]
+        'INSERT INTO aza_app.users (name,email,phone,password_hash,role,address,permissions) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,email,phone,role,address,permissions,balance,active,created_at',
+        [cleanName, cleanEmail, cleanPhone, passwordHash, role, cleanAddress, staffPermissions]
       );
       await audit.recordInTransaction(tx, {
         actorUserId: actorUserId ?? (role === 'customer' ? user.id : null),
@@ -169,7 +172,7 @@ async function getUserById(id) {
     );
   }
 
-  async function updateStaff(id, { name, phone, role, actorUserId } = {}) {
+  async function updateStaff(id, { name, phone, role, permissions, actorUserId } = {}) {
     const userId = Number(id), actorId = Number(actorUserId);
     const cleanName = String(name || '').trim(), cleanPhone = String(phone || '').trim();
     if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isSafeInteger(actorId) || actorId <= 0) throw new TypeError('Valid user and actor IDs are required');
@@ -184,8 +187,9 @@ async function getUserById(id) {
         const admins = await tx.many("SELECT id FROM aza_app.users WHERE role='admin' AND active=TRUE FOR UPDATE");
         if (admins.length <= 1) throw new Error('LAST_ACTIVE_ADMIN');
       }
-      const updated = await tx.one("UPDATE aza_app.users SET name=$2,phone=$3,role=$4 WHERE id=$1 RETURNING id,name,email,phone,role,active,created_at", [userId,cleanName,cleanPhone,role]);
-      await audit.recordInTransaction(tx, { actorUserId: actorId, action: 'staff.updated', entityType: 'user', entityId: userId, details: { role } });
+      const staffPermissions = role === 'staff' ? normalizePermissions(permissions) : [];
+      const updated = await tx.one("UPDATE aza_app.users SET name=$2,phone=$3,role=$4,permissions=$5 WHERE id=$1 RETURNING id,name,email,phone,role,permissions,active,created_at", [userId,cleanName,cleanPhone,role,staffPermissions]);
+      await audit.recordInTransaction(tx, { actorUserId: actorId, action: 'staff.updated', entityType: 'user', entityId: userId, details: { role, permissions: staffPermissions } });
       return updated;
     });
   }
@@ -226,7 +230,7 @@ async function getUserById(id) {
     if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/i.test(tokenHash)) return null;
     return database.one(
       `SELECT s.token_hash,s.csrf_token,s.user_id,s.expires_at,s.created_at,
-        u.name,u.email,u.phone,u.role,u.address,u.balance,u.active
+        u.name,u.email,u.phone,u.role,u.permissions,u.address,u.balance,u.active
        FROM aza_app.sessions s
        LEFT JOIN aza_app.users u ON u.id=s.user_id
        WHERE s.token_hash=$1 AND s.expires_at>NOW()
