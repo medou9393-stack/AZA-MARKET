@@ -30,10 +30,18 @@ function createOrdersRepository(database) {
           !Number.isFinite(quantity) || quantity <= 0 || quantity > 999) {
         throw Object.assign(new Error('Invalid product or quantity'), { status: 400 });
       }
-      combined.set(productId, (combined.get(productId) || 0) + quantity);
+      const normalizedQuantity = Math.round((quantity + Number.EPSILON) * 1000) / 1000;
+      if (normalizedQuantity < 0.001) {
+        throw Object.assign(new Error('Quantity must be at least 0.001'), { status: 400 });
+      }
+      const combinedQuantity = Math.round(((combined.get(productId) || 0) + normalizedQuantity + Number.EPSILON) * 1000) / 1000;
+      if (combinedQuantity > 999) {
+        throw Object.assign(new Error('Combined product quantity exceeds the allowed limit'), { status: 400 });
+      }
+      combined.set(productId, combinedQuantity);
     }
     return [...combined.entries()].sort((a, b) => a[0] - b[0])
-      .map(([productId, quantity]) => ({ productId, quantity: Math.round((quantity + Number.EPSILON) * 1000) / 1000 }));
+      .map(([productId, quantity]) => ({ productId, quantity }));
   }
 
   async function createOrder(input = {}) {
@@ -73,13 +81,12 @@ function createOrdersRepository(database) {
         if (!Number.isFinite(available) || available < item.quantity) {
           throw Object.assign(new Error('Insufficient available stock'), { status: 409, productId: item.productId, available });
         }
-        snapshots.push({
-          ...item,
-          name: product.name_ar,
-          unit: product.unit,
-          price: Number(product.selling_price),
-          cost: Number(product.purchase_price)
-        });
+        const price = Number(product.selling_price);
+        const cost = Number(product.purchase_price);
+        if (!Number.isFinite(price) || price < 0 || !Number.isFinite(cost) || cost < 0 || !product.name_ar || !product.unit) {
+          throw Object.assign(new Error('Product pricing or catalog data is invalid'), { status: 409, productId: item.productId });
+        }
+        snapshots.push({ ...item, name: product.name_ar, unit: product.unit, price, cost });
       }
 
       const subtotal = round(snapshots.reduce((sum, item) => sum + item.price * item.quantity, 0));
