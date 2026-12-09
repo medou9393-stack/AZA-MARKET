@@ -261,6 +261,13 @@ CREATE TABLE IF NOT EXISTS expenses (
 );
 `);
 
+// Safe, repeatable schema upgrades for existing SQLite installations.
+const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map(column => column.name));
+if (!orderColumns.has('quoted_total')) db.exec('ALTER TABLE orders ADD COLUMN quoted_total REAL NOT NULL DEFAULT 0');
+if (!orderColumns.has('customer_approval_status')) db.exec("ALTER TABLE orders ADD COLUMN customer_approval_status TEXT NOT NULL DEFAULT 'not_required'");
+if (!orderColumns.has('customer_approved_at')) db.exec('ALTER TABLE orders ADD COLUMN customer_approved_at TEXT');
+db.exec("UPDATE orders SET quoted_total=total WHERE quoted_total=0 AND total>0");
+
 try { fs.chmodSync(DB_PATH, 0o600); } catch (_) {}
 
 function transaction(fn) {
