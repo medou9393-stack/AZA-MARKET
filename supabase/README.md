@@ -17,7 +17,7 @@ The application schema baseline is in `migrations/202612090001_aza_app_baseline.
 ## Important safety rules
 
 - Do not run the baseline migration in production yet.
-- Do not delete or rename the nine existing `public` tables.
+- The latest read-only audit returned five existing `public` tables (`categories`, `customers`, `products`, `orders`, and `order_items`). Do not delete or rename them. Re-run the read-only audit before any future migration because the live schema may change.
 - Do not expose a service-role key in browser code, screenshots, chat, or GitHub.
 - Do not switch the application to PostgreSQL until schema parity, authentication/RLS behavior, transaction semantics, and integration tests have been verified.
 - Use a separate test project or disposable database for migration trials.
