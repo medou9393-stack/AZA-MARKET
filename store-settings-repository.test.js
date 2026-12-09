@@ -12,6 +12,7 @@ async function main() {
     updated_by: 7, updated_at: '2026-12-09T00:00:00Z'
   };
   const db = {
+    async many() { return []; },
     async query(sql, values) { calls.push(['query', sql, values]); return { rowCount: 0 }; },
     async one(sql, values) {
       calls.push(['one', sql, values]);
