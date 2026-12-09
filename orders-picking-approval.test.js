@@ -107,6 +107,8 @@ async function main() {
   assert.equal(db.state.order.status, 'PREPARING');
   assert.ok(db.state.order.customer_approved_at);
   assert.equal(db.state.audit.at(-1).action, 'order.final_price_approved');
+  await assert.rejects(repo.updatePicking(5, [{ id: 11, actual: 2.5, missing_reason: '' }]), error => error.status === 409,
+    'picking cannot be edited after customer approval');
 
   // A second pending-price case verifies rejection releases the remaining reservation.
   db.state.order.customer_approval_status = 'pending';
@@ -121,8 +123,6 @@ async function main() {
   await assert.rejects(invalidRepo.updatePicking(5, [{ id: 11, actual: 1.5 }]), error => error.status === 400);
   assert.equal(invalidMissingReasonDb.state.products[0].reserved, 2, 'invalid picking leaves reservations unchanged');
 
-  await assert.rejects(repo.updatePicking(5, [{ id: 11, actual: 2.5, missing_reason: '' }]), error => error.status === 409,
-    'picking cannot be edited after customer approval');
   const tooMuchDb = fakeDatabase();
   const tooMuchRepo = createOrdersRepository(tooMuchDb);
   await assert.rejects(tooMuchRepo.updatePicking(5, [{ id: 11, actual: 2.5 }]), error => error.status === 400,
