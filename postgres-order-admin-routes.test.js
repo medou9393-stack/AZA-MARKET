@@ -78,6 +78,16 @@ async function main() {
   const earlyQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
   assert.equal(earlyQr.statusCode, 409, 'QR cannot complete handover before pickup is ready');
 
+  scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'pickup', status: 'READY_FOR_PICKUP', customer_approval_status: 'pending' } };
+  const pendingApprovalQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
+  assert.equal(pendingApprovalQr.statusCode, 409, 'QR handover waits for the customer final-price decision');
+  assert.equal(calls.at(-1)[0], 'getAdminOrder', 'pending approval must not reach order advancement');
+
+  scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'pickup', status: 'READY_FOR_PICKUP', customer_approval_status: 'rejected' } };
+  const rejectedApprovalQr = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
+  assert.equal(rejectedApprovalQr.statusCode, 409, 'rejected final price cannot be handed over');
+  assert.equal(calls.at(-1)[0], 'getAdminOrder', 'rejected approval must not reach order advancement');
+
   scanOrder = { order: { id: 8, qr_token: qrToken, fulfillment: 'pickup', status: 'READY_FOR_PICKUP' } };
   const handover = await invoke(router, '/admin/api/orders/scan', { user: staff, body: { token: qrToken } });
   assert.equal(handover.body.ok, true);
