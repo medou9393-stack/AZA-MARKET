@@ -1,13 +1,17 @@
 'use strict';
 
+const { createAuditRepository } = require('./audit.repository');
+
 const ROLES = new Set(['customer', 'staff', 'admin']);
 
 function createUsersRepository(database) {
-  if (!database || typeof database.one !== 'function' || typeof database.many !== 'function' || typeof database.query !== 'function') {
+  if (!database || typeof database.one !== 'function' || typeof database.many !== 'function' || typeof database.query !== 'function' || typeof database.transaction !== 'function') {
     throw new TypeError('A PostgreSQL database adapter is required');
   }
 
-  async function createUser({ name, email, phone, passwordHash, role = 'customer', address = '' } = {}) {
+  const audit = createAuditRepository(database);
+
+  async function createUser({ name, email, phone, passwordHash, role = 'customer', address = '', actorUserId = null } = {}) {
     const cleanName = String(name || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPhone = String(phone || '').trim();
@@ -19,10 +23,18 @@ function createUsersRepository(database) {
     if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
     if (!ROLES.has(role)) throw new TypeError('Unsupported user role');
     if (cleanAddress.length > 1000) throw new TypeError('Address is too long');
-    return database.one(
-      'INSERT INTO aza_app.users (name,email,phone,password_hash,role,address) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,name,email,phone,role,address,balance,active,created_at',
-      [cleanName, cleanEmail, cleanPhone, passwordHash, role, cleanAddress]
-    );
+    return database.transaction(async tx => {
+      const user = await tx.one(
+        'INSERT INTO aza_app.users (name,email,phone,password_hash,role,address) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,name,email,phone,role,address,balance,active,created_at',
+        [cleanName, cleanEmail, cleanPhone, passwordHash, role, cleanAddress]
+      );
+      await audit.recordInTransaction(tx, {
+        actorUserId: actorUserId ?? (role === 'customer' ? user.id : null),
+        action: 'user.created', entityType: 'user', entityId: user.id,
+        details: { role }
+      });
+      return user;
+    });
   }
 
   async function getUserByEmail(email) {
@@ -43,7 +55,7 @@ function createUsersRepository(database) {
     );
   }
 
-  async function updateProfile(id, { name, phone, address = '' } = {}) {
+  async function updateProfile(id, { name, phone, address = '', actorUserId = null } = {}) {
     const userId = Number(id);
     const cleanName = String(name || '').trim();
     const cleanPhone = String(phone || '').trim();
@@ -52,21 +64,39 @@ function createUsersRepository(database) {
     if (cleanName.length < 2 || cleanName.length > 120) throw new TypeError('A valid user name is required');
     if (!cleanPhone || cleanPhone.length > 32) throw new TypeError('A valid phone is required');
     if (cleanAddress.length > 1000) throw new TypeError('Address is too long');
-    return database.one(
-      'UPDATE aza_app.users SET name=$2,phone=$3,address=$4 WHERE id=$1 AND active=TRUE RETURNING id,name,email,phone,role,address,balance,active,created_at',
-      [userId, cleanName, cleanPhone, cleanAddress]
-    );
+    return database.transaction(async tx => {
+      const user = await tx.one(
+        'UPDATE aza_app.users SET name=$2,phone=$3,address=$4 WHERE id=$1 AND active=TRUE RETURNING id,name,email,phone,role,address,balance,active,created_at',
+        [userId, cleanName, cleanPhone, cleanAddress]
+      );
+      if (!user) return null;
+      await audit.recordInTransaction(tx, {
+        actorUserId: actorUserId ?? userId,
+        action: 'user.profile_updated', entityType: 'user', entityId: userId,
+        details: { fields: ['name', 'phone', 'address'] }
+      });
+      return user;
+    });
   }
 
-  async function updatePasswordHash(id, passwordHash) {
+  async function updatePasswordHash(id, passwordHash, actorUserId = null) {
     const userId = Number(id);
     if (!Number.isSafeInteger(userId) || userId <= 0) throw new TypeError('A valid user ID is required');
     if (typeof passwordHash !== 'string' || passwordHash.length < 20 || passwordHash.length > 512) throw new TypeError('A password hash is required');
-    const result = await database.query(
-      'UPDATE aza_app.users SET password_hash=$2 WHERE id=$1 AND active=TRUE',
-      [userId, passwordHash]
-    );
-    return result.rowCount === 1;
+    return database.transaction(async tx => {
+      const result = await tx.query(
+        'UPDATE aza_app.users SET password_hash=$2 WHERE id=$1 AND active=TRUE',
+        [userId, passwordHash]
+      );
+      if (result.rowCount === 1) {
+        await audit.recordInTransaction(tx, {
+          actorUserId: actorUserId ?? userId,
+          action: 'user.password_changed', entityType: 'user', entityId: userId,
+          details: { passwordChanged: true }
+        });
+      }
+      return result.rowCount === 1;
+    });
   }
 
   async function createSession({ tokenHash, csrfToken, userId = null, expiresAt } = {}) {
