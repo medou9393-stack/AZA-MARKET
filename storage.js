@@ -4,7 +4,7 @@ const fs = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 const { S3Client, PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
-const { UPLOAD_DIR } = require('../db/database');
+const { UPLOAD_DIR } = require('./database');
 
 const bucket = process.env.S3_BUCKET || '';
 const region = process.env.S3_REGION || 'us-east-1';
