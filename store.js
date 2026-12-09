@@ -17,7 +17,7 @@
   const defaultSettings={delivery_fee_per_600:10,free_delivery_threshold:null,delivery_enabled:true,pickup_enabled:true};
   async function checkoutSettings(){try{const r=await fetch('/api/store-settings',{headers:{Accept:'application/json'}});if(!r.ok)throw new Error('settings unavailable');const s=await r.json();return{delivery_fee_per_600:Number.isFinite(Number(s.delivery_fee_per_600))?Math.max(0,Number(s.delivery_fee_per_600)):10,free_delivery_threshold:s.free_delivery_threshold==null?null:Math.max(0,Number(s.free_delivery_threshold)),delivery_enabled:s.delivery_enabled===true,pickup_enabled:s.pickup_enabled===true}}catch(_){return defaultSettings}}
   function deliveryFee(subtotal,method,settings){if(method!=='delivery')return 0;if(settings.free_delivery_threshold!==null&&subtotal>=settings.free_delivery_threshold)return 0;return Math.ceil(subtotal/600)*settings.delivery_fee_per_600}
-  function totals(items,method,settings){const subtotal=items.reduce((s,i)=>s+Number(i.product.selling_price)*i.quantity,0);const fee=deliveryFee(subtotal,method,settings);return{subtotal,fee,total:subtotal+fee}}
+  function totals(items,method,settings){const subtotal=Math.round((items.reduce((s,i)=>s+Number(i.product.selling_price)*i.quantity,0)+Number.EPSILON)*100)/100;const fee=deliveryFee(subtotal,method,settings);return{subtotal,fee,total:subtotal+fee}}
 
   async function renderCart(){
     const root=$('#cart-page');if(!root)return;
