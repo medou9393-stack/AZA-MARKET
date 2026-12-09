@@ -57,7 +57,7 @@ function createPostgresAuthRouter({
       next: safeNext(req.body?.next)
     });
     if (req.session?.rawToken) await authService.logout(req.session.rawToken);
-    setSessionCookie(req, res, result.session);
+    setSessionCookie(req, res, { ...result.session, user: result.user });
     return res.redirect(safeNext(req.body?.next));
   }));
 
