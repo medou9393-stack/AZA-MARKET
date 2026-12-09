@@ -178,6 +178,16 @@ async function main() {
     assert.equal(resolvedCustomer.user.email, email);
     assert.equal(resolvedCustomer.user.role, 'customer');
 
+    const loginCsrfBlocked = await request(base, '/login', {
+      method: 'POST',
+      headers: {
+        Cookie: customerCookie,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: new URLSearchParams({ email, password }).toString()
+    });
+    assert.equal(loginCsrfBlocked.status, 403, 'login rejects a state-changing request without a CSRF token');
+
     const badLogin = await request(base, '/login', {
       method: 'POST',
       headers: {
