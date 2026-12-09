@@ -61,7 +61,7 @@ async function main() {
     user: admin, body: { items: [{ productId: 1, quantity: 2 }] }
   });
   assert.equal(response.statusCode, 201);
-  assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+  assert.equal(calls.at(-1)[3].actorUserId, admin.id);
 
   response = await invoke(router, 'POST /admin/api/sales', {
     user: staff, body: { receiptNumber: 'AZA-POS-1', paid: 20, items: [{ productId: 1, quantity: 1 }] }
