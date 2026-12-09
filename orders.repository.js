@@ -248,7 +248,98 @@ function createOrdersRepository(database) {
     });
   }
 
-  return Object.freeze({ createOrder, confirmOrder, cancelOrder });
+
+  async function advanceOrder(orderId, actorName = 'الإدارة') {
+    const id = Number(orderId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw Object.assign(new Error('Invalid order id'), { status: 400 });
+    }
+    return database.transaction(async tx => {
+      const order = await tx.one(
+        'SELECT id, order_number, status, fulfillment, customer_approval_status FROM aza_app.orders WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
+
+      const nextByCurrent = {
+        CONFIRMED: 'PREPARING',
+        PREPARING: order.fulfillment === 'delivery' ? 'OUT_FOR_DELIVERY' : 'READY_FOR_PICKUP',
+        READY_FOR_PICKUP: 'DELIVERED',
+        OUT_FOR_DELIVERY: 'DELIVERED'
+      };
+      const nextStatus = nextByCurrent[order.status];
+      if (!nextStatus) {
+        throw Object.assign(new Error('Order cannot advance in its current state'), { status: 409 });
+      }
+      if (['pending', 'rejected'].includes(order.customer_approval_status)) {
+        throw Object.assign(new Error('Customer approval is required before continuing'), { status: 409 });
+      }
+
+      if (nextStatus === 'DELIVERED') {
+        const rows = await tx.many(
+          'SELECT product_id, quantity_ordered, quantity_actual FROM aza_app.order_items WHERE order_id = $1 ORDER BY product_id FOR UPDATE',
+          [id]
+        );
+        if (!rows.length || rows.some(row => row.product_id == null)) {
+          throw Object.assign(new Error('Order has invalid item data'), { status: 409 });
+        }
+        const quantities = new Map();
+        for (const row of rows) {
+          const productId = Number(row.product_id);
+          const ordered = Number(row.quantity_ordered);
+          const actual = Number(row.quantity_actual) > 0 ? Number(row.quantity_actual) : ordered;
+          if (!Number.isSafeInteger(productId) || !Number.isFinite(ordered) || ordered <= 0 ||
+              !Number.isFinite(actual) || actual <= 0) {
+            throw Object.assign(new Error('Order quantities are invalid'), { status: 409 });
+          }
+          const current = quantities.get(productId) || { ordered: 0, actual: 0 };
+          current.ordered += ordered;
+          current.actual += actual;
+          quantities.set(productId, current);
+        }
+        const ids = [...quantities.keys()].sort((a, b) => a - b);
+        const products = await tx.many(
+          'SELECT id, stock, reserved FROM aza_app.products WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+          [ids]
+        );
+        const byId = new Map(products.map(product => [Number(product.id), product]));
+        for (const [productId, quantity] of quantities) {
+          const product = byId.get(productId);
+          const stock = product ? Number(product.stock) : 0;
+          const reserved = product ? Number(product.reserved) : 0;
+          const extraNeeded = Math.max(0, quantity.actual - quantity.ordered);
+          if (!product || reserved < quantity.ordered || stock - reserved < extraNeeded || stock < quantity.actual) {
+            throw Object.assign(new Error('Reserved or available stock is insufficient to complete order'), { status: 409, productId });
+          }
+        }
+        for (const [productId, quantity] of quantities) {
+          const product = byId.get(productId);
+          const stock = Number(product.stock) - quantity.actual;
+          const reserved = Number(product.reserved) - quantity.ordered;
+          await tx.query(
+            'UPDATE aza_app.products SET stock = $1, reserved = $2, updated_at = NOW() WHERE id = $3',
+            [stock, reserved, productId]
+          );
+          await tx.query(
+            "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'sale',$2,$3,$4,'order',$5,$6)",
+            [productId, -quantity.actual, stock, reserved, id, 'خصم مخزون الطلب المسلم']
+          );
+        }
+      }
+
+      await tx.query(
+        'UPDATE aza_app.orders SET status=$1, delivered_at=CASE WHEN $1=\'DELIVERED\' THEN NOW() ELSE delivered_at END, updated_at=NOW() WHERE id=$2',
+        [nextStatus, id]
+      );
+      await tx.query(
+        'INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,$2,$3,$4)',
+        [id, nextStatus, nextStatus === 'DELIVERED' ? 'تم تسليم الطلب وخصم المخزون' : 'تم تحديث مرحلة الطلب', String(actorName || 'الإدارة').slice(0, 120)]
+      );
+      return { id, order_number: order.order_number, status: nextStatus };
+    });
+  }
+
+  return Object.freeze({ createOrder, confirmOrder, cancelOrder, advanceOrder });
 }
 
 module.exports = { createOrdersRepository };
