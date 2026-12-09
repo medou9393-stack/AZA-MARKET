@@ -5,11 +5,11 @@
  * middleware and CSRF guard; never mount beside SQLite-backed admin handlers.
  */
 function createPostgresOperationsRouter({
-  express, catalog, inventory, orders, users, authService, sales, suppliers, purchases, customerPayments,
+  express, catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments,
   expenses, reports, cashRegister, requireStaff, requireAdmin
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  const required = { catalog, inventory, orders, users, authService, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister };
+  const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, audit };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
@@ -31,6 +31,8 @@ function createPostgresOperationsRouter({
   staffGet('/admin/api/cash/:id/movements', async (req, res) => send(res, await cashRegister.listMovements(req.params.id)));
   staffPost('/admin/api/cash/:id/close', async (req, res) => send(res, await cashRegister.closeSession({ sessionId: req.params.id, countedCash: req.body?.countedCash, ...actor(req) })));
   adminGet('/admin/api/cash/sessions', async (_req, res) => send(res, await cashRegister.listSessions()));
+
+  adminGet('/admin/api/audit', async (req, res) => send(res, await audit.list({ actorUserId: req.query.actor_id || null, action: req.query.action || null, entityType: req.query.entity_type || null, query: req.query.q || '', limit: req.query.limit })));
 
   // Employee accounts retain the existing admin/staff role model.
   adminGet('/admin/api/employees', async (req, res) => send(res, await users.listStaff({ query: req.query.q || '', limit: req.query.limit })));
