@@ -78,7 +78,17 @@ function createUsersRepository(database) {
     );
   }
 
-  async function getUserById(id) {
+  
+  async function listCustomers({ query = '', limit = 100 } = {}) {
+    const q = String(query || '').trim().slice(0, 120);
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
+    return database.many(
+      "SELECT id,name,email,phone,address,balance,active,created_at FROM aza_app.users WHERE role='customer' AND ($1='' OR name ILIKE $2 OR phone ILIKE $2 OR email ILIKE $2) ORDER BY name,id LIMIT $3",
+      [q, '%' + q + '%', safeLimit]
+    );
+  }
+
+async function getUserById(id) {
     const userId = Number(id);
     if (!Number.isSafeInteger(userId) || userId <= 0) return null;
     return database.one(
@@ -206,7 +216,7 @@ function createUsersRepository(database) {
   }
 
   return Object.freeze({
-    createUser, createUserWithSession, getUserByEmail, getUserById, updateProfile, updatePasswordHash, updatePasswordHashAndRevokeSessions,
+    createUser, createUserWithSession, getUserByEmail, getUserById, listCustomers, updateProfile, updatePasswordHash, updatePasswordHashAndRevokeSessions,
     createSession, getSession, deleteSession, deleteUserSessions, deleteOtherUserSessions, deleteExpiredSessions
   });
 }
