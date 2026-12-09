@@ -135,6 +135,14 @@ A follow-up review of the live entry point, package manifest, Docker image, envi
 - `postgres-runtime.js` accepts an injected pool and deliberately does not create or own it. There is not yet a production pool/bootstrap module, validated PostgreSQL environment configuration, connection timeout/retry policy, or graceful pool shutdown lifecycle.
 - `.env.example` currently documents SQLite and optional object-storage settings, but no PostgreSQL connection configuration. The Docker image still starts `server.js` and its health check targets the SQLite-backed `/health` route.
 
+### PostgreSQL pool bootstrap (implemented, not activated)
+
+- Added `postgres-pool.js` as an injected `pg.Pool` factory. Importing it or constructing the pool does not open a network connection; callers explicitly invoke `verify()` when startup policy permits.
+- Validates PostgreSQL URL protocol/database name or the discrete host/database/user settings before creating a pool. Pool size and connection/idle timeouts are bounded and validated; TLS verification is enabled when `PGSSLMODE=require|verify-ca|verify-full`.
+- Exposes an idempotent `close()` for graceful shutdown and a connectivity probe that returns no connection details. The module does not log credentials, run migrations, or select a runtime mode.
+- Added `postgres-pool.test.js` for invalid configuration, pool bounds, TLS configuration, lazy connection, verification, and idempotent shutdown. The test is part of `npm test`.
+- The production dependency on `pg`, environment documentation, deployment health check, and server lifecycle wiring remain deliberately unmodified. This module is not connected to `server.js` and does not activate PostgreSQL.
+
 ### Safe next implementation sequence
 
 1. Keep the live app on SQLite. Do not add a runtime flag or mount the isolated router as a partial workaround.
