@@ -121,6 +121,13 @@ async function main() {
   await assert.rejects(invalidRepo.updatePicking(5, [{ id: 11, actual: 1.5 }]), error => error.status === 400);
   assert.equal(invalidMissingReasonDb.state.products[0].reserved, 2, 'invalid picking leaves reservations unchanged');
 
+  await assert.rejects(repo.updatePicking(5, [{ id: 11, actual: 2.5, missing_reason: '' }]), error => error.status === 409,
+    'picking cannot be edited after customer approval');
+  const tooMuchDb = fakeDatabase();
+  const tooMuchRepo = createOrdersRepository(tooMuchDb);
+  await assert.rejects(tooMuchRepo.updatePicking(5, [{ id: 11, actual: 2.5 }]), error => error.status === 400,
+    'actual weight cannot exceed ordered quantity');
+
   console.log('PASS PostgreSQL picking and final price approval tests');
 }
 
