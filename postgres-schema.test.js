@@ -20,4 +20,10 @@ assert.match(sql, /reserved NUMERIC\(14,3\) NOT NULL DEFAULT 0 CHECK \(reserved 
   'reserved stock cannot exceed physical stock');
 assert.doesNotMatch(sql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i, 'baseline must not destructively clear data');
 
+const cashSql = fs.readFileSync(path.join(__dirname, 'supabase', 'migrations', '202612090002_cash_register.sql'), 'utf8');
+assert.match(cashSql, /CREATE TABLE IF NOT EXISTS aza_app\.cash_sessions/i);
+assert.match(cashSql, /idx_cash_one_open_session[\s\S]*?WHERE status='open'/i);
+assert.match(cashSql, /CREATE TABLE IF NOT EXISTS aza_app\.cash_movements/i);
+assert.doesNotMatch(cashSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
+
 console.log('PASS isolated PostgreSQL schema safeguards');
