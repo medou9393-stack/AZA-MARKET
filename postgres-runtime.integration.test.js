@@ -222,7 +222,70 @@ async function main() {
     const resolvedLogin = await runtime.authService.resolveSession(loginToken);
     assert.equal(Number(resolvedLogin.user.id), Number(customerRow.rows[0].id));
 
-    console.log('PASS real Express + PostgreSQL runtime integration (health, readiness, settings, CSRF, guest logout, customer registration, password hashing, login, session rotation and revocation)');
+    // Duplicate registration is rejected without creating a second customer.
+    const duplicatePage = await request(base, '/register');
+    assert.equal(duplicatePage.status, 200);
+    const duplicateCookie = duplicatePage.headers.get('set-cookie')?.split(';')[0] || '';
+    const duplicateToken = decodeURIComponent(duplicateCookie.slice('aza_session='.length));
+    const duplicateSession = await managed.pool.query(
+      'SELECT csrf_token FROM aza_app.sessions WHERE token_hash=$1',
+      [sha256(duplicateToken)]
+    );
+    assert.equal(duplicateSession.rowCount, 1);
+    const duplicateCsrf = duplicateSession.rows[0].csrf_token;
+    const csrfBlockedRegistration = await request(base, '/register', {
+      method: 'POST',
+      headers: { Cookie: duplicateCookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        name: 'Duplicate Customer', email, phone: '0612345678',
+        address: 'Agadir', password
+      }).toString()
+    });
+    assert.equal(csrfBlockedRegistration.status, 403, 'registration rejects missing CSRF token');
+    const duplicateRegistration = await request(base, '/register', {
+      method: 'POST',
+      headers: {
+        Cookie: duplicateCookie,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRF-Token': duplicateCsrf
+      },
+      body: new URLSearchParams({
+        name: 'Duplicate Customer', email, phone: '0612345678',
+        address: 'Agadir', password
+      }).toString()
+    });
+    assert.equal(duplicateRegistration.status, 409, 'duplicate customer email is rejected');
+    const duplicateCount = await managed.pool.query(
+      'SELECT count(*)::int AS count FROM aza_app.users WHERE lower(email)=lower($1)',
+      [email]
+    );
+    assert.equal(duplicateCount.rows[0].count, 1, 'duplicate registration does not create another user');
+
+    // Inactive accounts cannot authenticate, even with the correct password.
+    const inactiveLoginPage = await request(base, '/login');
+    assert.equal(inactiveLoginPage.status, 200);
+    const inactiveCookie = inactiveLoginPage.headers.get('set-cookie')?.split(';')[0] || '';
+    const inactiveToken = decodeURIComponent(inactiveCookie.slice('aza_session='.length));
+    const inactiveSession = await managed.pool.query(
+      'SELECT csrf_token FROM aza_app.sessions WHERE token_hash=$1',
+      [sha256(inactiveToken)]
+    );
+    assert.equal(inactiveSession.rowCount, 1);
+    await managed.pool.query('UPDATE aza_app.users SET active=FALSE WHERE id=$1', [customerRow.rows[0].id]);
+    const inactiveLogin = await request(base, '/login', {
+      method: 'POST',
+      headers: {
+        Cookie: inactiveCookie,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRF-Token': inactiveSession.rows[0].csrf_token
+      },
+      body: new URLSearchParams({ email, password }).toString()
+    });
+    assert.equal(inactiveLogin.status, 401, 'inactive customer cannot log in with a valid password');
+    assert.equal(inactiveLogin.headers.get('set-cookie'), null, 'inactive login does not issue an authenticated cookie');
+    assert.equal(await runtime.authService.resolveSession(loginToken), null, 'deactivated account sessions no longer resolve');
+
+    console.log('PASS real Express + PostgreSQL runtime integration (health, readiness, settings, CSRF, guest logout, customer registration, password hashing, login, duplicate email rejection, inactive account denial, session rotation and revocation)');
   } finally {
     await new Promise(resolve => server.close(resolve));
     await managed.close();
