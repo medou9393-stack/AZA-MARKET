@@ -81,7 +81,7 @@ async function run() {
     });
     assert.equal(posSale.status, 201, 'admin can complete POS sale');
     const saleData = await posSale.json();
-    assert.equal(db.prepare(\"SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.created' AND entity_id=?\").get(String(saleData.id)).count, 1, 'POS sale is recorded in audit log');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.created' AND entity_id=?").get(String(saleData.id)).count, 1, 'POS sale is recorded in audit log');
 
     const expensePost = await fetch(base + '/admin/expenses', {
       method: 'POST',
@@ -89,7 +89,7 @@ async function run() {
       body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, title: 'مصاريف اختبار', amount: '15', category: 'other' })
     });
     assert.equal(expensePost.status, 302, 'admin can create an expense');
-    assert.equal(db.prepare(\"SELECT COUNT(*) AS count FROM audit_log WHERE action='expense.created'\").get().count, 1, 'expense is recorded in audit log');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='expense.created'").get().count, 1, 'expense is recorded in audit log');
 
     const deniedPost = await fetch(base + '/admin/products/1/stock', {
       method: 'POST',
