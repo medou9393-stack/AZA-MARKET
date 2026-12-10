@@ -246,6 +246,51 @@ async function run() {
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count, adminMovementsBefore + 1, 'admin stock adjustment creates one movement');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='inventory.stock_adjusted' AND entity_id=?").get(String(productId)).count, 1, 'admin stock adjustment is audited');
 
+    const zeroStockProductPost = await fetch(base + '/admin/products', {
+      method: 'POST',
+      headers: { cookie: sessions.get('productManager').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        _csrf: sessions.get('productManager').csrf,
+        sku: 'PRODUCT-MANAGER-ZERO-STOCK',
+        name_ar: 'منتج بصفر مخزون',
+        purchase_price: '2',
+        selling_price: '5',
+        stock: '0',
+        unit: 'piece',
+        low_stock_threshold: '1',
+        active: '1'
+      }),
+      redirect: 'manual'
+    });
+    assert.equal(zeroStockProductPost.status, 302, 'products.manage can create a product without initial stock');
+    const zeroStockProduct = db.prepare("SELECT id,stock FROM products WHERE sku='PRODUCT-MANAGER-ZERO-STOCK'").get();
+    assert.ok(zeroStockProduct, 'zero-stock product is created');
+    assert.equal(zeroStockProduct.stock, 0, 'zero-stock product starts with no inventory');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?").get(zeroStockProduct.id).count, 0, 'zero-stock product creates no stock movement');
+
+    const productCountBeforeDeniedInitialStock = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
+    const movementCountBeforeDeniedInitialStock = db.prepare('SELECT COUNT(*) AS count FROM stock_movements').get().count;
+    const deniedInitialStockProductPost = await fetch(base + '/admin/products', {
+      method: 'POST',
+      headers: { cookie: sessions.get('productManager').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        _csrf: sessions.get('productManager').csrf,
+        sku: 'PRODUCT-MANAGER-DENIED-INITIAL-STOCK',
+        name_ar: 'منتج برصيد مرفوض',
+        purchase_price: '2',
+        selling_price: '5',
+        stock: '3',
+        unit: 'piece',
+        low_stock_threshold: '1',
+        active: '1'
+      }),
+      redirect: 'manual'
+    });
+    assert.equal(deniedInitialStockProductPost.status, 403, 'products.manage alone cannot create a product with initial stock');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM products WHERE sku='PRODUCT-MANAGER-DENIED-INITIAL-STOCK'").get().count, 0, 'denied initial-stock creation does not create a product');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM products').get().count, productCountBeforeDeniedInitialStock, 'denied initial-stock creation leaves product count unchanged');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements').get().count, movementCountBeforeDeniedInitialStock, 'denied initial-stock creation creates no stock movement');
+
     const productBeforeUnauthorizedEdit = db.prepare('SELECT * FROM products WHERE id=?').get(productId);
     const movementsBeforeUnauthorizedEdit = db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count;
     const unauthorizedProductStockEdit = await fetch(base + '/admin/products/' + productId + '/edit', {
