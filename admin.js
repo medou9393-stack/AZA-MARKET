@@ -27,8 +27,23 @@
     function find(id){return catalog.find(p=>p.id===Number(id))}
     function subtotal(){return basket.reduce((s,i)=>s+i.product.selling_price*i.quantity,0)}
     function paint(){
-      if(!basket.length){list.innerHTML='<div class="empty-state" style="padding:24px"><div class="muted small">السلة فارغة</div></div>'}
-      else list.innerHTML=basket.map(i=>`<div class="pos-cart-item"><div><b>${i.product.name_ar}</b><div class="muted">${money(i.product.selling_price)}</div></div><input type="number" min="1" step="1" value="${i.quantity}" data-pos-qty="${i.product.id}"><button data-pos-remove="${i.product.id}">×</button></div>`).join('');
+      list.replaceChildren();
+      if(!basket.length){
+        const empty=document.createElement('div');empty.className='empty-state';empty.style.padding='24px';
+        const message=document.createElement('div');message.className='muted small';message.textContent='السلة فارغة';
+        empty.append(message);list.append(empty);
+      }else{
+        basket.forEach(i=>{
+          const item=document.createElement('div');item.className='pos-cart-item';
+          const details=document.createElement('div');
+          const name=document.createElement('b');name.textContent=String(i.product.name_ar||'');
+          const price=document.createElement('div');price.className='muted';price.textContent=money(i.product.selling_price);
+          details.append(name,price);
+          const quantity=document.createElement('input');quantity.type='number';quantity.min='1';quantity.step='1';quantity.value=String(i.quantity);quantity.dataset.posQty=String(i.product.id);
+          const remove=document.createElement('button');remove.type='button';remove.dataset.posRemove=String(i.product.id);remove.textContent='×';
+          item.append(details,quantity,remove);list.append(item);
+        });
+      }
       $('#pos-subtotal').textContent=money(subtotal());$('#pos-total').textContent=money(subtotal()-Number($('#pos-discount').value||0));
       const paid=Number($('#pos-paid').value||0);$('#pos-change').textContent=money(Math.max(0,paid-(subtotal()-Number($('#pos-discount').value||0))));
     }
