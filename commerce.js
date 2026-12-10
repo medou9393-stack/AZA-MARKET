@@ -265,10 +265,14 @@ function createPosSale({ items, paid, discount = 0, customerId = null, cashierNa
       if (available < qty) throw Object.assign(new Error(`المخزون المتاح غير كافٍ: ${p.name_ar} (المتاح ${available})`), { status: 409 });
     }
     const subtotal = round(lines.reduce((s, i) => s + i.p.selling_price * i.qty, 0));
-    const safeDiscount = Math.min(subtotal, Math.max(0, round(discount)));
+    const requestedDiscount = round(discount);
+    if (!Number.isFinite(requestedDiscount)) throw Object.assign(new Error('قيمة التخفيض غير صحيحة'), { status: 400 });
+    const safeDiscount = Math.min(subtotal, Math.max(0, requestedDiscount));
     const total = round(subtotal - safeDiscount);
     const cash = round(paid);
-    if (!Number.isFinite(cash) || cash < total) throw Object.assign(new Error('المبلغ المدفوع غير كافٍ'), { status: 400 });
+    if (!Number.isFinite(subtotal) || !Number.isFinite(total) || !Number.isFinite(cash) || cash < total) {
+      throw Object.assign(new Error('المبلغ المدفوع أو إجمالي البيع غير صحيح'), { status: 400 });
+    }
     const receipt = uniqueRef('REC');
     const cost = round(lines.reduce((s, i) => s + i.p.purchase_price * i.qty, 0));
     const result = db.prepare(`INSERT INTO sales
@@ -293,7 +297,7 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName) {
     if (!sale) throw Object.assign(new Error('البيع غير موجود'), { status: 404 });
     const item = db.prepare('SELECT * FROM sale_items WHERE sale_id=? AND product_id=?').get(saleId, productId);
     const qty = round(quantity);
-    if (!item || qty <= 0) throw Object.assign(new Error('منتج الإرجاع غير صالح'), { status: 400 });
+    if (!item || !Number.isFinite(qty) || qty <= 0) throw Object.assign(new Error('منتج الإرجاع غير صالح'), { status: 400 });
     const already = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty FROM sale_returns WHERE sale_id=? AND product_id=?').get(saleId, productId).qty;
     if (already + qty > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
     const amount = round(item.unit_price * qty);
@@ -319,8 +323,11 @@ function receivePurchase({ supplierId, reference, paid = 0, notes, items }) {
     const lines = items.map(raw => {
       const p = db.prepare('SELECT * FROM products WHERE id=?').get(Number(raw.product_id));
       const qty = round(raw.quantity), cost = round(raw.unit_cost);
-      if (!p || qty <= 0 || cost < 0) throw Object.assign(new Error('بيانات شراء غير صحيحة'), { status: 400 });
+      if (!p || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(cost) || cost < 0) {
+        throw Object.assign(new Error('بيانات شراء غير صحيحة'), { status: 400 });
+      }
       total += qty * cost;
+      if (!Number.isFinite(total)) throw Object.assign(new Error('إجمالي المشتريات غير صالح'), { status: 400 });
       return { p, qty, cost };
     });
     total = round(total);
