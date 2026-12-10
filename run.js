@@ -7,6 +7,7 @@ const { spawn, spawnSync } = require('child_process');
 const { once } = require('events');
 const Database = require('better-sqlite3');
 const { deliveryFee } = require('./commerce');
+const reports = require('./reports');
 
 const ROOT = __dirname;
 const RUNTIME = path.join(__dirname, 'runtime');
@@ -295,6 +296,26 @@ async function run() {
     assert.equal(returned.status, 302);
     assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, beforeReturn + 1);
     assert.equal(db.prepare('SELECT status FROM sales WHERE id=?').get(pos.json.id).status, 'partial_return');
+  });
+
+  test('financial report reconciles sales, returns, cost and expenses', () => {
+    const anchor = new Date().toISOString().slice(0, 10);
+    const report = reports.report('day', anchor);
+    const expected = db.prepare(`SELECT
+      COALESCE((SELECT SUM(total) FROM sales WHERE date(created_at)=date(?)),0) AS sales,
+      COALESCE((SELECT SUM(cost_total) FROM sales WHERE date(created_at)=date(?)),0) AS cogs,
+      COALESCE((SELECT SUM(r.amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE date(s.created_at)=date(?)),0) AS returns,
+      COALESCE((SELECT SUM(r.cost_amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE date(s.created_at)=date(?)),0) AS returned_cost,
+      COALESCE((SELECT SUM(amount) FROM expenses WHERE date(expense_date)=date(?)),0) AS expenses
+    `).get(anchor, anchor, anchor, anchor, anchor);
+    assert.equal(report.summary.revenue, expected.sales - expected.returns);
+    assert.equal(report.summary.cogs, expected.cogs - expected.returned_cost);
+    assert.equal(report.summary.gross_profit, (expected.sales - expected.returns) - (expected.cogs - expected.returned_cost));
+    assert.equal(report.summary.expenses, expected.expenses);
+    assert.equal(report.summary.net_profit, report.summary.gross_profit - expected.expenses);
+    const daily = report.daily.reduce((sum, row) => ({ revenue: sum.revenue + row.revenue, profit: sum.profit + row.profit }), { revenue: 0, profit: 0 });
+    assert.equal(daily.revenue, report.summary.revenue);
+    assert.equal(daily.profit, report.summary.gross_profit);
   });
 
   const p3 = db.prepare('SELECT * FROM products WHERE id=3').get();
