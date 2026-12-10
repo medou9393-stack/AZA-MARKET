@@ -14,8 +14,9 @@ function periodRange(period, anchor) {
 function financialSummary(where = '', params = []) {
   const sales = db.prepare(`SELECT COALESCE(SUM(s.total),0) AS revenue, COALESCE(SUM(s.cost_total),0) AS cogs,
     COUNT(*) AS count FROM sales s WHERE 1=1 ${where}`).get(...params);
+  const returnWhere = where.replace(/s\\.created_at/g, 'r.created_at');
   const returns = db.prepare(`SELECT COALESCE(SUM(r.amount),0) AS revenue, COALESCE(SUM(r.cost_amount),0) AS cogs
-    FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE 1=1 ${where}`).get(...params);
+    FROM sale_returns r WHERE 1=1 ${returnWhere}`).get(...params);
   const expenseWhere = where.replace(/s\.created_at/g, 'e.expense_date').replace(/s\.status\s*!=\s*'returned'/g, '1=1');
   const expenses = db.prepare(`SELECT COALESCE(SUM(e.amount),0) AS total FROM expenses e WHERE 1=1 ${expenseWhere}`).get(...params);
   const netRevenue = sales.revenue - returns.revenue;
@@ -49,7 +50,7 @@ function dashboard() {
     SELECT date('now','-6 days') UNION ALL SELECT date('now','-5 days') UNION ALL SELECT date('now','-4 days')
     UNION ALL SELECT date('now','-3 days') UNION ALL SELECT date('now','-2 days') UNION ALL SELECT date('now','-1 days') UNION ALL SELECT date('now')
   ) SELECT days.day,
-    COALESCE(SUM(s.total),0) - COALESCE((SELECT SUM(r.amount) FROM sale_returns r JOIN sales rs ON rs.id=r.sale_id WHERE date(rs.created_at)=days.day),0) AS total
+    COALESCE(SUM(s.total),0) - COALESCE((SELECT SUM(r.amount) FROM sale_returns r WHERE date(r.created_at)=days.day),0) AS total
     FROM days LEFT JOIN sales s ON date(s.created_at)=days.day GROUP BY days.day ORDER BY days.day`).all();
   const top = db.prepare(`SELECT si.name_snapshot, SUM(si.quantity) AS qty, SUM(si.line_total) AS revenue
     FROM sale_items si JOIN sales s ON s.id=si.sale_id
@@ -70,7 +71,7 @@ function report(period = 'day', anchor) {
     ), product_returns AS (
       SELECT r.product_id,SUM(r.quantity) AS qty,SUM(r.amount) AS revenue,SUM(r.cost_amount) AS cost
       FROM sale_returns r JOIN sales s ON s.id=r.sale_id
-      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY r.product_id
+      WHERE datetime(r.created_at)>=datetime(?) AND datetime(r.created_at)<=datetime(?) GROUP BY r.product_id
     ), ids AS (SELECT product_id FROM product_sales UNION SELECT product_id FROM product_returns)
     SELECT c.name_ar,
       SUM(COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0)) AS revenue,
@@ -102,7 +103,23 @@ function report(period = 'day', anchor) {
       WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
     ) SELECT day,SUM(revenue) AS revenue,SUM(profit) AS profit FROM movements GROUP BY day ORDER BY day`).all(start,end,start,end);
   const expenseRows = db.prepare(`SELECT * FROM expenses WHERE date(expense_date) BETWEEN date(?) AND date(?) ORDER BY expense_date DESC`).all(start.slice(0, 10), end.slice(0, 10));
-  return { period, anchor: anchor || new Date().toISOString().slice(0, 10), start, end, summary, byCategory, topProducts, daily, expenseRows };
+  const paymentMethods = db.prepare(`SELECT payment_method AS method, COUNT(*) AS sales_count,
+    COALESCE(SUM(paid-change_amount),0) AS collected FROM sales
+    WHERE datetime(created_at)>=datetime(?) AND datetime(created_at)<=datetime(?)
+    GROUP BY payment_method ORDER BY collected DESC`).all(start,end);
+  const cashFlow = db.prepare(`SELECT
+    COALESCE((SELECT SUM(paid-change_amount) FROM sales WHERE payment_method='cash' AND datetime(created_at)>=datetime(?) AND datetime(created_at)<=datetime(?)),0) AS cash_sales,
+    COALESCE((SELECT SUM(amount) FROM customer_payments WHERE method='cash' AND datetime(created_at)>=datetime(?) AND datetime(created_at)<=datetime(?)),0) AS customer_cash_in,
+    COALESCE((SELECT SUM(amount) FROM sale_returns WHERE refund_method='cash' AND datetime(created_at)>=datetime(?) AND datetime(created_at)<=datetime(?)),0) AS cash_refunds,
+    COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE method='cash' AND datetime(created_at)>=datetime(?) AND datetime(created_at)<=datetime(?)),0) AS supplier_cash_out,
+    COALESCE((SELECT SUM(amount) FROM expenses WHERE payment_method='cash' AND date(expense_date) BETWEEN date(?) AND date(?)),0) AS cash_expenses,
+    COALESCE((SELECT SUM(amount) FROM cash_movements WHERE direction='in' AND datetime(created_at)>=datetime(?) AND datetime(created_at)<=datetime(?)),0) AS manual_cash_in,
+    COALESCE((SELECT SUM(amount) FROM cash_movements WHERE direction='out' AND datetime(created_at)>=datetime(?) AND datetime(created_at)<=datetime(?)),0) AS manual_cash_out
+  `).get(start,end,start,end,start,end,start,end,start.slice(0,10),end.slice(0,10),start,end,start,end);
+  cashFlow.net_cash_movement = cashFlow.cash_sales + cashFlow.customer_cash_in - cashFlow.cash_refunds
+    - cashFlow.supplier_cash_out - cashFlow.cash_expenses + cashFlow.manual_cash_in - cashFlow.manual_cash_out;
+  for (const key of Object.keys(cashFlow)) cashFlow[key] = Math.round((Number(cashFlow[key])+Number.EPSILON)*100)/100;
+  return { period, anchor: anchor || new Date().toISOString().slice(0, 10), start, end, summary, byCategory, topProducts, daily, expenseRows, paymentMethods, cashFlow };
 }
 
 module.exports = { dashboard, report, periodRange };
