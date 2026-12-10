@@ -22,4 +22,7 @@ assert.match(view, /name="permissions"/);
 assert.match(view, /name="active"/);
 assert.match(view, /autocomplete="new-password"/);
 assert.match(nav, /href="\/admin\/staff"/);
+assert.match(server, /res\.locals\.canPermission = permission => hasPermission/);
+assert.match(nav, /canPermission\('orders'\)/);
+assert.match(nav, /canPermission\('products\.manage'\)/);
 console.log('Staff management route and UI security tests passed');
