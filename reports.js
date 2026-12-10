@@ -70,7 +70,7 @@ function report(period = 'day', anchor) {
       WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY si.product_id
     ), product_returns AS (
       SELECT r.product_id,SUM(r.quantity) AS qty,SUM(r.amount) AS revenue,SUM(r.cost_amount) AS cost
-      FROM sale_returns r JOIN sales s ON s.id=r.sale_id
+      FROM sale_returns r
       WHERE datetime(r.created_at)>=datetime(?) AND datetime(r.created_at)<=datetime(?) GROUP BY r.product_id
     ), ids AS (SELECT product_id FROM product_sales UNION SELECT product_id FROM product_returns)
     SELECT c.name_ar,
@@ -87,8 +87,8 @@ function report(period = 'day', anchor) {
       WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY si.product_id
     ), product_returns AS (
       SELECT r.product_id,SUM(r.quantity) AS qty,SUM(r.amount) AS revenue,SUM(r.cost_amount) AS cost
-      FROM sale_returns r JOIN sales s ON s.id=r.sale_id
-      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?) GROUP BY r.product_id
+      FROM sale_returns r
+      WHERE datetime(r.created_at)>=datetime(?) AND datetime(r.created_at)<=datetime(?) GROUP BY r.product_id
     ), ids AS (SELECT product_id FROM product_sales UNION SELECT product_id FROM product_returns)
     SELECT ps.name_snapshot,SUM(COALESCE(ps.qty,0)-COALESCE(pr.qty,0)) AS qty,
       SUM(COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0)) AS revenue,
