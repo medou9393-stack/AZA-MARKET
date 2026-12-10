@@ -640,8 +640,12 @@ app.get('/admin/suppliers', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (re
 });
 app.post('/admin/suppliers', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
   const name = String(req.body.name||'').trim();
-  const result = db.prepare('INSERT INTO suppliers (name,phone,address,notes) VALUES (?,?,?,?)').run(name,String(req.body.phone||''),String(req.body.address||''),String(req.body.notes||''));
-  auditRequest(req, 'supplier.created', 'supplier', result.lastInsertRowid, { name });
+  if (name.length < 2 || name.length > 120) return res.redirect('/admin/suppliers?error=invalid');
+  transaction(() => {
+    const result = db.prepare('INSERT INTO suppliers (name,phone,address,notes) VALUES (?,?,?,?)')
+      .run(name,String(req.body.phone||''),String(req.body.address||''),String(req.body.notes||''));
+    auditRequest(req, 'supplier.created', 'supplier', result.lastInsertRowid, { name });
+  });
   res.redirect('/admin/suppliers');
 });
 app.post('/admin/suppliers/:id/payment', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
@@ -698,8 +702,11 @@ app.post('/admin/customers/:id/payment', requirePermission(PERMISSIONS.CUSTOMERS
 app.post('/admin/customers/:id/charge', requirePermission(PERMISSIONS.CUSTOMERS_MANAGE), (req, res) => {
   const amount = commerce.round(req.body.amount);
   if (!Number.isFinite(amount) || amount<=0) return res.redirect('/admin/customers?error=invalid');
-  const result = db.prepare("UPDATE users SET balance=balance+? WHERE id=? AND role='customer'").run(amount,req.params.id);
-  if (result.changes) auditRequest(req, 'customer.balance_charged', 'customer', req.params.id, { amount });
+  transaction(() => {
+    const result = db.prepare("UPDATE users SET balance=balance+? WHERE id=? AND role='customer'").run(amount,req.params.id);
+    if (!result.changes) throw new Error('العميل غير موجود');
+    auditRequest(req, 'customer.balance_charged', 'customer', req.params.id, { amount });
+  });
   res.redirect('/admin/customers?charged=1');
 });
 app.get('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req, res) => {
