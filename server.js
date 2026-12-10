@@ -724,8 +724,10 @@ app.post('/admin/staff/:id', requireAdmin, (req, res) => {
     if (name.length < 2 || name.length > 120 || phone.length < 8 || phone.length > 32) throw new Error('الاسم أو رقم الهاتف غير صالح.');
     transaction(() => {
       db.prepare('UPDATE users SET name=?,phone=?,permissions=? WHERE id=? AND role=\'staff\'').run(name,phone,JSON.stringify(permissions),id);
-      if (req.body.active !== '1') db.prepare('UPDATE users SET active=0 WHERE id=?').run(id);
-      else db.prepare('UPDATE users SET active=1 WHERE id=?').run(id);
+      if (req.body.active !== '1') {
+        db.prepare('UPDATE users SET active=0 WHERE id=?').run(id);
+        db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
+      } else db.prepare('UPDATE users SET active=1 WHERE id=?').run(id);
       if (req.body.password) {
         const password = String(req.body.password);
         if (password.length < 12 || password.length > 256) throw new Error('كلمة المرور الجديدة يجب أن تكون بين 12 و256 حرفاً.');
