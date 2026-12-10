@@ -237,6 +237,7 @@ CREATE TABLE IF NOT EXISTS sale_returns (
   amount REAL NOT NULL,
   cost_amount REAL NOT NULL DEFAULT 0,
   restock INTEGER NOT NULL DEFAULT 1,
+  refund_method TEXT NOT NULL DEFAULT 'unknown' CHECK(refund_method IN ('cash','card','bank','other','unknown')),
   reason TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -256,9 +257,35 @@ CREATE TABLE IF NOT EXISTS expenses (
   amount REAL NOT NULL CHECK(amount > 0),
   category TEXT NOT NULL DEFAULT 'other',
   expense_date TEXT NOT NULL DEFAULT (date('now')),
+  payment_method TEXT NOT NULL DEFAULT 'unknown' CHECK(payment_method IN ('cash','card','bank','other','unknown')),
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS cash_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opening_cash REAL NOT NULL CHECK(opening_cash >= 0),
+  opened_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  opened_at TEXT NOT NULL DEFAULT (datetime('now')),
+  closing_cash REAL,
+  expected_cash REAL,
+  variance REAL,
+  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  closed_at TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cash_one_open_session ON cash_sessions(status) WHERE status='open';
+
+CREATE TABLE IF NOT EXISTS cash_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES cash_sessions(id) ON DELETE CASCADE,
+  direction TEXT NOT NULL CHECK(direction IN ('in','out')),
+  amount REAL NOT NULL CHECK(amount > 0),
+  reason TEXT NOT NULL,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_cash_movements_session ON cash_movements(session_id,created_at);
 
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -279,6 +306,10 @@ CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_user_id,created_at
 // Safe, repeatable schema upgrades for existing SQLite installations.
 const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map(column => column.name));
 if (!userColumns.has('permissions')) db.exec('ALTER TABLE users ADD COLUMN permissions TEXT');
+const expenseColumns = new Set(db.prepare('PRAGMA table_info(expenses)').all().map(column => column.name));
+if (!expenseColumns.has('payment_method')) db.exec("ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'unknown'");
+const returnColumns = new Set(db.prepare('PRAGMA table_info(sale_returns)').all().map(column => column.name));
+if (!returnColumns.has('refund_method')) db.exec("ALTER TABLE sale_returns ADD COLUMN refund_method TEXT NOT NULL DEFAULT 'unknown'");
 const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map(column => column.name));
 if (!orderColumns.has('quoted_total')) db.exec('ALTER TABLE orders ADD COLUMN quoted_total REAL NOT NULL DEFAULT 0');
 if (!orderColumns.has('customer_approval_status')) db.exec("ALTER TABLE orders ADD COLUMN customer_approval_status TEXT NOT NULL DEFAULT 'not_required'");
