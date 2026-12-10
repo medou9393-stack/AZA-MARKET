@@ -313,7 +313,7 @@ async function run() {
       COALESCE((SELECT SUM(r.cost_amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE date(s.created_at)=date(?)),0) AS returned_cost,
       COALESCE((SELECT SUM(amount) FROM expenses WHERE date(expense_date)=date(?)),0) AS expenses
     `).get(anchor, anchor, anchor, anchor, anchor);
-    assert.equal(report.summary.revenue, expected.sales - expected.returns);
+    assert.equal(report.summary.revenue, expected.sales - expected.returns, JSON.stringify({ summary: report.summary, expected, range: { start: report.start, end: report.end }, reportDatabase: require('./database').db.prepare('PRAGMA database_list').all(), reportSales: require('./database').db.prepare('SELECT COUNT(*) AS count FROM sales').get(), testSales: db.prepare('SELECT COUNT(*) AS count FROM sales').get() }));
     assert.equal(report.summary.cogs, expected.cogs - expected.returned_cost);
     assert.equal(report.summary.gross_profit, (expected.sales - expected.returns) - (expected.cogs - expected.returned_cost));
     assert.equal(report.summary.expenses, expected.expenses);
