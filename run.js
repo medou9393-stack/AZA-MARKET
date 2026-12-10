@@ -90,6 +90,26 @@ async function run() {
   const customer = await login('customer@example.com', env.CUSTOMER_PASSWORD);
   const admin = await login('admin@azamarket.ma', env.ADMIN_PASSWORD);
 
+  const debtCustomer = db.prepare("SELECT id,balance FROM users WHERE email='customer@example.com'").get();
+  const chargeAuditCount = db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='customer.balance_charged'").get().c;
+  db.exec("CREATE TRIGGER reject_customer_charge_audit BEFORE INSERT ON audit_log WHEN NEW.action='customer.balance_charged' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;");
+  const failedCustomerCharge = await admin.post(`/admin/customers/${debtCustomer.id}/charge`, { amount: 25 });
+  db.exec('DROP TRIGGER reject_customer_charge_audit');
+  test('customer balance charge rolls back when audit recording fails', () => {
+    assert.equal(failedCustomerCharge.status, 500);
+    assert.equal(db.prepare('SELECT balance FROM users WHERE id=?').get(debtCustomer.id).balance, debtCustomer.balance);
+    assert.equal(db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='customer.balance_charged'").get().c, chargeAuditCount);
+  });
+
+  const supplierCountBeforeAuditFailure = db.prepare('SELECT COUNT(*) c FROM suppliers').get().c;
+  db.exec("CREATE TRIGGER reject_supplier_create_audit BEFORE INSERT ON audit_log WHEN NEW.action='supplier.created' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;");
+  const failedSupplierCreate = await admin.post('/admin/suppliers', { name: 'مورد اختبار التدقيق' });
+  db.exec('DROP TRIGGER reject_supplier_create_audit');
+  test('supplier creation rolls back when audit recording fails', () => {
+    assert.equal(failedSupplierCreate.status, 500);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM suppliers').get().c, supplierCountBeforeAuditFailure);
+  });
+
   test('public storefront, catalog and PWA manifest', () => {});
   {
     const home = await new Client().get('/');
