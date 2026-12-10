@@ -428,7 +428,10 @@ app.post('/admin/products', requireStaff, upload.single('image'), checkCsrf, asy
     if (f.stock > 0) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
       VALUES (?,'adjustment',?,?,0,'manual','رصيد افتتاحي عند إضافة المنتج')`).run(result.lastInsertRowid,f.stock,f.stock);
     res.redirect('/admin/products?created=1');
-  } catch (e) { res.status(400).render('admin-products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message }); }
+  } catch (e) {
+    if (process.env.NODE_ENV === 'test') console.error('PRODUCT CREATE FAILED:', e.message);
+    res.status(400).render('admin-products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message });
+  }
 }));
 app.post('/admin/products/:id/edit', requireStaff, upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
   try {
