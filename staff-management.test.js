@@ -14,7 +14,7 @@ assert.match(server, /app\.post\('\/admin\/staff\/:id\/deactivate', requireAdmin
 assert.match(server, /hashPassword\(password\)/);
 assert.match(server, /DELETE FROM sessions WHERE user_id=\?/);
 assert.match(server, /id === req\.user\.id/);
-assert.match(server, /if \\(req\\.body\\.active !== '1'\\)[\\s\\S]*?DELETE FROM sessions WHERE user_id=\\?/);
+assert.match(server, /if \(req\.body\.active !== '1'\)[\s\S]*?DELETE FROM sessions WHERE user_id=\?/);
 assert.match(server, /current\.role !== 'staff'/);
 assert.match(server, /normalizePermissions\(req\.body\.permissions/);
 assert.match(view, /name="_csrf"/);
