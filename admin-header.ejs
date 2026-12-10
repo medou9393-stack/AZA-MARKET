@@ -1,22 +1,22 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080D0B"><title><%= title %> | AZA MARKET Admin</title><link rel="icon" href="/icons/aza-market.svg"><link rel="stylesheet" href="/css/app.css"><script>window.CSRF_TOKEN=<%- JSON.stringify(csrfToken) %>;</script><script src="/js/jsqr.js" defer></script><script src="/js/admin.js" defer></script></head><body class="admin-body"><div class="admin-shell">
 <aside class="admin-sidebar" id="admin-sidebar"><a class="brand" href="/admin"><span class="brand-mark"></span><span><span class="brand-name">AZA <span>MARKET</span></span><span class="brand-tag">ADMIN CONTROL</span></span></a><nav class="admin-nav">
-<a href="/admin" class="<%= currentPath==='/admin'?'active':'' %>"><span class="nav-icon">▦</span> لوحة التحكم</a>
+<% if(canPermission('reports.view')){ %><a href="/admin" class="<%= currentPath==='/admin'?'active':'' %>"><span class="nav-icon">▦</span> لوحة التحكم</a><% } %>
 <div class="nav-section">التشغيل</div>
-<a href="/admin/orders" class="<%= currentPath.startsWith('/admin/orders')?'active':'' %>"><span class="nav-icon">▣</span> الطلبات</a>
-<a href="/admin/picking" class="<%= currentPath.startsWith('/admin/picking')?'active':'' %>"><span class="nav-icon">☑</span> فرز الطلبات</a>
-<a href="/admin/scanner" class="<%= currentPath==='/admin/scanner'?'active':'' %>"><span class="nav-icon">▧</span> ماسح QR</a>
-<a href="/admin/pos" class="<%= currentPath==='/admin/pos'?'active':'' %>"><span class="nav-icon">⌨</span> نقطة البيع</a>
+<% if(canPermission('orders')){ %><a href="/admin/orders" class="<%= currentPath.startsWith('/admin/orders')?'active':'' %>"><span class="nav-icon">▣</span> الطلبات</a><% } %>
+<% if(canPermission('orders')){ %><a href="/admin/picking" class="<%= currentPath.startsWith('/admin/picking')?'active':'' %>"><span class="nav-icon">☑</span> فرز الطلبات</a><% } %>
+<% if(canPermission('scanner')){ %><a href="/admin/scanner" class="<%= currentPath==='/admin/scanner'?'active':'' %>"><span class="nav-icon">▧</span> ماسح QR</a><% } %>
+<% if(canPermission('pos')){ %><a href="/admin/pos" class="<%= currentPath==='/admin/pos'?'active':'' %>"><span class="nav-icon">⌨</span> نقطة البيع</a><% } %>
 <div class="nav-section">المخزون</div>
-<a href="/admin/products" class="<%= currentPath.startsWith('/admin/products')?'active':'' %>"><span class="nav-icon">▤</span> المنتجات</a>
-<a href="/admin/inventory" class="<%= currentPath==='/admin/inventory'?'active':'' %>"><span class="nav-icon">▥</span> المخزون والتنبيهات</a>
-<a href="/admin/suppliers" class="<%= currentPath==='/admin/suppliers'?'active':'' %>"><span class="nav-icon">♧</span> الموردون</a>
-<a href="/admin/purchases" class="<%= currentPath==='/admin/purchases'?'active':'' %>"><span class="nav-icon">▱</span> المشتريات</a>
+<% if(canPermission('products.manage')){ %><a href="/admin/products" class="<%= currentPath.startsWith('/admin/products')?'active':'' %>"><span class="nav-icon">▤</span> المنتجات</a><% } %>
+<% if(canPermission('inventory.read')){ %><a href="/admin/inventory" class="<%= currentPath==='/admin/inventory'?'active':'' %>"><span class="nav-icon">▥</span> المخزون والتنبيهات</a><% } %>
+<% if(canPermission('suppliers.manage')){ %><a href="/admin/suppliers" class="<%= currentPath==='/admin/suppliers'?'active':'' %>"><span class="nav-icon">♧</span> الموردون</a><% } %>
+<% if(canPermission('purchases.manage')){ %><a href="/admin/purchases" class="<%= currentPath==='/admin/purchases'?'active':'' %>"><span class="nav-icon">▱</span> المشتريات</a><% } %>
 <div class="nav-section">الإدارة</div>
-<a href="/admin/customers" class="<%= currentPath==='/admin/customers'?'active':'' %>"><span class="nav-icon">♙</span> العملاء</a>
-<a href="/admin/expenses" class="<%= currentPath==='/admin/expenses'?'active':'' %>"><span class="nav-icon">◈</span> المصاريف</a>
-<a href="/admin/reports" class="<%= currentPath.startsWith('/admin/reports')?'active':'' %>"><span class="nav-icon">↗</span> التقارير والأرباح</a>
-<a href="/admin/sales" class="<%= currentPath.startsWith('/admin/sales')?'active':'' %>"><span class="nav-icon">₩</span> المبيعات</a>
+<% if(canPermission('customers.manage')){ %><a href="/admin/customers" class="<%= currentPath==='/admin/customers'?'active':'' %>"><span class="nav-icon">♙</span> العملاء</a><% } %>
+<% if(canPermission('expenses.manage')){ %><a href="/admin/expenses" class="<%= currentPath==='/admin/expenses'?'active':'' %>"><span class="nav-icon">◈</span> المصاريف</a><% } %>
+<% if(canPermission('reports.view')){ %><a href="/admin/reports" class="<%= currentPath.startsWith('/admin/reports')?'active':'' %>"><span class="nav-icon">↗</span> التقارير والأرباح</a><% } %>
+<% if(canPermission('cash')){ %><a href="/admin/sales" class="<%= currentPath.startsWith('/admin/sales')?'active':'' %>"><span class="nav-icon">₩</span> المبيعات</a><% } %>
 <% if(user.role==='admin'){ %><a href="/admin/staff" class="<%= currentPath.startsWith('/admin/staff')?'active':'' %>"><span class="nav-icon">♙</span> إدارة الموظفين</a><a href="/admin/backups" class="<%= currentPath==='/admin/backups'?'active':'' %>"><span class="nav-icon">⛁</span> النسخ الاحتياطية</a><% } %>
 </nav><div class="sidebar-bottom"><a class="sidebar-user" href="/account"><span class="avatar"><%= user.name.charAt(0) %></span><span><b><%= user.name %></b><small><%= user.role==='admin'?'مدير النظام':'موظف المتجر' %> • إدارة الحساب</small></span></a><div class="flex"><a class="btn btn-outline btn-sm grow" href="/" target="_blank">عرض المتجر ↗</a><form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger btn-sm" type="submit">خروج</button></form></div></div></aside>
 <div class="admin-main"><header class="admin-topbar"><div class="flex"><button class="mobile-menu" id="mobile-menu" aria-label="القائمة">☰</button><h1><%= title %></h1></div><div class="top-actions"><span class="top-date muted"><%= date(new Date().toISOString()) %></span><a class="btn btn-outline btn-sm" href="/" target="_blank">المتجر ↗</a></div></header><main class="admin-content">
