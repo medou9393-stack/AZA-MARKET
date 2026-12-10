@@ -307,12 +307,15 @@ async function run() {
 
   test('financial report reconciles sales, returns, cost and expenses', () => {
     const anchor = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
+    const priorSale = db.prepare("INSERT INTO sales (receipt_number,subtotal,total,paid,cost_total,gross_profit,created_at) VALUES ('RETURN-PRIOR-DAY',7,7,7,3,4,?)").run(yesterday+' 12:00:00');
+    db.prepare("INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,refund_method,reason,created_at) VALUES (?,?,1,7,3,'bank','report return date test',datetime('now'))").run(priorSale.lastInsertRowid,2);
     const report = reports.report('day', anchor);
     const expected = db.prepare(`SELECT
       COALESCE((SELECT SUM(total) FROM sales WHERE date(created_at)=date(?)),0) AS sales,
       COALESCE((SELECT SUM(cost_total) FROM sales WHERE date(created_at)=date(?)),0) AS cogs,
-      COALESCE((SELECT SUM(r.amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE date(s.created_at)=date(?)),0) AS returns,
-      COALESCE((SELECT SUM(r.cost_amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE date(s.created_at)=date(?)),0) AS returned_cost,
+      COALESCE((SELECT SUM(r.amount) FROM sale_returns r WHERE date(r.created_at)=date(?)),0) AS returns,
+      COALESCE((SELECT SUM(r.cost_amount) FROM sale_returns r WHERE date(r.created_at)=date(?)),0) AS returned_cost,
       COALESCE((SELECT SUM(amount) FROM expenses WHERE date(expense_date)=date(?)),0) AS expenses
     `).get(anchor, anchor, anchor, anchor, anchor);
     assert.equal(report.summary.revenue, expected.sales - expected.returns, JSON.stringify({ summary: report.summary, expected, range: { start: report.start, end: report.end }, reportDatabase: require('./database').db.prepare('PRAGMA database_list').all(), reportSales: require('./database').db.prepare('SELECT COUNT(*) AS count FROM sales').get(), testSales: db.prepare('SELECT COUNT(*) AS count FROM sales').get() }));
