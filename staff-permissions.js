@@ -20,7 +20,14 @@ const DEFAULT_STAFF_PERMISSIONS = Object.freeze([PERMISSIONS.POS, PERMISSIONS.CA
 function normalizePermissions(value, { allowEmpty = true } = {}) {
   if (value == null) return [...DEFAULT_STAFF_PERMISSIONS];
   if (value === '') return [];
-  const input = Array.isArray(value) ? value : String(value).split(',');
+  let input = value;
+  if (typeof input === 'string') {
+    const raw = input.trim();
+    if (raw.startsWith('[')) {
+      try { input = JSON.parse(raw); } catch (_) { throw new TypeError('Unsupported staff permission'); }
+    } else input = raw.split(',');
+  }
+  if (!Array.isArray(input)) throw new TypeError('Unsupported staff permission');
   const clean = [...new Set(input.map(item => String(item).trim()).filter(Boolean))];
   if ((!allowEmpty && clean.length === 0) || clean.some(item => !ALL_PERMISSIONS.includes(item))) {
     throw new TypeError('Unsupported staff permission');
