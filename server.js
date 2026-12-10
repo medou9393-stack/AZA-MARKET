@@ -445,7 +445,10 @@ app.post('/admin/products/:id/edit', requireStaff, upload.single('image'), check
     if (f.stock !== old.stock) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
       VALUES (?,'adjustment',?,?,?,'manual','تعديل يدوي للمخزون')`).run(req.params.id,commerce.round(f.stock-old.stock),f.stock,old.reserved);
     res.redirect('/admin/products?updated=1');
-  } catch (e) { res.status(400).render('products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message }); }
+  } catch (e) {
+    if (process.env.NODE_ENV === 'test') console.error('PRODUCT UPDATE FAILED:', e.message);
+    res.status(400).render('product-form', { title: 'تعديل منتج', product: db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id), error: e.message });
+  }
 }));
 app.post('/admin/products/:id/archive', requireAdmin, (req, res) => {
   db.prepare('UPDATE products SET active=0,updated_at=datetime(\'now\') WHERE id=?').run(req.params.id);
