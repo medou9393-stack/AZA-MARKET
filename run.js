@@ -6,12 +6,17 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { once } = require('events');
 const Database = require('better-sqlite3');
-const { deliveryFee } = require('./commerce');
-const reports = require('./reports');
 
 const ROOT = __dirname;
 const RUNTIME = path.join(__dirname, 'runtime');
 const DB_PATH = path.join(RUNTIME, 'test.db');
+// The reports/commerce modules share the database singleton. Configure its test
+// path before requiring either module so report assertions read the seeded DB.
+process.env.DB_PATH = DB_PATH;
+process.env.DATA_DIR = RUNTIME;
+process.env.UPLOAD_DIR = path.join(RUNTIME, 'uploads');
+const { deliveryFee } = require('./commerce');
+const reports = require('./reports');
 const PORT = 3100;
 const BASE = `http://127.0.0.1:${PORT}`;
 let server;
