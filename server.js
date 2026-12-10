@@ -698,7 +698,20 @@ function startServer() {
     console.log(`AZA MARKET running at http://${HOST}:${PORT}`);
   });
   let shuttingDown = false;
+  let databaseClosed = false;
   let forceCloseTimer;
+
+  function closeDatabase() {
+    if (databaseClosed) return;
+    databaseClosed = true;
+    try {
+      db.close();
+      console.log('SQLite database closed.');
+    } catch (closeError) {
+      console.error('SQLite database shutdown error:', closeError);
+      process.exitCode = 1;
+    }
+  }
 
   function shutdown(signal) {
     if (shuttingDown) return;
@@ -708,14 +721,11 @@ function startServer() {
     // Stop accepting new connections, then let in-flight requests finish.
     server.close(error => {
       if (forceCloseTimer) clearTimeout(forceCloseTimer);
-      if (error) console.error('HTTP server shutdown error:', error);
-      try {
-        db.close();
-        console.log('SQLite database closed.');
-      } catch (closeError) {
-        console.error('SQLite database shutdown error:', closeError);
+      if (error) {
+        console.error('HTTP server shutdown error:', error);
         process.exitCode = 1;
       }
+      closeDatabase();
       console.log('HTTP server closed.');
     });
     if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
@@ -724,13 +734,7 @@ function startServer() {
     forceCloseTimer = setTimeout(() => {
       console.error('Graceful shutdown timed out; closing remaining HTTP connections.');
       if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
-      try {
-        db.close();
-        console.log('SQLite database closed after forced connection close.');
-      } catch (closeError) {
-        console.error('SQLite database shutdown error:', closeError);
-        process.exitCode = 1;
-      }
+      closeDatabase();
     }, 10000);
     forceCloseTimer.unref();
   }
