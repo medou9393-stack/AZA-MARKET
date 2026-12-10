@@ -48,8 +48,9 @@ function dashboard() {
   const chart = db.prepare(`WITH days(day) AS (
     SELECT date('now','-6 days') UNION ALL SELECT date('now','-5 days') UNION ALL SELECT date('now','-4 days')
     UNION ALL SELECT date('now','-3 days') UNION ALL SELECT date('now','-2 days') UNION ALL SELECT date('now','-1 days') UNION ALL SELECT date('now')
-  ) SELECT days.day, COALESCE(SUM(s.total),0) AS total FROM days
-    LEFT JOIN sales s ON date(s.created_at)=days.day GROUP BY days.day ORDER BY days.day`).all();
+  ) SELECT days.day,
+    COALESCE(SUM(s.total),0) - COALESCE((SELECT SUM(r.amount) FROM sale_returns r JOIN sales rs ON rs.id=r.sale_id WHERE date(rs.created_at)=days.day),0) AS total
+    FROM days LEFT JOIN sales s ON date(s.created_at)=days.day GROUP BY days.day ORDER BY days.day`).all();
   const top = db.prepare(`SELECT si.name_snapshot, SUM(si.quantity) AS qty, SUM(si.line_total) AS revenue
     FROM sale_items si JOIN sales s ON s.id=si.sale_id
     WHERE date(s.created_at)=date('now') GROUP BY si.product_id ORDER BY revenue DESC LIMIT 5`).all();
@@ -94,7 +95,7 @@ function report(period = 'day', anchor) {
     FROM ids i LEFT JOIN product_sales ps ON ps.product_id=i.product_id LEFT JOIN product_returns pr ON pr.product_id=i.product_id
     GROUP BY i.product_id ORDER BY revenue DESC LIMIT 10`).all(start, end, start, end);
   const daily = db.prepare(`WITH movements AS (
-      SELECT date(s.created_at) AS day,s.total AS revenue,s.gross_profit AS profit FROM sales s
+      SELECT date(s.created_at) AS day,s.total AS revenue,(s.total-s.cost_total) AS profit FROM sales s
       WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
       UNION ALL
       SELECT date(s.created_at),-r.amount,-(r.amount-r.cost_amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id
