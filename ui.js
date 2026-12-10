@@ -176,8 +176,11 @@ async function run() {
   // The application middleware remains strict and unchanged.
   await admin.route('**/admin/products', async route => {
     if (route.request().method() !== 'POST') return route.continue();
-    const headers = await route.request().allHeaders();
-    const response = await route.fetch({ headers: { ...headers, origin: BASE } });
+    const request = route.request();
+    const headers = await request.allHeaders();
+    // Preserve the original multipart bytes when forwarding the upload.
+    const postData = request.postDataBuffer();
+    const response = await route.fetch({ headers: { ...headers, origin: BASE }, postData });
     return route.fulfill({ response });
   });
   await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'hero-groceries.jpg'));
