@@ -20,6 +20,7 @@ async function main() {
   let authUserId = null;
   let productId = null;
   let supplierId = null;
+  const expenseIds = [];
   const purchaseReference = 'CI-PURCHASE-' + Date.now();
   const paidPurchaseReference = 'CI-PAID-PURCHASE-' + Date.now();
   let receiptNumber = 'CI-SALE-' + Date.now();
@@ -125,8 +126,9 @@ async function main() {
     assert.equal((await suppliers.listPayments(supplierId)).length, 3, 'manual supplier payments are retained in the payment ledger');
 
     const expenses = createExpensesRepository(database);
-    await expenses.createExpense({ title: 'CI cash expense', amount: 4, paymentMethod: 'cash', actorUserId: userId });
-    await expenses.createExpense({ title: 'CI bank expense', amount: 8, paymentMethod: 'bank', actorUserId: userId });
+    const cashExpense = await expenses.createExpense({ title: 'CI cash expense', amount: 4, paymentMethod: 'cash', actorUserId: userId });
+    const bankExpense = await expenses.createExpense({ title: 'CI bank expense', amount: 8, paymentMethod: 'bank', actorUserId: userId });
+    expenseIds.push(cashExpense.id, bankExpense.id);
 
     const openCash = await cashRegister.getOpenSession();
     assert.equal(Number(openCash.cash_sales), 22);
@@ -173,6 +175,7 @@ async function main() {
 
     console.log('PASS real PostgreSQL sales, returns, cash register reconciliation, customer payments, auth and purchase lifecycle integration');
   } finally {
+    if (expenseIds.length) await database.query('DELETE FROM aza_app.expenses WHERE id=ANY($1::bigint[])', [expenseIds]);
     if (receiptNumber) await database.query('DELETE FROM aza_app.sales WHERE receipt_number=$1', [receiptNumber]);
     if (userId !== null) await database.query('DELETE FROM aza_app.cash_movements WHERE session_id IN (SELECT id FROM aza_app.cash_sessions WHERE opened_by=$1)', [userId]);
     if (userId !== null) await database.query('DELETE FROM aza_app.cash_sessions WHERE opened_by=$1', [userId]);
