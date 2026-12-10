@@ -688,7 +688,11 @@ app.use((err,req,res,_next) => {
 });
 
 function startServer() {
-  dailyBackupIfNeeded();
+  // Keep the startup backup alive until shutdown has safely completed it.
+  const startupBackup = Promise.resolve(dailyBackupIfNeeded()).catch(error => {
+    console.error('Backup failed:', error.message);
+    return null;
+  });
   if (isProduction && developmentSecret) {
     throw new Error('QR_SECRET must be configured with a unique random value before starting AZA MARKET in production.');
   }
@@ -698,19 +702,21 @@ function startServer() {
     console.log(`AZA MARKET running at http://${HOST}:${PORT}`);
   });
   let shuttingDown = false;
-  let databaseClosed = false;
+  let databaseClosePromise;
   let forceCloseTimer;
 
   function closeDatabase() {
-    if (databaseClosed) return;
-    databaseClosed = true;
-    try {
-      db.close();
-      console.log('SQLite database closed.');
-    } catch (closeError) {
-      console.error('SQLite database shutdown error:', closeError);
-      process.exitCode = 1;
-    }
+    if (databaseClosePromise) return databaseClosePromise;
+    databaseClosePromise = startupBackup.then(() => {
+      try {
+        db.close();
+        console.log('SQLite database closed.');
+      } catch (closeError) {
+        console.error('SQLite database shutdown error:', closeError);
+        process.exitCode = 1;
+      }
+    });
+    return databaseClosePromise;
   }
 
   function shutdown(signal) {
@@ -725,12 +731,12 @@ function startServer() {
         console.error('HTTP server shutdown error:', error);
         process.exitCode = 1;
       }
-      closeDatabase();
-      console.log('HTTP server closed.');
+      closeDatabase().then(() => console.log('HTTP server closed.'));
     });
     if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
 
-    // Do not leave the process stuck forever on a client that never finishes.
+    // Force-close HTTP connections after the grace period, but never close
+    // SQLite while the startup backup is still using the database.
     forceCloseTimer = setTimeout(() => {
       console.error('Graceful shutdown timed out; closing remaining HTTP connections.');
       if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
