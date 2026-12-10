@@ -446,6 +446,7 @@ app.post('/admin/products', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), uplo
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(f.sku,f.barcode,f.name_ar,f.name_fr,f.description,f.category_id,image,f.purchase_price,f.selling_price,f.stock,f.unit,f.low_stock_threshold,f.expiry_date,f.active);
     if (f.stock > 0) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
       VALUES (?,'adjustment',?,?,0,'manual','رصيد افتتاحي عند إضافة المنتج')`).run(result.lastInsertRowid,f.stock,f.stock);
+    auditRequest(req, 'product.created', 'product', result.lastInsertRowid, { sku: f.sku, name: f.name_ar, initialStock: f.stock });
     res.redirect('/admin/products?created=1');
   } catch (e) {
     if (process.env.NODE_ENV === 'test') console.error('PRODUCT CREATE FAILED:', e.message);
@@ -463,6 +464,7 @@ app.post('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANA
       .run(f.sku,f.barcode,f.name_ar,f.name_fr,f.description,f.category_id,image,f.purchase_price,f.selling_price,f.stock,f.unit,f.low_stock_threshold,f.expiry_date,f.active,req.params.id);
     if (f.stock !== old.stock) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
       VALUES (?,'adjustment',?,?,?,'manual','تعديل يدوي للمخزون')`).run(req.params.id,commerce.round(f.stock-old.stock),f.stock,old.reserved);
+    auditRequest(req, 'product.updated', 'product', req.params.id, { sku: f.sku, name: f.name_ar, stockChanged: f.stock !== old.stock });
     res.redirect('/admin/products?updated=1');
   } catch (e) {
     if (process.env.NODE_ENV === 'test') console.error('PRODUCT UPDATE FAILED:', e.message);
@@ -470,7 +472,8 @@ app.post('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANA
   }
 }));
 app.post('/admin/products/:id/archive', requireAdmin, (req, res) => {
-  db.prepare('UPDATE products SET active=0,updated_at=datetime(\'now\') WHERE id=?').run(req.params.id);
+  const result = db.prepare('UPDATE products SET active=0,updated_at=datetime(\'now\') WHERE id=?').run(req.params.id);
+  if (result.changes) auditRequest(req, 'product.archived', 'product', req.params.id);
   res.redirect('/admin/products?archived=1');
 });
 app.post('/admin/products/:id/stock', requirePermission(PERMISSIONS.INVENTORY_ADJUST), (req, res) => {
@@ -518,6 +521,7 @@ app.post('/admin/orders/:id/action', requirePermission(PERMISSIONS.ORDERS), (req
     else if (action === 'dispatch') commerce.dispatchOrder(id, actor);
     else if (action === 'deliver') commerce.finalizeOrder(id, actor, false);
     else throw new Error('إجراء غير معروف');
+    auditRequest(req, 'order.' + action, 'order', id, { statusAction: action });
     res.redirect('/admin/orders/'+id);
   } catch (e) { res.redirect('/admin/orders/'+id+'?error='+encodeURIComponent(e.message)); }
 });
@@ -558,6 +562,7 @@ app.post('/api/admin/scan/confirm', requirePermission(PERMISSIONS.SCANNER), (req
     const token = String(req.body.token || '').trim();
     const order = commerce.scanOrder(token);
     const result = commerce.finalizeOrder(order.id, req.user.name, true);
+    auditRequest(req, 'order.delivered_via_qr', 'order', order.id, { saleId: result.sale_id, receiptNumber: result.receipt_number });
     res.json({ ok:true, ...result });
   } catch (e) { res.status(e.status || 400).json({ error:e.message }); }
 });
@@ -576,8 +581,11 @@ app.get('/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
   res.render('pos', { title: 'نقطة البيع', products, customers });
 });
 app.post('/api/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
-  try { res.status(201).json(commerce.createPosSale({ items:req.body.items, paid:req.body.paid, discount:req.body.discount, customerId:req.body.customer_id || null, cashierName:req.user.name })); }
-  catch (e) { res.status(e.status || 400).json({ error:e.message }); }
+  try {
+    const sale = commerce.createPosSale({ items:req.body.items, paid:req.body.paid, discount:req.body.discount, customerId:req.body.customer_id || null, cashierName:req.user.name });
+    auditRequest(req, 'sale.created', 'sale', sale.id, { total: sale.total, receiptNumber: sale.receipt_number });
+    res.status(201).json(sale);
+  } catch (e) { res.status(e.status || 400).json({ error:e.message }); }
 });
 app.get('/admin/sales', requirePermission(PERMISSIONS.CASH), (req, res) => {
   const sales = db.prepare('SELECT s.*,u.name AS customer_name FROM sales s LEFT JOIN users u ON u.id=s.customer_id ORDER BY s.id DESC LIMIT 200').all();
@@ -591,8 +599,11 @@ app.get('/admin/sales/:id', requirePermission(PERMISSIONS.CASH), (req, res) => {
   res.render('receipt', { title:`إيصال ${sale.receipt_number}`, sale, items, returns });
 });
 app.post('/admin/sales/:id/return', requirePermission(PERMISSIONS.CASH), (req, res) => {
-  try { commerce.returnSale(Number(req.params.id),Number(req.body.product_id),Number(req.body.quantity),req.body.reason,req.body.restock==='1',req.user.name); res.redirect('/admin/sales/'+req.params.id+'?returned=1'); }
-  catch (e) { res.redirect('/admin/sales/'+req.params.id+'?error='+encodeURIComponent(e.message)); }
+  try {
+    const result = commerce.returnSale(Number(req.params.id),Number(req.body.product_id),Number(req.body.quantity),req.body.reason,req.body.restock==='1',req.user.name);
+    auditRequest(req, 'sale.returned', 'sale', req.params.id, { productId: Number(req.body.product_id), quantity: Number(req.body.quantity), amount: result.amount, restocked: req.body.restock==='1' });
+    res.redirect('/admin/sales/'+req.params.id+'?returned=1');
+  } catch (e) { res.redirect('/admin/sales/'+req.params.id+'?error='+encodeURIComponent(e.message)); }
 });
 
 // ---------- Suppliers and purchasing ----------
@@ -602,7 +613,9 @@ app.get('/admin/suppliers', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (re
   res.render('suppliers', { title:'الموردون', suppliers, payments });
 });
 app.post('/admin/suppliers', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
-  db.prepare('INSERT INTO suppliers (name,phone,address,notes) VALUES (?,?,?,?)').run(String(req.body.name||'').trim(),String(req.body.phone||''),String(req.body.address||''),String(req.body.notes||''));
+  const name = String(req.body.name||'').trim();
+  const result = db.prepare('INSERT INTO suppliers (name,phone,address,notes) VALUES (?,?,?,?)').run(name,String(req.body.phone||''),String(req.body.address||''),String(req.body.notes||''));
+  auditRequest(req, 'supplier.created', 'supplier', result.lastInsertRowid, { name });
   res.redirect('/admin/suppliers');
 });
 app.post('/admin/suppliers/:id/payment', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
@@ -613,6 +626,7 @@ app.post('/admin/suppliers/:id/payment', requirePermission(PERMISSIONS.SUPPLIERS
     if (!supplier) throw new Error('المورد غير موجود');
     db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplier.id,amount,'cash',String(req.body.note||''));
     db.prepare('UPDATE suppliers SET balance=balance-? WHERE id=?').run(amount,supplier.id);
+    auditRequest(req, 'supplier.payment_recorded', 'supplier', supplier.id, { amount });
   });
   res.redirect('/admin/suppliers?paid=1');
 });
@@ -625,7 +639,8 @@ app.get('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (re
 app.post('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (req, res) => {
   try {
     const rows = Array.isArray(req.body.items) ? req.body.items : [];
-    commerce.receivePurchase({ supplierId:Number(req.body.supplier_id),reference:String(req.body.reference||''),paid:Number(req.body.paid||0),notes:req.body.notes,items:rows });
+    const purchase = commerce.receivePurchase({ supplierId:Number(req.body.supplier_id),reference:String(req.body.reference||''),paid:Number(req.body.paid||0),notes:req.body.notes,items:rows });
+    auditRequest(req, 'purchase.received', 'purchase', purchase.id, { total: purchase.total, balance: purchase.balance, itemCount: rows.length });
     res.redirect('/admin/purchases?received=1');
   } catch (e) { res.redirect('/admin/purchases?error='+encodeURIComponent(e.message)); }
 });
@@ -645,13 +660,15 @@ app.post('/admin/customers/:id/payment', requirePermission(PERMISSIONS.CUSTOMERS
     if (!customer) throw new Error('العميل غير موجود');
     db.prepare('INSERT INTO customer_payments (customer_id,amount,method,note) VALUES (?,?,?,?)').run(customer.id,amount,'cash',String(req.body.note||''));
     db.prepare('UPDATE users SET balance=balance-? WHERE id=?').run(amount,customer.id);
+    auditRequest(req, 'customer.payment_recorded', 'customer', customer.id, { amount });
   });
   res.redirect('/admin/customers?paid=1');
 });
 app.post('/admin/customers/:id/charge', requirePermission(PERMISSIONS.CUSTOMERS_MANAGE), (req, res) => {
   const amount = commerce.round(req.body.amount);
   if (!Number.isFinite(amount) || amount<=0) return res.redirect('/admin/customers?error=invalid');
-  db.prepare('UPDATE users SET balance=balance+? WHERE id=?').run(amount,req.params.id);
+  const result = db.prepare("UPDATE users SET balance=balance+? WHERE id=? AND role='customer'").run(amount,req.params.id);
+  if (result.changes) auditRequest(req, 'customer.balance_charged', 'customer', req.params.id, { amount });
   res.redirect('/admin/customers?charged=1');
 });
 app.get('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req, res) => {
@@ -787,7 +804,11 @@ app.get('/admin/backups', requireAdmin, (req,res) => {
     .map(name => ({ name, size: fs.statSync(path.join(BACKUP_DIR,name)).size }));
   res.render('backups', { title:'النسخ الاحتياطية', files, dbPath:process.env.DB_PATH || 'SQLite WAL' });
 });
-app.post('/admin/backups', requireAdmin, asyncRoute(async (req,res) => { await backup(); res.redirect('/admin/backups?created=1'); }));
+app.post('/admin/backups', requireAdmin, asyncRoute(async (req,res) => {
+  const target = await backup();
+  auditRequest(req, 'backup.created', 'backup', path.basename(target));
+  res.redirect('/admin/backups?created=1');
+}));
 app.get('/admin/backups/:file', requireAdmin, (req,res) => {
   const file = path.basename(req.params.file);
   if (!file.endsWith('.db')) return res.status(400).send('ملف غير صالح');
