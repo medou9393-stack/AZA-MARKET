@@ -304,6 +304,14 @@ async function run() {
     assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, beforeReturn + 1);
     assert.equal(db.prepare('SELECT status FROM sales WHERE id=?').get(pos.json.id).status, 'partial_return');
   });
+  const nonRestockedReturn = await admin.post(`/admin/sales/${pos.json.id}/return`, { product_id: 2, quantity: 1, reason: 'سلعة تالفة لا تصلح للمخزون', restock: '0' });
+  test('non-restocked returns retain COGS and do not increase inventory', () => {
+    assert.equal(nonRestockedReturn.status, 302);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, beforeReturn + 1);
+    const row = db.prepare('SELECT cost_amount,restock FROM sale_returns WHERE sale_id=? ORDER BY id DESC LIMIT 1').get(pos.json.id);
+    assert.equal(row.cost_amount, p2.purchase_price);
+    assert.equal(row.restock, 0);
+  });
 
   test('financial report reconciles sales, returns, cost and expenses', () => {
     const anchor = new Date().toISOString().slice(0, 10);
@@ -315,7 +323,7 @@ async function run() {
       COALESCE((SELECT SUM(total) FROM sales WHERE date(created_at)=date(?)),0) AS sales,
       COALESCE((SELECT SUM(cost_total) FROM sales WHERE date(created_at)=date(?)),0) AS cogs,
       COALESCE((SELECT SUM(r.amount) FROM sale_returns r WHERE date(r.created_at)=date(?)),0) AS returns,
-      COALESCE((SELECT SUM(r.cost_amount) FROM sale_returns r WHERE date(r.created_at)=date(?)),0) AS returned_cost,
+      COALESCE((SELECT SUM(CASE WHEN r.restock=1 THEN r.cost_amount ELSE 0 END) FROM sale_returns r WHERE date(r.created_at)=date(?)),0) AS returned_cost,
       COALESCE((SELECT SUM(amount) FROM expenses WHERE date(expense_date)=date(?)),0) AS expenses
     `).get(anchor, anchor, anchor, anchor, anchor);
     assert.equal(report.summary.revenue, expected.sales - expected.returns, JSON.stringify({ summary: report.summary, expected, range: { start: report.start, end: report.end }, reportDatabase: require('./database').db.prepare('PRAGMA database_list').all(), reportSales: require('./database').db.prepare('SELECT COUNT(*) AS count FROM sales').get(), testSales: db.prepare('SELECT COUNT(*) AS count FROM sales').get() }));
@@ -400,7 +408,7 @@ async function run() {
   test('purchase receiving updates stock, cost and supplier balance', () => {
     assert.equal(purchase.status, 302);
     const p = db.prepare('SELECT * FROM products WHERE id=3').get();
-    assert.equal(p.stock, p3.stock + 5); assert.equal(p.purchase_price, 15);
+    assert.equal(p.stock, p3.stock + 5); assert.equal(p.purchase_price, Math.round(((p3.stock * p3.purchase_price + 75) / (p3.stock + 5) + Number.EPSILON) * 100) / 100);
     assert.equal(db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance, supplierBefore + 45);
     const initialPayment = db.prepare("SELECT amount,method FROM supplier_payments WHERE note LIKE 'أداء عند استلام المشتريات:%' ORDER BY id DESC LIMIT 1").get();
     assert.equal(initialPayment.amount,30); assert.equal(initialPayment.method,'cash');
