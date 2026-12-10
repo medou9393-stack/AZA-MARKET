@@ -259,6 +259,21 @@ CREATE TABLE IF NOT EXISTS expenses (
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_name TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  details TEXT NOT NULL DEFAULT '{}',
+  ip_address TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_user_id,created_at DESC);
 `);
 
 // Safe, repeatable schema upgrades for existing SQLite installations.
@@ -278,6 +293,38 @@ function transaction(fn) {
   return db.transaction(fn).immediate();
 }
 
+function recordAudit(input = {}) {
+  const action = String(input.action || '').trim();
+  const entityType = String(input.entityType || '').trim();
+  const actorName = String(input.actorName || 'النظام').trim().slice(0, 120);
+  const actorRole = String(input.actorRole || 'system').trim().slice(0, 30);
+  const entityId = input.entityId == null ? null : String(input.entityId).slice(0, 120);
+  const ipAddress = input.ipAddress == null ? null : String(input.ipAddress).slice(0, 64);
+  const details = input.details == null ? {} : input.details;
+  if (!action || action.length > 100 || !entityType || entityType.length > 80 ||
+      !details || typeof details !== 'object' || Array.isArray(details)) {
+    throw Object.assign(new Error('Invalid audit event'), { status: 400 });
+  }
+  const encoded = JSON.stringify(details);
+  if (encoded.length > 10000) throw Object.assign(new Error('Audit details are too large'), { status: 400 });
+  const actorUserId = Number.isSafeInteger(Number(input.actorUserId)) && Number(input.actorUserId) > 0
+    ? Number(input.actorUserId) : null;
+  return db.prepare(`INSERT INTO audit_log
+    (actor_user_id,actor_name,actor_role,action,entity_type,entity_id,details,ip_address)
+    VALUES (?,?,?,?,?,?,?,?)`).run(actorUserId, actorName, actorRole, action, entityType, entityId, encoded, ipAddress);
+}
+
+function listAudit({ limit = 100, query = '' } = {}) {
+  const safeLimit = Math.min(200, Math.max(1, Number.isSafeInteger(Number(limit)) ? Number(limit) : 100));
+  const term = String(query || '').trim().slice(0, 120);
+  return db.prepare(`SELECT id,actor_user_id,actor_name,actor_role,action,entity_type,entity_id,details,ip_address,created_at
+    FROM audit_log
+    WHERE ?='' OR action LIKE ? OR entity_type LIKE ? OR COALESCE(entity_id,'') LIKE ?
+      OR actor_name LIKE ?
+    ORDER BY id DESC LIMIT ?`).all(term, `%${term}%`, `%${term}%`, `%${term}%`, `%${term}%`, safeLimit)
+    .map(row => ({ ...row, details: (() => { try { return JSON.parse(row.details); } catch (_) { return {}; } })() }));
+}
+
 function backup(filename) {
   const safe = (filename || `aza-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`)
     .replace(/[^a-zA-Z0-9._-]/g, '-');
@@ -291,4 +338,4 @@ function dailyBackupIfNeeded() {
   return backup(`daily-${stamp}.db`);
 }
 
-module.exports = { db, transaction, backup, dailyBackupIfNeeded, DB_PATH, DATA_DIR, UPLOAD_DIR, BACKUP_DIR, ROOT };
+module.exports = { db, transaction, recordAudit, listAudit, backup, dailyBackupIfNeeded, DB_PATH, DATA_DIR, UPLOAD_DIR, BACKUP_DIR, ROOT };
