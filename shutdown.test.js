@@ -54,10 +54,13 @@ async function main() {
   try {
     await waitForStartup();
     child.kill('SIGTERM');
+    let timeout;
     const exit = await Promise.race([
       once(child, 'exit'),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Server did not exit after SIGTERM: ' + output)), 12000))
-    ]);
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Server did not exit after SIGTERM: ' + output)), 12000);
+      })
+    ]).finally(() => clearTimeout(timeout));
     assert.equal(exit[1], null, 'server should exit cleanly after SIGTERM');
     assert.match(output, /Received SIGTERM; shutting down AZA MARKET gracefully\./);
     assert.match(output, /SQLite database closed\./);
