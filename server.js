@@ -21,6 +21,7 @@ const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
 const commerce = require('./commerce');
 const { qrDataUrl, developmentSecret } = require('./qr');
 const reports = require('./reports');
+const { PERMISSIONS, normalizePermissions, hasPermission } = require('./staff-permissions');
 const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
 const app = express();
@@ -131,7 +132,7 @@ app.use((req, res, next) => {
   const cookie = req.cookies?.aza_session;
   const token = String(req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith('aza_session='))?.slice(12);
   if (token) {
-    session = db.prepare(`SELECT s.*,u.name,u.email,u.phone,u.role,u.address,u.active,u.balance
+    session = db.prepare(`SELECT s.*,u.name,u.email,u.phone,u.role,u.address,u.active,u.balance,u.permissions
       FROM sessions s LEFT JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`).get(sha256(token));
     if (session) session.rawToken = token;
     if (session && session.expires_at < new Date().toISOString()) {
@@ -150,7 +151,8 @@ app.use((req, res, next) => {
   req.session = session;
   req.user = session.user_id ? {
     id: session.user_id, name: session.name, email: session.email, phone: session.phone,
-    role: session.role, address: session.address, balance: session.balance
+    role: session.role, address: session.address, balance: session.balance,
+    permissions: (() => { try { return normalizePermissions(session.permissions); } catch (_) { return [...require('./staff-permissions').DEFAULT_STAFF_PERMISSIONS]; } })()
   } : null;
   res.locals.user = req.user;
   res.locals.unreadNotifications = req.user ? db.prepare('SELECT COUNT(*) AS count FROM notifications WHERE user_id=? AND read=0').get(req.user.id).count : 0;
@@ -207,6 +209,12 @@ function requireStaff(req, res, next) {
   if (!['admin', 'staff'].includes(req.user.role)) return res.status(403).render('error', { title: 'غير مسموح', message: 'هذه الصفحة مخصصة لفريق المتجر فقط.' });
   next();
 }
+function requirePermission(permission) {
+  return (req, res, next) => requireStaff(req, res, () => {
+    if (!hasPermission(req.user, permission)) return res.status(403).render('error', { title: 'غير مسموح', message: 'ليست لديك الصلاحية اللازمة لهذه العملية.' });
+    next();
+  });
+}
 function requireAdmin(req, res, next) {
   if (!req.user) return res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
   if (req.user.role !== 'admin') return res.status(403).render('error', { title: 'غير مسموح', message: 'هذه العملية تتطلب صلاحية المدير.' });
@@ -234,7 +242,7 @@ function loginUser(req, res, user) {
     maxAge: SESSION_DAYS * 86400000, path: '/'
   });
   req.session = session;
-  req.user = user;
+  req.user = { ...user, permissions: (() => { try { return normalizePermissions(user.permissions); } catch (_) { return [...require('./staff-permissions').DEFAULT_STAFF_PERMISSIONS]; } })() };
 }
 
 // ---------- Public storefront ----------
@@ -391,12 +399,12 @@ app.get('/api/products', (req, res) => {
 
 // ---------- Admin dashboard ----------
 app.get('/admin', requireStaff, (req, res) => res.render('dashboard', { title: 'لوحة التحكم', data: reports.dashboard() }));
-app.get('/admin/products', requireStaff, (req, res) => {
+app.get('/admin/products', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), (req, res) => {
   const products = db.prepare(`SELECT p.*,c.name_ar AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC`).all();
   res.render('admin-products', { title: 'المنتجات', products, error: req.query.error });
 });
-app.get('/admin/products/new', requireStaff, (req, res) => res.render('product-form', { title: 'إضافة منتج', product: null }));
-app.get('/admin/products/:id/edit', requireStaff, (req, res) => {
+app.get('/admin/products/new', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), (req, res) => res.render('product-form', { title: 'إضافة منتج', product: null }));
+app.get('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), (req, res) => {
   const product = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
   if (!product) return res.status(404).render('error', { title: 'غير موجود', message: 'المنتج غير موجود.' });
   res.render('product-form', { title: 'تعديل منتج', product });
@@ -419,7 +427,7 @@ function validateProduct(f) {
   if (![f.purchase_price,f.selling_price,f.stock,f.low_stock_threshold].every(Number.isFinite) || f.purchase_price < 0 || f.selling_price < 0 || f.stock < 0 || f.low_stock_threshold < 0) throw Object.assign(new Error('قيم الأسعار والمخزون غير صحيحة'), { status: 400 });
 }
 
-app.post('/admin/products', requireStaff, upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
+app.post('/admin/products', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
   try {
     const f = productFields(req); validateProduct(f);
     const image = req.file ? await saveImage(req.file) : (db.prepare('SELECT image FROM categories WHERE id=?').get(f.category_id)?.image || '');
@@ -433,7 +441,7 @@ app.post('/admin/products', requireStaff, upload.single('image'), checkCsrf, asy
     res.status(400).render('admin-products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message });
   }
 }));
-app.post('/admin/products/:id/edit', requireStaff, upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
+app.post('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
   try {
     const old = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
     if (!old) return res.status(404).send('المنتج غير موجود');
@@ -454,7 +462,7 @@ app.post('/admin/products/:id/archive', requireAdmin, (req, res) => {
   db.prepare('UPDATE products SET active=0,updated_at=datetime(\'now\') WHERE id=?').run(req.params.id);
   res.redirect('/admin/products?archived=1');
 });
-app.post('/admin/products/:id/stock', requireStaff, (req, res) => {
+app.post('/admin/products/:id/stock', requirePermission(PERMISSIONS.INVENTORY_ADJUST), (req, res) => {
   try {
     const delta = commerce.round(req.body.delta);
     const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
@@ -471,12 +479,12 @@ app.post('/admin/products/:id/stock', requireStaff, (req, res) => {
 });
 
 // ---------- Orders and picking ----------
-app.get('/admin/orders', requireStaff, (req, res) => {
+app.get('/admin/orders', requirePermission(PERMISSIONS.ORDERS), (req, res) => {
   const status = String(req.query.status || '');
   const orders = db.prepare(`SELECT * FROM orders ${status ? 'WHERE status=?' : ''} ORDER BY id DESC LIMIT 200`).all(...(status ? [status] : []));
   res.render('orders', { title: 'الطلبات', orders, status });
 });
-app.get('/admin/orders/:id', requireStaff, asyncRoute(async (req, res) => {
+app.get('/admin/orders/:id', requirePermission(PERMISSIONS.ORDERS), asyncRoute(async (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
   if (!order) return res.status(404).render('error', { title: 'غير موجود', message: 'الطلب غير موجود.' });
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id);
@@ -484,7 +492,7 @@ app.get('/admin/orders/:id', requireStaff, asyncRoute(async (req, res) => {
   const qr = order.qr_token ? await qrDataUrl(order.qr_token) : null;
   res.render('order-detail', { title: `الطلب ${order.order_number}`, order, items, events, qr });
 }));
-app.post('/admin/orders/:id/action', requireStaff, (req, res) => {
+app.post('/admin/orders/:id/action', requirePermission(PERMISSIONS.ORDERS), (req, res) => {
   const id = Number(req.params.id); const actor = req.user.name; const action = req.body.action;
   try {
     if (action === 'confirm') commerce.confirmOrder(id, actor);
@@ -501,7 +509,7 @@ app.post('/admin/orders/:id/action', requireStaff, (req, res) => {
     res.redirect('/admin/orders/'+id);
   } catch (e) { res.redirect('/admin/orders/'+id+'?error='+encodeURIComponent(e.message)); }
 });
-app.get('/admin/picking', requireStaff, (req, res) => {
+app.get('/admin/picking', requirePermission(PERMISSIONS.ORDERS), (req, res) => {
   const orders = db.prepare("SELECT * FROM orders WHERE status IN ('CONFIRMED','PREPARING') ORDER BY confirmed_at,id").all();
   orders.forEach(o => {
     const stats = db.prepare('SELECT COUNT(*) AS total,COALESCE(SUM(reviewed),0) AS reviewed FROM order_items WHERE order_id=?').get(o.id);
@@ -509,13 +517,13 @@ app.get('/admin/picking', requireStaff, (req, res) => {
   });
   res.render('picking', { title: 'فرز الطلبات', orders });
 });
-app.get('/admin/picking/:id', requireStaff, (req, res) => {
+app.get('/admin/picking/:id', requirePermission(PERMISSIONS.ORDERS), (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
   if (!order) return res.status(404).render('error', { title: 'غير موجود', message: 'الطلب غير موجود.' });
   const items = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(order.id);
   res.render('picking-detail', { title: `فرز ${order.order_number}`, order, items });
 });
-app.post('/admin/picking/:id', requireStaff, (req, res) => {
+app.post('/admin/picking/:id', requirePermission(PERMISSIONS.ORDERS), (req, res) => {
   try {
     const rows = (Array.isArray(req.body.rows) ? req.body.rows : []).map(r => ({ id:r.id, actual:r.actual, missing_reason:r.missing_reason }));
     commerce.updatePicking(Number(req.params.id), rows, req.user.name);
@@ -524,8 +532,8 @@ app.post('/admin/picking/:id', requireStaff, (req, res) => {
 });
 
 // ---------- QR scanner ----------
-app.get('/admin/scanner', requireStaff, (req, res) => res.render('scanner', { title: 'ماسح QR' }));
-app.post('/api/admin/scan', requireStaff, (req, res) => {
+app.get('/admin/scanner', requirePermission(PERMISSIONS.SCANNER), (req, res) => res.render('scanner', { title: 'ماسح QR' }));
+app.post('/api/admin/scan', requirePermission(PERMISSIONS.SCANNER), (req, res) => {
   try {
     const order = commerce.scanOrder(String(req.body.token || '').trim());
     const count = db.prepare('SELECT COALESCE(SUM(quantity_actual),0) AS count FROM order_items WHERE order_id=?').get(order.id).count;
@@ -533,7 +541,7 @@ app.post('/api/admin/scan', requireStaff, (req, res) => {
       total:order.total, item_count:count, customer_name:order.customer_name, already_delivered:false });
   } catch (e) { res.status(e.status || 400).json({ error:e.message }); }
 });
-app.post('/api/admin/scan/confirm', requireStaff, (req, res) => {
+app.post('/api/admin/scan/confirm', requirePermission(PERMISSIONS.SCANNER), (req, res) => {
   try {
     const token = String(req.body.token || '').trim();
     const order = commerce.scanOrder(token);
@@ -543,49 +551,49 @@ app.post('/api/admin/scan/confirm', requireStaff, (req, res) => {
 });
 
 // ---------- Inventory ----------
-app.get('/admin/inventory', requireStaff, (req, res) => {
+app.get('/admin/inventory', requirePermission(PERMISSIONS.INVENTORY_READ), (req, res) => {
   const products = db.prepare(`SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 ORDER BY (p.stock-p.reserved) ASC`).all();
   const movements = db.prepare(`SELECT m.*,p.name_ar FROM stock_movements m LEFT JOIN products p ON p.id=m.product_id ORDER BY m.id DESC LIMIT 100`).all();
   res.render('inventory', { title: 'المخزون', products, movements, error:req.query.error });
 });
 
 // ---------- POS ----------
-app.get('/admin/pos', requireStaff, (req, res) => {
+app.get('/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
   const products = db.prepare('SELECT * FROM products WHERE active=1 ORDER BY name_ar').all();
   const customers = db.prepare("SELECT id,name,phone FROM users WHERE role='customer' AND active=1 ORDER BY name").all();
   res.render('pos', { title: 'نقطة البيع', products, customers });
 });
-app.post('/api/admin/pos', requireStaff, (req, res) => {
+app.post('/api/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
   try { res.status(201).json(commerce.createPosSale({ items:req.body.items, paid:req.body.paid, discount:req.body.discount, customerId:req.body.customer_id || null, cashierName:req.user.name })); }
   catch (e) { res.status(e.status || 400).json({ error:e.message }); }
 });
-app.get('/admin/sales', requireStaff, (req, res) => {
+app.get('/admin/sales', requirePermission(PERMISSIONS.CASH), (req, res) => {
   const sales = db.prepare('SELECT s.*,u.name AS customer_name FROM sales s LEFT JOIN users u ON u.id=s.customer_id ORDER BY s.id DESC LIMIT 200').all();
   res.render('sales', { title: 'المبيعات', sales });
 });
-app.get('/admin/sales/:id', requireStaff, (req, res) => {
+app.get('/admin/sales/:id', requirePermission(PERMISSIONS.CASH), (req, res) => {
   const sale = db.prepare('SELECT s.*,u.name AS customer_name,o.order_number FROM sales s LEFT JOIN users u ON u.id=s.customer_id LEFT JOIN orders o ON o.id=s.order_id WHERE s.id=?').get(req.params.id);
   if (!sale) return res.status(404).render('error', { title:'غير موجود', message:'البيع غير موجود.' });
   const items = db.prepare('SELECT * FROM sale_items WHERE sale_id=?').all(sale.id);
   const returns = db.prepare('SELECT * FROM sale_returns WHERE sale_id=?').all(sale.id);
   res.render('receipt', { title:`إيصال ${sale.receipt_number}`, sale, items, returns });
 });
-app.post('/admin/sales/:id/return', requireStaff, (req, res) => {
+app.post('/admin/sales/:id/return', requirePermission(PERMISSIONS.CASH), (req, res) => {
   try { commerce.returnSale(Number(req.params.id),Number(req.body.product_id),Number(req.body.quantity),req.body.reason,req.body.restock==='1',req.user.name); res.redirect('/admin/sales/'+req.params.id+'?returned=1'); }
   catch (e) { res.redirect('/admin/sales/'+req.params.id+'?error='+encodeURIComponent(e.message)); }
 });
 
 // ---------- Suppliers and purchasing ----------
-app.get('/admin/suppliers', requireStaff, (req, res) => {
+app.get('/admin/suppliers', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
   const suppliers = db.prepare('SELECT * FROM suppliers ORDER BY name').all();
   const payments = db.prepare('SELECT sp.*,s.name supplier_name FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id ORDER BY sp.id DESC LIMIT 50').all();
   res.render('suppliers', { title:'الموردون', suppliers, payments });
 });
-app.post('/admin/suppliers', requireStaff, (req, res) => {
+app.post('/admin/suppliers', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
   db.prepare('INSERT INTO suppliers (name,phone,address,notes) VALUES (?,?,?,?)').run(String(req.body.name||'').trim(),String(req.body.phone||''),String(req.body.address||''),String(req.body.notes||''));
   res.redirect('/admin/suppliers');
 });
-app.post('/admin/suppliers/:id/payment', requireStaff, (req, res) => {
+app.post('/admin/suppliers/:id/payment', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
   const amount = commerce.round(req.body.amount);
   if (!Number.isFinite(amount) || amount<=0) return res.redirect('/admin/suppliers?error=invalid');
   transaction(() => {
@@ -596,13 +604,13 @@ app.post('/admin/suppliers/:id/payment', requireStaff, (req, res) => {
   });
   res.redirect('/admin/suppliers?paid=1');
 });
-app.get('/admin/purchases', requireStaff, (req, res) => {
+app.get('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (req, res) => {
   const suppliers = db.prepare('SELECT * FROM suppliers WHERE active=1 ORDER BY name').all();
   const products = db.prepare('SELECT * FROM products WHERE active=1 ORDER BY name_ar').all();
   const purchases = db.prepare('SELECT p.*,s.name supplier_name FROM purchases p JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC').all();
   res.render('purchases', { title:'المشتريات', suppliers, products, purchases });
 });
-app.post('/admin/purchases', requireStaff, (req, res) => {
+app.post('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (req, res) => {
   try {
     const rows = Array.isArray(req.body.items) ? req.body.items : [];
     commerce.receivePurchase({ supplierId:Number(req.body.supplier_id),reference:String(req.body.reference||''),paid:Number(req.body.paid||0),notes:req.body.notes,items:rows });
@@ -611,13 +619,13 @@ app.post('/admin/purchases', requireStaff, (req, res) => {
 });
 
 // ---------- Customers, expenses, reports ----------
-app.get('/admin/customers', requireStaff, (req, res) => {
+app.get('/admin/customers', requirePermission(PERMISSIONS.CUSTOMERS_MANAGE), (req, res) => {
   const customers = db.prepare(`SELECT u.*,COUNT(o.id) AS orders_count,COALESCE(SUM(CASE WHEN o.status='DELIVERED' THEN o.total ELSE 0 END),0) AS spent
     FROM users u LEFT JOIN orders o ON o.user_id=u.id WHERE u.role='customer' GROUP BY u.id ORDER BY u.id DESC`).all();
   const payments = db.prepare('SELECT cp.*,u.name customer_name FROM customer_payments cp JOIN users u ON u.id=cp.customer_id ORDER BY cp.id DESC LIMIT 50').all();
   res.render('customers', { title:'العملاء', customers, payments });
 });
-app.post('/admin/customers/:id/payment', requireStaff, (req, res) => {
+app.post('/admin/customers/:id/payment', requirePermission(PERMISSIONS.CUSTOMERS_MANAGE), (req, res) => {
   const amount = commerce.round(req.body.amount);
   if (!Number.isFinite(amount) || amount<=0) return res.redirect('/admin/customers?error=invalid');
   transaction(() => {
@@ -628,29 +636,29 @@ app.post('/admin/customers/:id/payment', requireStaff, (req, res) => {
   });
   res.redirect('/admin/customers?paid=1');
 });
-app.post('/admin/customers/:id/charge', requireStaff, (req, res) => {
+app.post('/admin/customers/:id/charge', requirePermission(PERMISSIONS.CUSTOMERS_MANAGE), (req, res) => {
   const amount = commerce.round(req.body.amount);
   if (!Number.isFinite(amount) || amount<=0) return res.redirect('/admin/customers?error=invalid');
   db.prepare('UPDATE users SET balance=balance+? WHERE id=?').run(amount,req.params.id);
   res.redirect('/admin/customers?charged=1');
 });
-app.get('/admin/expenses', requireStaff, (req, res) => {
+app.get('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req, res) => {
   const expenses = db.prepare('SELECT * FROM expenses ORDER BY expense_date DESC,id DESC LIMIT 200').all();
   res.render('expenses', { title:'المصاريف', expenses });
 });
-app.post('/admin/expenses', requireStaff, (req, res) => {
+app.post('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req, res) => {
   const amount = Number(req.body.amount);
   if (!String(req.body.title||'').trim() || !Number.isFinite(amount) || amount<=0) return res.redirect('/admin/expenses?error=invalid');
   db.prepare('INSERT INTO expenses (title,amount,category,expense_date,notes) VALUES (?,?,?,?,?)').run(String(req.body.title).trim(),amount,String(req.body.category||'other'),String(req.body.expense_date||new Date().toISOString().slice(0,10)),String(req.body.notes||''));
   res.redirect('/admin/expenses?added=1');
 });
 app.post('/admin/expenses/:id/delete', requireAdmin, (req, res) => { db.prepare('DELETE FROM expenses WHERE id=?').run(req.params.id); res.redirect('/admin/expenses'); });
-app.get('/admin/reports', requireStaff, (req, res) => {
+app.get('/admin/reports', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const period = ['day','week','month'].includes(req.query.period) ? req.query.period : 'day';
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(req.query.anchor||'') ? req.query.anchor : undefined;
   res.render('reports', { title:'التقارير والأرباح', data:reports.report(period,anchor) });
 });
-app.get('/admin/reports/export', requireStaff, (req, res) => {
+app.get('/admin/reports/export', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const period = ['day','week','month'].includes(req.query.period) ? req.query.period : 'day';
   const data = reports.report(period,req.query.anchor);
   const lines = [['المنتج','الكمية','المبيعات','الربح الإجمالي'],...data.topProducts.map(p=>[p.name_snapshot,p.qty,p.revenue.toFixed(2),p.profit.toFixed(2)])];
