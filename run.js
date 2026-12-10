@@ -323,6 +323,18 @@ async function run() {
     const daily = report.daily.reduce((sum, row) => ({ revenue: sum.revenue + row.revenue, profit: sum.profit + row.profit }), { revenue: 0, profit: 0 });
     assert.equal(daily.revenue, report.summary.revenue);
     assert.equal(daily.profit, report.summary.gross_profit);
+    const cashExpected = db.prepare(`SELECT
+      COALESCE((SELECT SUM(paid-change_amount) FROM sales WHERE payment_method='cash' AND date(created_at)=date(?)),0)
+      + COALESCE((SELECT SUM(amount) FROM customer_payments WHERE method='cash' AND date(created_at)=date(?)),0)
+      - COALESCE((SELECT SUM(amount) FROM sale_returns WHERE refund_method='cash' AND date(created_at)=date(?)),0)
+      - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE method='cash' AND date(created_at)=date(?)),0)
+      - COALESCE((SELECT SUM(amount) FROM expenses WHERE payment_method='cash' AND date(expense_date)=date(?)),0)
+      + COALESCE((SELECT SUM(amount) FROM cash_movements WHERE direction='in' AND date(created_at)=date(?)),0)
+      - COALESCE((SELECT SUM(amount) FROM cash_movements WHERE direction='out' AND date(created_at)=date(?)),0) AS net
+    `).get(anchor,anchor,anchor,anchor,anchor,anchor,anchor).net;
+    assert.equal(report.cashFlow.net_cash_movement, Math.round(cashExpected*100)/100);
+    const collected = db.prepare("SELECT COALESCE(SUM(paid-change_amount),0) AS total FROM sales WHERE date(created_at)=date(?)").get(anchor).total;
+    assert.equal(report.paymentMethods.reduce((sum,p)=>sum+p.collected,0), Math.round(collected*100)/100);
   });
 
   const cashRegister = require('./cash-register.sqlite');
