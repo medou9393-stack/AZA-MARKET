@@ -99,12 +99,15 @@ function createReportsRepository(database) {
            AND ($2::date IS NULL OR r.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY r.product_id
        )
-       SELECT sold.product_id,sold.name_snapshot,
-         sold.quantity-COALESCE(returned.quantity,0) AS quantity,
-         sold.revenue-COALESCE(returned.revenue,0) AS revenue,
-         sold.cost-COALESCE(returned.cost,0) AS cost,
-         (sold.revenue-COALESCE(returned.revenue,0))-(sold.cost-COALESCE(returned.cost,0)) AS profit
-       FROM sold LEFT JOIN returned ON returned.product_id=sold.product_id
+       SELECT COALESCE(sold.product_id,returned.product_id) AS product_id,
+         COALESCE(sold.name_snapshot,p.name_ar) AS name_snapshot,
+         COALESCE(sold.quantity,0)-COALESCE(returned.quantity,0) AS quantity,
+         COALESCE(sold.revenue,0)-COALESCE(returned.revenue,0) AS revenue,
+         COALESCE(sold.cost,0)-COALESCE(returned.cost,0) AS cost,
+         (COALESCE(sold.revenue,0)-COALESCE(returned.revenue,0))-
+           (COALESCE(sold.cost,0)-COALESCE(returned.cost,0)) AS profit
+       FROM sold FULL OUTER JOIN returned ON returned.product_id=sold.product_id
+       LEFT JOIN aza_app.products p ON p.id=COALESCE(sold.product_id,returned.product_id)
        ORDER BY revenue DESC LIMIT $3`,
       [from, to, limit]
     );
