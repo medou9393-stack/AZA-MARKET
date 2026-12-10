@@ -176,12 +176,10 @@ async function run() {
   // The application middleware remains strict and unchanged.
   await admin.route('**/admin/products', async route => {
     if (route.request().method() !== 'POST') return route.continue();
-    const request = route.request();
-    const headers = await request.allHeaders();
-    // Preserve the original multipart bytes when forwarding the upload.
-    const postData = request.postDataBuffer();
-    const response = await route.fetch({ headers: { ...headers, origin: BASE }, postData });
-    return route.fulfill({ response });
+    const headers = await route.request().allHeaders();
+    // Override only the Origin header; continue preserves Chromium's original
+    // multipart stream and file bytes without reconstructing the request body.
+    return route.continue({ headers: { ...headers, Origin: BASE } });
   });
   await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'hero-groceries.jpg'));
   await admin.locator('.admin-form button[type=submit]').click();
