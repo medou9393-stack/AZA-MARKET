@@ -381,12 +381,14 @@ async function run() {
     assert.equal(db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance, supplierBefore);
     assert.equal(db.prepare("SELECT COUNT(*) c FROM purchases WHERE reference='TEST-PUR-INVALID'").get().c, 0);
   });
-  const purchase = await admin.post('/admin/purchases', { supplier_id: 1, reference: 'TEST-PUR-1', paid: 0, notes: 'test', 'items[0][product_id]': 3, 'items[0][quantity]': 5, 'items[0][unit_cost]': 15 });
+  const purchase = await admin.post('/admin/purchases', { supplier_id: 1, reference: 'TEST-PUR-1', paid: 30, paid_method: 'cash', notes: 'test', 'items[0][product_id]': 3, 'items[0][quantity]': 5, 'items[0][unit_cost]': 15 });
   test('purchase receiving updates stock, cost and supplier balance', () => {
     assert.equal(purchase.status, 302);
     const p = db.prepare('SELECT * FROM products WHERE id=3').get();
     assert.equal(p.stock, p3.stock + 5); assert.equal(p.purchase_price, 15);
-    assert.equal(db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance, supplierBefore + 75);
+    assert.equal(db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance, supplierBefore + 45);
+    const initialPayment = db.prepare("SELECT amount,method FROM supplier_payments WHERE note LIKE 'أداء عند استلام المشتريات:%' ORDER BY id DESC LIMIT 1").get();
+    assert.equal(initialPayment.amount,30); assert.equal(initialPayment.method,'cash');
   });
 
   const unique = Date.now();
