@@ -36,7 +36,7 @@ async function run() {
     const inventoryId = makeUser('موظف المخزون', 'inventory-permissions@example.test', 'staff', ['inventory.read']);
     const limitedId = makeUser('موظف محدود', 'limited-permissions@example.test', 'staff', []);
     const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
-    const productId = db.prepare(\`INSERT INTO products (sku,name_ar,purchase_price,selling_price,stock,unit) VALUES ('AUDIT-TEST','منتج اختبار',4,10,5,'piece')\`).run().lastInsertRowid;
+    const productId = db.prepare(`INSERT INTO products (sku,name_ar,purchase_price,selling_price,stock,unit) VALUES ('AUDIT-TEST','منتج اختبار',4,10,5,'piece')`).run().lastInsertRowid;
 
     server = app.listen(0, '127.0.0.1');
     await new Promise((resolve, reject) => {
