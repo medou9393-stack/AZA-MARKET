@@ -86,7 +86,8 @@ async function run() {
     const expensePost = await fetch(base + '/admin/expenses', {
       method: 'POST',
       headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, title: 'مصاريف اختبار', amount: '15', category: 'other' })
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, title: 'مصاريف اختبار', amount: '15', category: 'other' }),
+      redirect: 'manual'
     });
     assert.equal(expensePost.status, 302, 'admin can create an expense');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='expense.created'").get().count, 1, 'expense is recorded in audit log');
