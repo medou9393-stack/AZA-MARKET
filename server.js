@@ -687,11 +687,61 @@ app.use((err,req,res,_next) => {
   res.status(err.status || 500).render('error',{title:'حدث خطأ',message});
 });
 
-dailyBackupIfNeeded();
-if (isProduction && developmentSecret) {
-  throw new Error('QR_SECRET must be configured with a unique random value before starting AZA MARKET in production.');
+function startServer() {
+  dailyBackupIfNeeded();
+  if (isProduction && developmentSecret) {
+    throw new Error('QR_SECRET must be configured with a unique random value before starting AZA MARKET in production.');
+  }
+  if (developmentSecret) console.warn('WARNING: QR_SECRET is not set. Configure it before production deployment.');
+
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`AZA MARKET running at http://${HOST}:${PORT}`);
+  });
+  let shuttingDown = false;
+  let forceCloseTimer;
+
+  function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}; shutting down AZA MARKET gracefully.`);
+
+    // Stop accepting new connections, then let in-flight requests finish.
+    server.close(error => {
+      if (forceCloseTimer) clearTimeout(forceCloseTimer);
+      if (error) console.error('HTTP server shutdown error:', error);
+      try {
+        db.close();
+        console.log('SQLite database closed.');
+      } catch (closeError) {
+        console.error('SQLite database shutdown error:', closeError);
+        process.exitCode = 1;
+      }
+      console.log('HTTP server closed.');
+    });
+    if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+
+    // Do not leave the process stuck forever on a client that never finishes.
+    forceCloseTimer = setTimeout(() => {
+      console.error('Graceful shutdown timed out; closing remaining HTTP connections.');
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+      try {
+        db.close();
+        console.log('SQLite database closed after forced connection close.');
+      } catch (closeError) {
+        console.error('SQLite database shutdown error:', closeError);
+        process.exitCode = 1;
+      }
+    }, 10000);
+    forceCloseTimer.unref();
+  }
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  return server;
 }
-if (developmentSecret) console.warn('WARNING: QR_SECRET is not set. Configure it before production deployment.');
-app.listen(PORT,HOST,()=>console.log(`AZA MARKET running at http://${HOST}:${PORT}`));
+
+// Importing the Express app in tests must not start a listener or install
+// process-level signal handlers. The executable entry point owns the lifecycle.
+if (require.main === module) startServer();
 
 module.exports = app;
