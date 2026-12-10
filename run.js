@@ -239,7 +239,19 @@ async function run() {
     assert.equal(pos.status, 201, pos.text); assert.equal(pos.json.total, p2.selling_price * 2); assert.equal(pos.json.change, 100 - pos.json.total);
     assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, p2.stock - 2);
   });
+  const stockBeforeInvalidDiscount = db.prepare('SELECT stock FROM products WHERE id=2').get().stock;
+  const invalidDiscountSale = await admin.json('/api/admin/pos', { items: [{ product_id: 2, quantity: 1 }], paid: 100, discount: 'not-a-number' });
+  test('POS rejects non-numeric discounts without changing stock', () => {
+    assert.equal(invalidDiscountSale.status, 400);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, stockBeforeInvalidDiscount);
+  });
   const beforeReturn = db.prepare('SELECT stock FROM products WHERE id=2').get().stock;
+  const invalidReturn = await admin.post(`/admin/sales/${pos.json.id}/return`, { product_id: 2, quantity: 'Infinity', reason: 'اختبار قيمة غير صالحة', restock: '1' });
+  test('returns reject non-finite quantities without restoring stock', () => {
+    assert.equal(invalidReturn.status, 302);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, beforeReturn);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM sale_returns WHERE sale_id=?').get(pos.json.id).c, 0);
+  });
   const returned = await admin.post(`/admin/sales/${pos.json.id}/return`, { product_id: 2, quantity: 1, reason: 'اختبار', restock: '1' });
   test('returns restore stock and record correction', () => {
     assert.equal(returned.status, 302);
@@ -249,6 +261,13 @@ async function run() {
 
   const p3 = db.prepare('SELECT * FROM products WHERE id=3').get();
   const supplierBefore = db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance;
+  const invalidPurchase = await admin.post('/admin/purchases', { supplier_id: 1, reference: 'TEST-PUR-INVALID', paid: 0, notes: 'test', 'items[0][product_id]': 3, 'items[0][quantity]': 'Infinity', 'items[0][unit_cost]': 15 });
+  test('purchases reject non-finite quantities without changing stock or supplier balance', () => {
+    assert.equal(invalidPurchase.status, 302);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=3').get().stock, p3.stock);
+    assert.equal(db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance, supplierBefore);
+    assert.equal(db.prepare("SELECT COUNT(*) c FROM purchases WHERE reference='TEST-PUR-INVALID'").get().c, 0);
+  });
   const purchase = await admin.post('/admin/purchases', { supplier_id: 1, reference: 'TEST-PUR-1', paid: 0, notes: 'test', 'items[0][product_id]': 3, 'items[0][quantity]': 5, 'items[0][unit_cost]': 15 });
   test('purchase receiving updates stock, cost and supplier balance', () => {
     assert.equal(purchase.status, 302);
