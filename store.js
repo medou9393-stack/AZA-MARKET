@@ -32,12 +32,28 @@
       const items=cart().map(line=>({...line,product:all.find(p=>p.id===Number(line.id))})).filter(i=>i.product);
       if(!items.length){list.innerHTML='';empty.classList.remove('hidden');summary.classList.add('hidden');return}
       empty.classList.add('hidden');summary.classList.remove('hidden');
-      list.innerHTML=items.map(i=>`<div class="cart-item" data-line="${i.id}">
-        <a href="/products/${i.product.id}"><img src="${i.product.image||'/images/category-pantry.jpg'}" alt="${i.product.name_ar}"></a>
-        <div><a href="/products/${i.product.id}"><h3>${i.product.name_ar}</h3></a><div class="small muted">${money(i.product.selling_price)} / ${units[i.product.unit]||i.product.unit}</div>
-        <div class="quantity-control mt-1"><button type="button" data-dec aria-label="تقليل">−</button><input type="number" min="1" step="1" value="${i.quantity}" data-qty aria-label="الكمية"><button type="button" data-inc aria-label="زيادة">+</button></div></div>
-        <div class="text-center"><div class="price">${money(i.product.selling_price*i.quantity)}</div><button class="remove mt-1" data-remove title="حذف">×</button></div>
-      </div>`).join('');
+      list.replaceChildren();
+      items.forEach(i=>{
+        const productId=String(i.product.id);
+        const productUrl='/products/'+encodeURIComponent(productId);
+        const row=document.createElement('div');row.className='cart-item';row.dataset.line=String(i.id);
+        const imageLink=document.createElement('a');imageLink.href=productUrl;
+        const image=document.createElement('img');image.src=String(i.product.image||'/images/category-pantry.jpg');image.alt=String(i.product.name_ar||'');
+        imageLink.append(image);
+        const details=document.createElement('div');
+        const nameLink=document.createElement('a');nameLink.href=productUrl;
+        const name=document.createElement('h3');name.textContent=String(i.product.name_ar||'');nameLink.append(name);
+        const meta=document.createElement('div');meta.className='small muted';meta.textContent=money(i.product.selling_price)+' / '+String(units[i.product.unit]||i.product.unit||'');
+        const quantityControl=document.createElement('div');quantityControl.className='quantity-control mt-1';
+        const decrease=document.createElement('button');decrease.type='button';decrease.dataset.dec='';decrease.setAttribute('aria-label','تقليل');decrease.textContent='−';
+        const quantity=document.createElement('input');quantity.type='number';quantity.min='1';quantity.step='1';quantity.value=String(i.quantity);quantity.dataset.qty='';quantity.setAttribute('aria-label','الكمية');
+        const increase=document.createElement('button');increase.type='button';increase.dataset.inc='';increase.setAttribute('aria-label','زيادة');increase.textContent='+';
+        quantityControl.append(decrease,quantity,increase);details.append(nameLink,meta,quantityControl);
+        const actions=document.createElement('div');actions.className='text-center';
+        const price=document.createElement('div');price.className='price';price.textContent=money(i.product.selling_price*i.quantity);
+        const remove=document.createElement('button');remove.type='button';remove.className='remove mt-1';remove.dataset.remove='';remove.title='حذف';remove.textContent='×';
+        actions.append(price,remove);row.append(imageLink,details,actions);list.append(row);
+      });
       const method=$('input[name="fulfillment"]:checked')?.value|| (settings.pickup_enabled?'pickup':'delivery');const t=totals(items,method,settings);
       $('#sum-subtotal').textContent=money(t.subtotal);$('#sum-delivery').textContent=t.fee?money(t.fee):'مجاني';$('#sum-total').textContent=money(t.total);
       $('#delivery-address-wrap').classList.toggle('hidden',method!=='delivery');
