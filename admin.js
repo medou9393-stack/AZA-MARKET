@@ -57,7 +57,7 @@
     $('#pos-form')?.addEventListener('submit',async e=>{
       e.preventDefault();const total=subtotal()-Number($('#pos-discount').value||0);const paid=Number($('#pos-paid').value||0);if(paid<total)return toast('المبلغ المدفوع غير كافٍ');
       const btn=$('#pos-pay');btn.disabled=true;btn.textContent='جارٍ إتمام البيع...';
-      try{const r=await fetch('/api/admin/pos',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({items:basket.map(i=>({product_id:i.product.id,quantity:i.quantity})),paid,discount:Number($('#pos-discount').value||0),customer_id:$('#pos-customer').value||null})});const data=await r.json();if(!r.ok)throw new Error(data.error||'فشل البيع');window.location.href='/admin/sales/'+data.id}catch(err){toast(err.message);btn.disabled=false;btn.textContent='إتمام البيع'}
+      try{const r=await fetch('/api/admin/pos',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({items:basket.map(i=>({product_id:i.product.id,quantity:i.quantity})),paid,discount:Number($('#pos-discount').value||0),customer_id:$('#pos-customer').value||null,payment_method:$('#pos-method').value||'cash'})});const data=await r.json();if(!r.ok)throw new Error(data.error||'فشل البيع');window.location.href='/admin/sales/'+data.id}catch(err){toast(err.message);btn.disabled=false;btn.textContent='إتمام البيع'}
     });paint();
   }
 
