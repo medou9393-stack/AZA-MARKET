@@ -672,6 +672,81 @@ app.get('/admin/reports/export', requirePermission(PERMISSIONS.REPORTS_VIEW), (r
   res.setHeader('Content-Type','text/csv; charset=utf-8'); res.setHeader('Content-Disposition',`attachment; filename="aza-report-${data.anchor}.csv"`); res.send(csv);
 });
 
+// ---------- Staff administration (administrator only) ----------
+const STAFF_PERMISSION_LABELS = Object.freeze({
+  [PERMISSIONS.POS]: 'نقطة البيع',
+  [PERMISSIONS.CASH]: 'الصندوق والمبيعات',
+  [PERMISSIONS.ORDERS]: 'الطلبات وفرزها',
+  [PERMISSIONS.SCANNER]: 'ماسح QR وتسليم الطلبات',
+  [PERMISSIONS.INVENTORY_READ]: 'عرض المخزون',
+  [PERMISSIONS.INVENTORY_ADJUST]: 'تعديل المخزون',
+  [PERMISSIONS.PRODUCTS_MANAGE]: 'إدارة المنتجات',
+  [PERMISSIONS.SUPPLIERS_MANAGE]: 'إدارة الموردين',
+  [PERMISSIONS.PURCHASES_MANAGE]: 'المشتريات',
+  [PERMISSIONS.CUSTOMERS_MANAGE]: 'إدارة الزبائن والأرصدة',
+  [PERMISSIONS.EXPENSES_MANAGE]: 'المصاريف',
+  [PERMISSIONS.REPORTS_VIEW]: 'التقارير والأرباح'
+});
+function staffFormData(error = null) {
+  const staff = db.prepare("SELECT id,name,email,phone,role,permissions,active,created_at FROM users WHERE role IN ('staff','admin') ORDER BY role DESC,name,id").all()
+    .map(person => ({ ...person, permissions: (() => { try { return normalizePermissions(person.permissions); } catch (_) { return []; } })() }));
+  return { title: 'إدارة الموظفين', staff, permissionLabels: STAFF_PERMISSION_LABELS, allPermissions: Object.values(PERMISSIONS), error };
+}
+app.get('/admin/staff', requireAdmin, (_req, res) => res.render('staff-management', staffFormData()));
+app.post('/admin/staff', requireAdmin, (req, res) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const phone = String(req.body.phone || '').trim();
+    const password = String(req.body.password || '');
+    const permissions = normalizePermissions(req.body.permissions ?? []);
+    if (name.length < 2 || name.length > 120) throw new Error('الاسم يجب أن يكون بين حرفين و120 حرفاً.');
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) throw new Error('البريد الإلكتروني غير صحيح.');
+    if (phone.length < 8 || phone.length > 32) throw new Error('رقم الهاتف غير صحيح.');
+    if (password.length < 12 || password.length > 256) throw new Error('كلمة المرور يجب أن تكون بين 12 و256 حرفاً.');
+    db.prepare("INSERT INTO users (name,email,phone,password_hash,role,permissions) VALUES (?,?,?,?,'staff',?)")
+      .run(name,email,phone,hashPassword(password),JSON.stringify(permissions));
+    res.redirect('/admin/staff?created=1');
+  } catch (error) {
+    const message = String(error.message).includes('UNIQUE') ? 'هذا البريد الإلكتروني مسجل من قبل.' : error.message;
+    res.status(400).render('staff-management', staffFormData(message));
+  }
+});
+app.post('/admin/staff/:id', requireAdmin, (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('رقم الموظف غير صالح.');
+    const current = db.prepare("SELECT id,role,active FROM users WHERE id=?").get(id);
+    if (!current || current.role !== 'staff') throw new Error('يمكن تعديل حسابات الموظفين فقط.');
+    const name = String(req.body.name || '').trim();
+    const phone = String(req.body.phone || '').trim();
+    const permissions = normalizePermissions(req.body.permissions ?? []);
+    if (name.length < 2 || name.length > 120 || phone.length < 8 || phone.length > 32) throw new Error('الاسم أو رقم الهاتف غير صالح.');
+    transaction(() => {
+      db.prepare('UPDATE users SET name=?,phone=?,permissions=? WHERE id=? AND role=\'staff\'').run(name,phone,JSON.stringify(permissions),id);
+      if (req.body.active !== '1') db.prepare('UPDATE users SET active=0 WHERE id=?').run(id);
+      else db.prepare('UPDATE users SET active=1 WHERE id=?').run(id);
+      if (req.body.password) {
+        const password = String(req.body.password);
+        if (password.length < 12 || password.length > 256) throw new Error('كلمة المرور الجديدة يجب أن تكون بين 12 و256 حرفاً.');
+        db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password),id);
+        db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
+      }
+    });
+    res.redirect('/admin/staff?updated=1');
+  } catch (error) {
+    res.status(400).render('staff-management', staffFormData(error.message));
+  }
+});
+app.post('/admin/staff/:id/deactivate', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).render('staff-management', staffFormData('رقم الموظف غير صالح.'));
+  if (id === req.user.id) return res.status(400).render('staff-management', staffFormData('لا يمكنك تعطيل حسابك الحالي.'));
+  const result = db.prepare("UPDATE users SET active=0 WHERE id=? AND role='staff'").run(id);
+  if (result.changes) db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
+  res.redirect('/admin/staff?deactivated=1');
+});
+
 // ---------- Backups ----------
 app.get('/admin/backups', requireAdmin, (req,res) => {
   const files = fs.readdirSync(BACKUP_DIR).filter(f=>f.endsWith('.db')).sort().reverse()
