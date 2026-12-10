@@ -391,6 +391,21 @@ async function run() {
     assert.equal(initialPayment.amount,30); assert.equal(initialPayment.method,'cash');
   });
 
+  const cardSale = await admin.json('/api/admin/pos', { items:[{ product_id:3,quantity:1 }], paid:p3.selling_price, discount:0, payment_method:'card' });
+  const bankCustomerPayment = await admin.post(`/admin/customers/${debtCustomer.id}/payment`, { amount:1, method:'bank', note:'اختبار تحويل بنكي' });
+  const bankSupplierPayment = await admin.post('/admin/suppliers/1/payment', { amount:1, method:'bank', note:'اختبار تحويل بنكي' });
+  const bankExpense = await admin.post('/admin/expenses', { title:'مصروف بنكي للاختبار', amount:8, category:'other', payment_method:'bank', expense_date:new Date().toISOString().slice(0,10) });
+  test('SQLite POS and financial forms preserve non-cash payment methods', () => {
+    assert.equal(cardSale.status,201,cardSale.text);
+    assert.equal(db.prepare('SELECT payment_method FROM sales WHERE id=?').get(cardSale.json.id).payment_method,'card');
+    assert.equal(bankCustomerPayment.status,302);
+    assert.equal(db.prepare("SELECT method FROM customer_payments WHERE note='اختبار تحويل بنكي' ORDER BY id DESC LIMIT 1").get().method,'bank');
+    assert.equal(bankSupplierPayment.status,302);
+    assert.equal(db.prepare("SELECT method FROM supplier_payments WHERE note='اختبار تحويل بنكي' ORDER BY id DESC LIMIT 1").get().method,'bank');
+    assert.equal(bankExpense.status,302);
+    assert.equal(db.prepare("SELECT payment_method FROM expenses WHERE title='مصروف بنكي للاختبار' ORDER BY id DESC LIMIT 1").get().payment_method,'bank');
+  });
+
   const unique = Date.now();
   const register = new Client();
   await register.get('/register');
