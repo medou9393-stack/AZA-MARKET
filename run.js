@@ -245,7 +245,25 @@ async function run() {
     assert.equal(invalidDiscountSale.status, 400);
     assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, stockBeforeInvalidDiscount);
   });
+  const stockBeforeAuditFailure = db.prepare('SELECT stock FROM products WHERE id=2').get().stock;
+  const salesBeforeAuditFailure = db.prepare('SELECT COUNT(*) c FROM sales').get().c;
+  db.exec("CREATE TRIGGER reject_sale_audit BEFORE INSERT ON audit_log WHEN NEW.action='sale.created' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;");
+  const failedAuditSale = await admin.json('/api/admin/pos', { items: [{ product_id: 2, quantity: 1 }], paid: 100, discount: 0 });
+  db.exec('DROP TRIGGER reject_sale_audit');
+  test('POS sale and stock roll back when audit recording fails', () => {
+    assert.equal(failedAuditSale.status, 400);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, stockBeforeAuditFailure);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM sales').get().c, salesBeforeAuditFailure);
+  });
   const beforeReturn = db.prepare('SELECT stock FROM products WHERE id=2').get().stock;
+  db.exec("CREATE TRIGGER reject_return_audit BEFORE INSERT ON audit_log WHEN NEW.action='sale.returned' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;");
+  const failedAuditReturn = await admin.post(`/admin/sales/${pos.json.id}/return`, { product_id: 2, quantity: 1, reason: 'اختبار فشل التدقيق', restock: '1' });
+  db.exec('DROP TRIGGER reject_return_audit');
+  test('sale return and restock roll back when audit recording fails', () => {
+    assert.equal(failedAuditReturn.status, 302);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, beforeReturn);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM sale_returns WHERE sale_id=?').get(pos.json.id).c, 0);
+  });
   const invalidReturn = await admin.post(`/admin/sales/${pos.json.id}/return`, { product_id: 2, quantity: 'Infinity', reason: 'اختبار قيمة غير صالحة', restock: '1' });
   test('returns reject non-finite quantities without restoring stock', () => {
     assert.equal(invalidReturn.status, 302);
@@ -261,6 +279,15 @@ async function run() {
 
   const p3 = db.prepare('SELECT * FROM products WHERE id=3').get();
   const supplierBefore = db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance;
+  db.exec("CREATE TRIGGER reject_purchase_audit BEFORE INSERT ON audit_log WHEN NEW.action='purchase.received' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;");
+  const failedAuditPurchase = await admin.post('/admin/purchases', { supplier_id: 1, reference: 'TEST-PUR-1', paid: 0, notes: 'test', 'items[0][product_id]': 3, 'items[0][quantity]': 5, 'items[0][unit_cost]': 15 });
+  db.exec('DROP TRIGGER reject_purchase_audit');
+  test('purchase stock and supplier balance roll back when audit recording fails', () => {
+    assert.equal(failedAuditPurchase.status, 302);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=3').get().stock, p3.stock);
+    assert.equal(db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance, supplierBefore);
+    assert.equal(db.prepare("SELECT COUNT(*) c FROM purchases WHERE reference='TEST-PUR-1'").get().c, 0);
+  });
   const invalidPurchase = await admin.post('/admin/purchases', { supplier_id: 1, reference: 'TEST-PUR-INVALID', paid: 0, notes: 'test', 'items[0][product_id]': 3, 'items[0][quantity]': 'Infinity', 'items[0][unit_cost]': 15 });
   test('purchases reject non-finite quantities without changing stock or supplier balance', () => {
     assert.equal(invalidPurchase.status, 302);
