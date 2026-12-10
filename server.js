@@ -599,8 +599,11 @@ app.get('/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
 });
 app.post('/api/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
   try {
-    const sale = commerce.createPosSale({ items:req.body.items, paid:req.body.paid, discount:req.body.discount, customerId:req.body.customer_id || null, cashierName:req.user.name });
-    auditRequest(req, 'sale.created', 'sale', sale.id, { total: sale.total, receiptNumber: sale.receipt_number });
+    const sale = commerce.createPosSale({
+      items:req.body.items, paid:req.body.paid, discount:req.body.discount,
+      customerId:req.body.customer_id || null, cashierName:req.user.name,
+      audit: created => auditRequest(req, 'sale.created', 'sale', created.id, { total: created.total, receiptNumber: created.receipt_number })
+    });
     res.status(201).json(sale);
   } catch (e) { res.status(e.status || 400).json({ error:e.message }); }
 });
@@ -617,8 +620,14 @@ app.get('/admin/sales/:id', requirePermission(PERMISSIONS.CASH), (req, res) => {
 });
 app.post('/admin/sales/:id/return', requirePermission(PERMISSIONS.CASH), (req, res) => {
   try {
-    const result = commerce.returnSale(Number(req.params.id),Number(req.body.product_id),Number(req.body.quantity),req.body.reason,req.body.restock==='1',req.user.name);
-    auditRequest(req, 'sale.returned', 'sale', req.params.id, { productId: Number(req.body.product_id), quantity: Number(req.body.quantity), amount: result.amount, restocked: req.body.restock==='1' });
+    commerce.returnSale(
+      Number(req.params.id), Number(req.body.product_id), Number(req.body.quantity),
+      req.body.reason, req.body.restock==='1', req.user.name,
+      result => auditRequest(req, 'sale.returned', 'sale', req.params.id, {
+        productId: Number(req.body.product_id), quantity: Number(req.body.quantity),
+        amount: result.amount, restocked: req.body.restock==='1'
+      })
+    );
     res.redirect('/admin/sales/'+req.params.id+'?returned=1');
   } catch (e) { res.redirect('/admin/sales/'+req.params.id+'?error='+encodeURIComponent(e.message)); }
 });
@@ -656,8 +665,13 @@ app.get('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (re
 app.post('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (req, res) => {
   try {
     const rows = Array.isArray(req.body.items) ? req.body.items : [];
-    const purchase = commerce.receivePurchase({ supplierId:Number(req.body.supplier_id),reference:String(req.body.reference||''),paid:Number(req.body.paid||0),notes:req.body.notes,items:rows });
-    auditRequest(req, 'purchase.received', 'purchase', purchase.id, { total: purchase.total, balance: purchase.balance, itemCount: rows.length });
+    commerce.receivePurchase({
+      supplierId:Number(req.body.supplier_id), reference:String(req.body.reference||''),
+      paid:Number(req.body.paid||0), notes:req.body.notes, items:rows,
+      audit: purchase => auditRequest(req, 'purchase.received', 'purchase', purchase.id, {
+        total: purchase.total, balance: purchase.balance, itemCount: rows.length
+      })
+    });
     res.redirect('/admin/purchases?received=1');
   } catch (e) { res.redirect('/admin/purchases?error='+encodeURIComponent(e.message)); }
 });
