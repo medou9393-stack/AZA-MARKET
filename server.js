@@ -155,6 +155,7 @@ app.use((req, res, next) => {
     permissions: (() => { try { return normalizePermissions(session.permissions); } catch (_) { return [...require('./staff-permissions').DEFAULT_STAFF_PERMISSIONS]; } })()
   } : null;
   res.locals.user = req.user;
+  res.locals.canPermission = permission => hasPermission(req.user, permission);
   res.locals.unreadNotifications = req.user ? db.prepare('SELECT COUNT(*) AS count FROM notifications WHERE user_id=? AND read=0').get(req.user.id).count : 0;
   res.locals.csrfToken = session.csrf_token;
   res.locals.categories = db.prepare('SELECT * FROM categories WHERE active=1 ORDER BY sort_order').all();
