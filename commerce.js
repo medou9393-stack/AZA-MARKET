@@ -241,7 +241,7 @@ function scanOrder(token) {
   return order;
 }
 
-function createPosSale({ items, paid, discount = 0, customerId = null, cashierName }) {
+function createPosSale({ items, paid, discount = 0, customerId = null, cashierName, audit = null }) {
   return transaction(() => {
     if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
     const combined = new Map();
@@ -287,11 +287,13 @@ function createPosSale({ items, paid, discount = 0, customerId = null, cashierNa
       db.prepare('UPDATE products SET stock=stock-?,updated_at=datetime(\'now\') WHERE id=?').run(qty, p.id);
       stockMovement(p.id, 'sale', -qty, 'sale', result.lastInsertRowid, 'بيع عبر نقطة البيع');
     });
-    return { id: result.lastInsertRowid, receipt_number: receipt, total, change: round(cash - total) };
+    const sale = { id: result.lastInsertRowid, receipt_number: receipt, total, change: round(cash - total) };
+    if (typeof audit === 'function') audit(sale);
+    return sale;
   });
 }
 
-function returnSale(saleId, productId, quantity, reason, restock, actorName) {
+function returnSale(saleId, productId, quantity, reason, restock, actorName, audit = null) {
   return transaction(() => {
     const sale = db.prepare('SELECT * FROM sales WHERE id=?').get(saleId);
     if (!sale) throw Object.assign(new Error('البيع غير موجود'), { status: 404 });
@@ -310,11 +312,13 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName) {
     const totalReturned = db.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM sale_returns WHERE sale_id=?').get(saleId).total;
     const status = totalReturned >= sale.total ? 'returned' : 'partial_return';
     db.prepare('UPDATE sales SET status=? WHERE id=?').run(status, saleId);
-    return { amount, status };
+    const result = { amount, status };
+    if (typeof audit === 'function') audit(result);
+    return result;
   });
 }
 
-function receivePurchase({ supplierId, reference, paid = 0, notes, items }) {
+function receivePurchase({ supplierId, reference, paid = 0, notes, items, audit = null }) {
   return transaction(() => {
     if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('أضف منتجاً واحداً على الأقل'), { status: 400 });
     const supplier = db.prepare('SELECT * FROM suppliers WHERE id=? AND active=1').get(supplierId);
@@ -341,7 +345,9 @@ function receivePurchase({ supplierId, reference, paid = 0, notes, items }) {
       stockMovement(p.id, 'purchase', qty, 'purchase', result.lastInsertRowid, 'استلام مشتريات');
     });
     db.prepare('UPDATE suppliers SET balance=balance+? WHERE id=?').run(round(total - cash), supplierId);
-    return { id: result.lastInsertRowid, total, balance: round(total - cash) };
+    const purchase = { id: result.lastInsertRowid, total, balance: round(total - cash) };
+    if (typeof audit === 'function') audit(purchase);
+    return purchase;
   });
 }
 
