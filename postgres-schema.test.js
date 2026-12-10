@@ -26,6 +26,12 @@ assert.match(cashSql, /idx_cash_one_open_session[\s\S]*?WHERE status='open'/i);
 assert.match(cashSql, /CREATE TABLE IF NOT EXISTS aza_app\.cash_movements/i);
 assert.doesNotMatch(cashSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
 
+const expensePaymentSql = fs.readFileSync(path.join(__dirname, 'supabase', 'migrations', '202612100001_expense_payment_method.sql'), 'utf8');
+assert.match(expensePaymentSql, /ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'unknown'/i);
+assert.match(expensePaymentSql, /'cash'.*'card'.*'bank'.*'other'.*'unknown'/i);
+assert.match(expensePaymentSql, /idx_expenses_payment_created/i);
+assert.doesNotMatch(expensePaymentSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
+
 console.log('PASS isolated PostgreSQL schema safeguards');
 
 const permissionSql = fs.readFileSync(path.join(__dirname, 'supabase', 'migrations', '202612090003_staff_permissions.sql'), 'utf8');
