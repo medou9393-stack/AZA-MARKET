@@ -10,6 +10,7 @@ const { createAuthService } = require('./auth-service');
 const { createSuppliersRepository } = require('./suppliers.repository');
 const { createPurchasesRepository } = require('./purchases.repository');
 const { createCashRegisterRepository } = require('./cash-register.repository');
+const { createExpensesRepository } = require('./expenses.repository');
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for PostgreSQL integration tests');
@@ -63,13 +64,6 @@ async function main() {
     assert.equal(saleDetail.returns.length, 1);
     await cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'in', amount: 5, reason: 'CI cash in', actorUserId: userId });
     await cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'out', amount: 3, reason: 'CI cash out', actorUserId: userId });
-    const openCash = await cashRegister.getOpenSession();
-    assert.equal(Number(openCash.expected_cash), 102, 'expected cash includes opening float, net cash sales and manual movements');
-    assert.equal((await cashRegister.listMovements(cashSession.id)).length, 2);
-    const closedCash = await cashRegister.closeSession({ sessionId: cashSession.id, countedCash: 101, actorUserId: userId });
-    assert.equal(Number(closedCash.expected_cash), 102);
-    assert.equal(Number(closedCash.variance), -1);
-    await assert.rejects(() => cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'in', amount: 1, reason: 'closed shift', actorUserId: userId }), error => error.status === 409);
 
     const charge = await accounts.recordCharge(userId, { amount: 50, actorUserId: userId });
     assert.equal(Number(charge.balance), 50);
@@ -83,6 +77,8 @@ async function main() {
     const purchases = createPurchasesRepository(database);
     const supplier = await suppliers.createSupplier({ name: 'CI supplier ' + Date.now() });
     supplierId = Number(supplier.id);
+    await database.query('UPDATE aza_app.suppliers SET balance=1 WHERE id=$1', [supplierId]);
+    await suppliers.recordPayment(supplierId, { amount: 1, method: 'cash', note: 'CI opening cash test', actorUserId: userId });
     const draft = await purchases.createPurchase({
       supplierId, reference: purchaseReference, status: 'draft',
       items: [{ productId, quantity: 2, unitCost: 4 }], actorUserId: userId
@@ -120,13 +116,30 @@ async function main() {
     const supplierAfterPaidPurchase = await suppliers.getSupplier(supplierId);
     assert.equal(Number(supplierAfterPaidPurchase.balance), 18, 'receiving a partly paid purchase adds only the unpaid amount to supplier balance');
     const purchasePayments = await suppliers.listPayments(supplierId);
-    assert.equal(purchasePayments.length, 1);
-    assert.equal(Number(purchasePayments[0].amount), 2, 'the amount paid on receipt is recorded in the supplier payment ledger');
+    assert.equal(purchasePayments.length, 2);
+    assert.ok(purchasePayments.some(row => Number(row.amount) === 2), 'the amount paid on receipt is recorded in the supplier payment ledger');
     const supplierPayment = await suppliers.recordPayment(supplierId, {
       amount: 3, method: 'cash', note: 'CI supplier settlement', actorUserId: userId
     });
     assert.equal(Number(supplierPayment.balance), 15);
-    assert.equal((await suppliers.listPayments(supplierId)).length, 2, 'manual supplier payments are retained in the payment ledger');
+    assert.equal((await suppliers.listPayments(supplierId)).length, 3, 'manual supplier payments are retained in the payment ledger');
+
+    const expenses = createExpensesRepository(database);
+    await expenses.createExpense({ title: 'CI cash expense', amount: 4, paymentMethod: 'cash', actorUserId: userId });
+    await expenses.createExpense({ title: 'CI bank expense', amount: 8, paymentMethod: 'bank', actorUserId: userId });
+
+    const openCash = await cashRegister.getOpenSession();
+    assert.equal(Number(openCash.cash_sales), 22);
+    assert.equal(Number(openCash.cash_refunds), 22);
+    assert.equal(Number(openCash.cash_customer_payments), 20);
+    assert.equal(Number(openCash.cash_supplier_payments), 6, 'includes cash purchase payment and supplier settlements once');
+    assert.equal(Number(openCash.cash_expenses), 4, 'bank-paid expenses must not reduce the cash drawer');
+    assert.equal(Number(openCash.expected_cash), 112, 'cash reconciliation includes cash collections, supplier payments, expenses and manual movements');
+    assert.equal((await cashRegister.listMovements(cashSession.id)).length, 2);
+    const closedCash = await cashRegister.closeSession({ sessionId: cashSession.id, countedCash: 111, actorUserId: userId });
+    assert.equal(Number(closedCash.expected_cash), 112);
+    assert.equal(Number(closedCash.variance), -1);
+    await assert.rejects(() => cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'in', amount: 1, reason: 'closed shift', actorUserId: userId }), error => error.status === 409);
 
     const users = createUsersRepository(database);
     const auth = createAuthService({ users });
