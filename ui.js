@@ -171,16 +171,9 @@ async function run() {
   await admin.fill('input[name=selling_price]', '3');
   await admin.fill('input[name=stock]', '5');
   await admin.fill('input[name=low_stock_threshold]', '1');
-  // Forward this test upload through Playwright's API request layer with an
-  // explicit same-origin header; Chromium may otherwise emit Origin: null.
-  // The application middleware remains strict and unchanged.
-  await admin.route('**/admin/products', async route => {
-    if (route.request().method() !== 'POST') return route.continue();
-    const headers = await route.request().allHeaders();
-    // Override only the Origin header; continue preserves Chromium's original
-    // multipart stream and file bytes without reconstructing the request body.
-    return route.continue({ headers: { ...headers, Origin: BASE } });
-  });
+  // Submit the native browser form so Chromium preserves the multipart
+  // file stream. The test-only origin guard handles Chromium's null Origin
+  // together with Sec-Fetch-Site: same-origin; production remains strict.
   await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'hero-groceries.jpg'));
   await admin.locator('.admin-form button[type=submit]').click();
   await admin.waitForLoadState('networkidle');
