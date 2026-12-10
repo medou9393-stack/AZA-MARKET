@@ -14,10 +14,10 @@ function periodRange(period, anchor) {
 function financialSummary(where = '', params = []) {
   const sales = db.prepare(`SELECT COALESCE(SUM(s.total),0) AS revenue, COALESCE(SUM(s.cost_total),0) AS cogs,
     COUNT(*) AS count FROM sales s WHERE 1=1 ${where}`).get(...params);
-  const returnWhere = where.replace(/s\.created_at/g, 'r.created_at');
+  const returnWhere = where.replaceAll('s.created_at', 'r.created_at');
   const returns = db.prepare(`SELECT COALESCE(SUM(r.amount),0) AS revenue, COALESCE(SUM(r.cost_amount),0) AS cogs
     FROM sale_returns r WHERE 1=1 ${returnWhere}`).get(...params);
-  const expenseWhere = where.replace(/s\.created_at/g, 'e.expense_date').replace(/s\.status\s*!=\s*'returned'/g, '1=1');
+  const expenseWhere = where.replaceAll('s.created_at', 'e.expense_date').replace(/s\.status\s*!=\s*'returned'/g, '1=1');
   const expenses = db.prepare(`SELECT COALESCE(SUM(e.amount),0) AS total FROM expenses e WHERE 1=1 ${expenseWhere}`).get(...params);
   const netRevenue = sales.revenue - returns.revenue;
   const netCogs = sales.cogs - returns.cogs;
