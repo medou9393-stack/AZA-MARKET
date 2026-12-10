@@ -1,0 +1,52 @@
+<%- include('admin-header') %>
+<% if(error){ %><div class="alert alert-danger"><%= error %></div><% } %>
+<% if(query.created){ %><div class="alert alert-success">تم إنشاء حساب الموظف بنجاح.</div><% } %>
+<% if(query.updated){ %><div class="alert alert-success">تم تحديث بيانات وصلاحيات الموظف.</div><% } %>
+<% if(query.deactivated){ %><div class="alert alert-success">تم تعطيل حساب الموظف وإلغاء جلساته.</div><% } %>
+<div class="admin-panel">
+  <div class="admin-panel-head"><h2>إضافة موظف جديد</h2><span class="muted small">المدير وحده يقدر ينشئ حسابات الموظفين</span></div>
+  <form method="post" action="/admin/staff" class="form-grid">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label class="field"><span>الاسم الكامل</span><input name="name" required minlength="2" maxlength="120" autocomplete="name"></label>
+    <label class="field"><span>البريد الإلكتروني</span><input type="email" name="email" required maxlength="254" autocomplete="email"></label>
+    <label class="field"><span>رقم الهاتف</span><input name="phone" required minlength="8" maxlength="32" autocomplete="tel"></label>
+    <label class="field"><span>كلمة المرور المؤقتة (12 حرفاً على الأقل)</span><input type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+    <fieldset class="field full"><legend>الصلاحيات الممنوحة</legend><div class="check-grid">
+      <% allPermissions.forEach(permission=>{ %><label class="check-row"><input type="checkbox" name="permissions" value="<%= permission %>" <%= ['pos','cash'].includes(permission)?'checked':'' %>><span><%= permissionLabels[permission] %></span></label><% }) %>
+    </div></fieldset>
+    <div class="field full"><button class="btn btn-primary" type="submit">إنشاء حساب الموظف</button></div>
+  </form>
+</div>
+<div class="admin-panel">
+  <div class="admin-panel-head"><h2>حسابات فريق المتجر</h2><span class="muted small"><%= staff.length %> حساب</span></div>
+  <div class="table-wrap"><table><thead><tr><th>الموظف</th><th>البريد الإلكتروني</th><th>الحالة</th><th>الصلاحيات</th><th>الإجراء</th></tr></thead><tbody>
+  <% if(!staff.length){ %><tr><td colspan="5" class="text-center muted">لا توجد حسابات فريق بعد.</td></tr><% } %>
+  <% staff.forEach(person=>{ %><tr>
+    <td><b><%= person.name %></b><small class="muted"><%= person.phone %></small></td>
+    <td dir="ltr"><%= person.email %></td>
+    <td><span class="badge <%= person.active?'success':'danger' %>"><%= person.active?'نشط':'معطل' %></span><small class="muted"><%= person.role==='admin'?'مدير النظام':'موظف' %></small></td>
+    <td><%= person.role==='admin'?'كل الصلاحيات':person.permissions.map(p=>permissionLabels[p]||p).join('، ')||'بدون صلاحيات' %></td>
+    <td>
+      <% if(person.role==='staff'){ %>
+      <details><summary class="btn btn-outline btn-sm">تعديل الصلاحيات</summary>
+        <form method="post" action="/admin/staff/<%= person.id %>" class="staff-edit-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <label class="field"><span>الاسم</span><input name="name" value="<%= person.name %>" required minlength="2" maxlength="120"></label>
+          <label class="field"><span>الهاتف</span><input name="phone" value="<%= person.phone %>" required minlength="8" maxlength="32"></label>
+          <label class="field"><span>كلمة مرور جديدة (اختياري)</span><input type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password"></label>
+          <fieldset class="field"><legend>الصلاحيات</legend><div class="check-grid">
+            <% allPermissions.forEach(permission=>{ %><label class="check-row"><input type="checkbox" name="permissions" value="<%= permission %>" <%= person.permissions.includes(permission)?'checked':'' %>><span><%= permissionLabels[permission] %></span></label><% }) %>
+          </div></fieldset>
+          <label class="check-row"><input type="checkbox" name="active" value="1" <%= person.active?'checked':'' %>><span>الحساب نشط</span></label>
+          <button class="btn btn-primary" type="submit">حفظ التغييرات</button>
+        </form>
+        <form method="post" action="/admin/staff/<%= person.id %>/deactivate" onsubmit="return confirm('هل تريد تعطيل هذا الحساب وإلغاء جلساته؟')">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger btn-sm" type="submit">تعطيل الحساب</button>
+        </form>
+      </details>
+      <% } else { %><span class="muted small">حساب محمي</span><% } %>
+    </td>
+  </tr><% }) %>
+  </tbody></table></div>
+</div>
+<%- include('admin-footer') %>
