@@ -92,6 +92,19 @@ async function run() {
     assert.equal(expensePost.status, 302, 'admin can create an expense');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='expense.created'").get().count, 1, 'expense is recorded in audit log');
 
+    const pickingOrderId = db.prepare(`INSERT INTO orders (order_number,customer_name,phone,fulfillment,status,products_subtotal,total,quoted_total)
+      VALUES ('PICK-AUDIT-TEST','زبون اختبار','0600000000','pickup','CONFIRMED',10,10,10)`).run().lastInsertRowid;
+    const pickingItemId = db.prepare(`INSERT INTO order_items (order_id,product_id,name_snapshot,unit_snapshot,price_snapshot,cost_snapshot,quantity_ordered)
+      VALUES (?,?, 'منتج اختبار','piece',10,4,1)`).run(pickingOrderId, productId).lastInsertRowid;
+    const pickingPost = await fetch(base + '/admin/picking/' + pickingOrderId, {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/json', 'x-csrf-token': sessions.get('admin').csrf },
+      body: JSON.stringify({ rows: [{ id: pickingItemId, actual: 1, missing_reason: '' }] }),
+      redirect: 'manual'
+    });
+    assert.equal(pickingPost.status, 302, 'admin can update order picking');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='order.picking_updated' AND entity_id=?").get(String(pickingOrderId)).count, 1, 'order picking update is recorded in audit log');
+
     const deniedPost = await fetch(base + '/admin/products/1/stock', {
       method: 'POST',
       headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
