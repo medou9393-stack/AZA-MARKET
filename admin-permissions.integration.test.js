@@ -268,6 +268,29 @@ async function run() {
     assert.equal(zeroStockProduct.stock, 0, 'zero-stock product starts with no inventory');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?").get(zeroStockProduct.id).count, 0, 'zero-stock product creates no stock movement');
 
+    const adminInitialStockPost = await fetch(base + '/admin/products', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        _csrf: sessions.get('admin').csrf,
+        sku: 'ADMIN-INITIAL-STOCK-OK',
+        name_ar: 'منتج برصيد افتتاحي',
+        purchase_price: '2',
+        selling_price: '5',
+        stock: '4',
+        unit: 'piece',
+        low_stock_threshold: '1',
+        active: '1'
+      }),
+      redirect: 'manual'
+    });
+    assert.equal(adminInitialStockPost.status, 302, 'admin can create a product with initial stock');
+    const adminInitialStockProduct = db.prepare("SELECT id,stock FROM products WHERE sku='ADMIN-INITIAL-STOCK-OK'").get();
+    assert.ok(adminInitialStockProduct, 'admin initial-stock product is created');
+    assert.equal(adminInitialStockProduct.stock, 4, 'admin initial-stock quantity is saved');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=? AND type='adjustment'").get(adminInitialStockProduct.id).count, 1, 'initial stock creates one movement');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='product.created' AND entity_id=?").get(String(adminInitialStockProduct.id)).count, 1, 'product creation is audited');
+
     const productCountBeforeDeniedInitialStock = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
     const movementCountBeforeDeniedInitialStock = db.prepare('SELECT COUNT(*) AS count FROM stock_movements').get().count;
     const deniedInitialStockProductPost = await fetch(base + '/admin/products', {
