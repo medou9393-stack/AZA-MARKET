@@ -183,7 +183,11 @@ async function run() {
   await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'hero-groceries.jpg'));
   await admin.locator('.admin-form button[type=submit]').click();
   await admin.waitForLoadState('networkidle');
-  assert.match(admin.url(), /\/admin\/products\?created=1$/, (await admin.locator('body').innerText()).slice(-600));
+  const uploadResultBody = await admin.locator('body').innerText();
+  if (!/\/admin\/products\?created=1$/.test(admin.url())) {
+    console.error('PRODUCT UPLOAD RESPONSE:', JSON.stringify({ url: admin.url(), body: uploadResultBody }));
+  }
+  assert.match(admin.url(), /\/admin\/products\?created=1$/, uploadResultBody);
   const uploaded = db.prepare('SELECT * FROM products WHERE sku=?').get(sku);
   assert.ok(uploaded.image.startsWith('/uploads/'));
   assert.ok(fs.existsSync(path.join(RUNTIME, 'uploads', path.basename(uploaded.image))));
