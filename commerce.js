@@ -216,10 +216,12 @@ function finalizeOrder(orderId, actorName, viaQr = false) {
       stockMovement(item.product_id, 'sale', -item.quantity_actual, 'order', orderId, 'خصم بعد إتمام البيع');
     }
     const receipt = uniqueRef('REC');
+    const paymentMethod = ['cash','card','bank','other'].includes(String(order.payment_method||'cash').toLowerCase())
+      ? String(order.payment_method||'cash').toLowerCase() : 'unknown';
     const result = db.prepare(`INSERT INTO sales
       (receipt_number,order_id,customer_id,subtotal,delivery_fee,total,paid,cost_total,gross_profit,payment_method)
-      VALUES (?,?,?,?,?,?,?,?,?, 'cash')`).run(receipt, orderId, order.user_id, order.products_subtotal,
-      order.delivery_fee, order.total, order.total, round(costTotal), round(order.products_subtotal - costTotal));
+      VALUES (?,?,?,?,?,?,?,?,?, ?)`).run(receipt, orderId, order.user_id, order.products_subtotal,
+      order.delivery_fee, order.total, order.total, round(costTotal), round(order.products_subtotal - costTotal), paymentMethod);
     const insertSaleItem = db.prepare(`INSERT INTO sale_items
       (sale_id,product_id,name_snapshot,unit_snapshot,quantity,unit_price,unit_cost,line_total,line_cost)
       VALUES (?,?,?,?,?,?,?,?,?)`);
