@@ -137,6 +137,8 @@ async function main() {
   assert.equal(received.items.length, 2, 'duplicate product lines are combined');
   assert.equal(db.state.products[0].stock, 13);
   assert.equal(db.state.products[1].stock, 6);
+  assert.equal(db.state.products[0].purchase_price, 7.77, 'new receipts use weighted average cost instead of replacing historical inventory cost');
+  assert.equal(db.state.products[1].purchase_price, 4.67, 'weighted average cost is calculated independently per product');
   assert.equal(db.state.products[0].reserved, 2, 'receiving stock does not change reservations');
   assert.equal(db.state.movements.length, 2);
   assert.equal(db.state.movements[0].type, 'purchase');
