@@ -543,6 +543,7 @@ app.post('/admin/picking/:id', requirePermission(PERMISSIONS.ORDERS), (req, res)
   try {
     const rows = (Array.isArray(req.body.rows) ? req.body.rows : []).map(r => ({ id:r.id, actual:r.actual, missing_reason:r.missing_reason }));
     commerce.updatePicking(Number(req.params.id), rows, req.user.name);
+    auditRequest(req, 'order.picking_updated', 'order', req.params.id, { reviewedItems: rows.length });
     res.redirect('/admin/picking/'+req.params.id+'?saved=1');
   } catch (e) { res.redirect('/admin/picking/'+req.params.id+'?error='+encodeURIComponent(e.message)); }
 });
