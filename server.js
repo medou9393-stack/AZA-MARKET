@@ -458,6 +458,9 @@ app.post('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANA
     const old = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
     if (!old) return res.status(404).send('المنتج غير موجود');
     const f = productFields(req); validateProduct(f);
+    if (f.stock !== old.stock && !hasPermission(req.user, PERMISSIONS.INVENTORY_ADJUST)) {
+      return res.status(403).render('error', { title: 'غير مسموح', message: 'تحتاج إلى صلاحية تعديل المخزون لتغيير كمية المنتج.' });
+    }
     if (f.stock < old.reserved) throw Object.assign(new Error('لا يمكن أن يكون المخزون أقل من الكمية المحجوزة'), { status: 400 });
     const image = req.file ? await saveImage(req.file) : old.image;
     db.prepare(`UPDATE products SET sku=?,barcode=?,name_ar=?,name_fr=?,description=?,category_id=?,image=?,purchase_price=?,selling_price=?,stock=?,unit=?,low_stock_threshold=?,expiry_date=?,active=?,updated_at=datetime('now') WHERE id=?`)
