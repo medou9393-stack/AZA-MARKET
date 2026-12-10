@@ -1,0 +1,28 @@
+<%- include('admin-header') %>
+<% if(query.error){ %><div class="alert alert-danger"><%= query.error %></div><% } %>
+<% if(query.opened){ %><div class="alert alert-success">تم فتح وردية الصندوق.</div><% } %>
+<% if(query.closed){ %><div class="alert alert-success">تم إغلاق الوردية وحفظ المطابقة.</div><% } %>
+<% if(query.movement){ %><div class="alert alert-success">تم تسجيل حركة الصندوق.</div><% } %>
+<% if(!session){ %>
+<div class="admin-panel" style="max-width:560px"><div class="admin-panel-head"><h2>فتح وردية جديدة</h2></div><p class="muted small">سجل مبلغ البداية الموجود فعلياً في الصندوق قبل بدء البيع.</p><form method="post" action="/admin/cash/open"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><div class="form-group"><label>رصيد البداية (د.م.)</label><input name="opening_cash" type="number" min="0" step="0.01" value="0" required></div><button class="btn btn-primary" type="submit">فتح الصندوق</button></form></div>
+<% } else { %>
+<div class="admin-toolbar"><div><span class="badge paid">وردية مفتوحة #<%= session.id %></span><span class="small muted">بدأت: <%= datetime(session.opened_at) %></span></div></div>
+<div class="admin-grid equal">
+<div class="admin-panel"><div class="admin-panel-head"><h2>مطابقة الصندوق الحالية</h2></div>
+<div class="data-list">
+<div class="data-row"><span>رصيد البداية</span><b><%= mad(session.opening_cash) %></b></div>
+<div class="data-row"><span>مبيعات نقدية</span><b><%= mad(session.cash_sales) %></b></div>
+<div class="data-row"><span>مرتجعات نقدية</span><b><%= mad(session.cash_refunds) %></b></div>
+<div class="data-row"><span>تحصيلات الزبائن</span><b><%= mad(session.customer_payments) %></b></div>
+<div class="data-row"><span>أداءات الموردين</span><b><%= mad(session.supplier_payments) %></b></div>
+<div class="data-row"><span>مصاريف نقدية</span><b><%= mad(session.cash_expenses) %></b></div>
+<div class="data-row"><span>إيداعات يدوية</span><b><%= mad(session.cash_in) %></b></div>
+<div class="data-row"><span>سحوبات يدوية</span><b><%= mad(session.cash_out) %></b></div>
+<div class="data-row total"><span>النقدية المتوقعة</span><b class="green"><%= mad(session.expected_cash) %></b></div>
+</div></div>
+<div class="admin-panel"><div class="admin-panel-head"><h2>تسجيل حركة يدوية</h2></div><form method="post" action="/admin/cash/movement"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="session_id" value="<%= session.id %>"><div class="form-row"><div class="form-group"><label>نوع الحركة</label><select name="direction"><option value="in">إيداع للصندوق</option><option value="out">سحب من الصندوق</option></select></div><div class="form-group"><label>المبلغ (د.م.)</label><input name="amount" type="number" min="0.01" step="0.01" required></div></div><div class="form-group"><label>السبب</label><input name="reason" minlength="2" maxlength="240" required></div><button class="btn btn-outline" type="submit">تسجيل الحركة</button></form>
+<hr><div class="admin-panel-head"><h2>إغلاق الوردية</h2></div><p class="small muted">عدّ النقود الموجودة فعلياً، ثم أدخل المبلغ للمقارنة مع المتوقع.</p><form method="post" action="/admin/cash/close"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="session_id" value="<%= session.id %>"><div class="form-group"><label>النقدية المعدودة (د.م.)</label><input name="counted_cash" type="number" min="0" step="0.01" required></div><button class="btn btn-danger" type="submit" onclick="return confirm('تأكيد إغلاق وردية الصندوق؟')">إغلاق الوردية</button></form></div></div>
+<div class="admin-panel mt-3"><div class="admin-panel-head"><h2>آخر الحركات اليدوية</h2></div><div class="table-wrap"><table><thead><tr><th>النوع</th><th>المبلغ</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody><% if(!movements.length){ %><tr><td colspan="4" class="muted text-center">لا توجد حركات يدوية</td></tr><% } %><% movements.forEach(m=>{ %><tr><td><%= m.direction==='in'?'إيداع':'سحب' %></td><td class="price"><%= mad(m.amount) %></td><td><%= m.reason %></td><td class="small muted"><%= datetime(m.created_at) %></td></tr><% }) %></tbody></table></div></div>
+<% } %>
+<div class="admin-panel mt-3"><div class="admin-panel-head"><h2>سجل الورديات السابقة</h2></div><div class="table-wrap"><table><thead><tr><th>الوردية</th><th>البداية</th><th>الإغلاق</th><th>المتوقع</th><th>المعدود</th><th>الفرق</th><th>الحالة</th></tr></thead><tbody><% if(!recent.length){ %><tr><td colspan="7" class="muted text-center">لا توجد ورديات سابقة</td></tr><% } %><% recent.forEach(s=>{ %><tr><td>#<%= s.id %></td><td><%= datetime(s.opened_at) %></td><td><%= s.closed_at?datetime(s.closed_at):'—' %></td><td><%= s.expected_cash==null?'—':mad(s.expected_cash) %></td><td><%= s.closing_cash==null?'—':mad(s.closing_cash) %></td><td><%= s.variance==null?'—':mad(s.variance) %></td><td><%= s.status==='open'?'مفتوحة':'مغلقة' %></td></tr><% }) %></tbody></table></div></div>
+<%- include('admin-footer') %>
