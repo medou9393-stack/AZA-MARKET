@@ -15,8 +15,6 @@ const DB_PATH = path.join(RUNTIME, 'test.db');
 process.env.DB_PATH = DB_PATH;
 process.env.DATA_DIR = RUNTIME;
 process.env.UPLOAD_DIR = path.join(RUNTIME, 'uploads');
-const { deliveryFee } = require('./commerce');
-const reports = require('./reports');
 const PORT = 3100;
 const BASE = `http://127.0.0.1:${PORT}`;
 let server;
@@ -80,6 +78,10 @@ function waitForServer() {
 async function run() {
   fs.rmSync(RUNTIME, { recursive: true, force: true });
   fs.mkdirSync(RUNTIME, { recursive: true });
+  // Load modules backed by the shared SQLite singleton only after recreating the test DB directory.
+  // Loading them before cleanup leaves an open handle to an unlinked database file.
+  const { deliveryFee } = require('./commerce');
+  const reports = require('./reports');
   const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'test-only-secret', NODE_ENV: 'test',
     ADMIN_PASSWORD: 'test-admin-password-123', CUSTOMER_PASSWORD: 'test-customer-password-123', STAFF_PASSWORD: 'test-staff-password-123' };
   const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
