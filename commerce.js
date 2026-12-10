@@ -347,11 +347,23 @@ function receivePurchase({ supplierId, reference, paid = 0, paidMethod = 'cash',
     const result = db.prepare(`INSERT INTO purchases (supplier_id,reference,total,paid,notes) VALUES (?,?,?,?,?)`)
       .run(supplierId, reference || uniqueRef('PUR'), total, cash, String(notes || '').slice(0, 500));
     const insert = db.prepare('INSERT INTO purchase_items (purchase_id,product_id,quantity,unit_cost,total) VALUES (?,?,?,?,?)');
+    const receivedByProduct = new Map();
     lines.forEach(({ p, qty, cost }) => {
       insert.run(result.lastInsertRowid, p.id, qty, cost, round(qty * cost));
-      db.prepare('UPDATE products SET stock=stock+?,purchase_price=?,updated_at=datetime(\'now\') WHERE id=?').run(qty, cost, p.id);
-      stockMovement(p.id, 'purchase', qty, 'purchase', result.lastInsertRowid, 'استلام مشتريات');
+      const aggregate = receivedByProduct.get(p.id) || { product: p, quantity: 0, totalCost: 0 };
+      aggregate.quantity = round(aggregate.quantity + qty);
+      aggregate.totalCost = round(aggregate.totalCost + qty * cost);
+      receivedByProduct.set(p.id, aggregate);
     });
+    for (const { product, quantity, totalCost } of receivedByProduct.values()) {
+      const previousStock = Number(product.stock);
+      const nextStock = round(previousStock + quantity);
+      const previousValue = previousStock * Number(product.purchase_price || 0);
+      const nextAverageCost = nextStock > 0 ? round((previousValue + totalCost) / nextStock) : 0;
+      db.prepare('UPDATE products SET stock=?,purchase_price=?,updated_at=datetime(\'now\') WHERE id=?')
+        .run(nextStock, nextAverageCost, product.id);
+      stockMovement(product.id, 'purchase', quantity, 'purchase', result.lastInsertRowid, 'استلام مشتريات');
+    }
     db.prepare('UPDATE suppliers SET balance=balance+? WHERE id=?').run(round(total - cash), supplierId);
     if (cash > 0) db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplierId,cash,paymentMethod,'أداء عند استلام المشتريات: '+String(reference||'').slice(0,100));
     const purchase = { id: result.lastInsertRowid, total, balance: round(total - cash) };
