@@ -285,9 +285,8 @@ function backup(filename) {
 
 function dailyBackupIfNeeded() {
   const stamp = new Date().toISOString().slice(0, 10);
-  if (!fs.readdirSync(BACKUP_DIR).some(name => name.includes(stamp))) {
-    backup(`daily-${stamp}.db`).catch(error => console.error('Backup failed:', error.message));
-  }
+  if (fs.readdirSync(BACKUP_DIR).some(name => name.includes(stamp))) return Promise.resolve(null);
+  return backup(`daily-${stamp}.db`);
 }
 
 module.exports = { db, transaction, backup, dailyBackupIfNeeded, DB_PATH, DATA_DIR, UPLOAD_DIR, BACKUP_DIR, ROOT };
