@@ -60,7 +60,7 @@ function createPurchasesRepository(database) {
 
       const ids = items.map(item => item.productId);
       const products = await tx.many(
-        'SELECT id,stock,reserved,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        'SELECT id,stock,reserved,purchase_price,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
         [ids]
       );
       const byId = new Map(products.map(product => [Number(product.id), product]));
@@ -90,9 +90,11 @@ function createPurchasesRepository(database) {
           const product = byId.get(item.productId);
           const stock = round(Number(product.stock) + item.quantity, 3);
           const reserved = Number(product.reserved);
+          const previousValue = Number(product.stock) * Number(product.purchase_price || 0);
+          const averageCost = stock > 0 ? round((previousValue + item.quantity * item.unitCost) / stock) : 0;
           await tx.query(
             'UPDATE aza_app.products SET stock=$1,purchase_price=$2,updated_at=NOW() WHERE id=$3',
-            [stock, item.unitCost, item.productId]
+            [stock, averageCost, item.productId]
           );
           await tx.query(
             "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'purchase',$2,$3,$4,'purchase',$5,$6)",
@@ -144,7 +146,7 @@ function createPurchasesRepository(database) {
       if (!supplier || supplier.active !== true) throw fail('Supplier is unavailable', 404);
       const ids = items.map(item => item.productId);
       const products = await tx.many(
-        'SELECT id,stock,reserved,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        'SELECT id,stock,reserved,purchase_price,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
         [ids]
       );
       const byId = new Map(products.map(product => [Number(product.id), product]));
@@ -201,7 +203,7 @@ function createPurchasesRepository(database) {
       if (!items.length) throw fail('Draft purchase has no items', 409);
       const ids = items.map(item => Number(item.product_id));
       const products = await tx.many(
-        'SELECT id,stock,reserved,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        'SELECT id,stock,reserved,purchase_price,active FROM aza_app.products WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
         [ids]
       );
       const byId = new Map(products.map(product => [Number(product.id), product]));
@@ -217,9 +219,11 @@ function createPurchasesRepository(database) {
         const product = byId.get(productId);
         const quantity = Number(item.quantity);
         const stock = round(Number(product.stock) + quantity, 3);
+        const previousValue = Number(product.stock) * Number(product.purchase_price || 0);
+        const averageCost = stock > 0 ? round((previousValue + quantity * Number(item.unit_cost)) / stock) : 0;
         await tx.query(
           'UPDATE aza_app.products SET stock=$1,purchase_price=$2,updated_at=NOW() WHERE id=$3',
-          [stock, Number(item.unit_cost), productId]
+          [stock, averageCost, productId]
         );
         await tx.query(
           "INSERT INTO aza_app.stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,reference_id,note) VALUES ($1,'purchase',$2,$3,$4,'purchase',$5,$6)",
