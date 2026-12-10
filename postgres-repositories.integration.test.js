@@ -107,7 +107,7 @@ async function main() {
     await assert.rejects(() => purchases.receiveDraft(draft.id, userId), error => error.status === 409);
     purchaseInventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
     assert.equal(Number(purchaseInventory.stock), 13, 'a second receipt must not add stock twice');
-    assert.equal((await suppliers.listPayments(supplierId)).length, 0);
+    assert.equal((await suppliers.listPayments(supplierId)).length, 1, 'only the separately recorded cash settlement exists before the paid purchase');
     const paidPurchase = await purchases.createPurchase({
       supplierId, reference: paidPurchaseReference, status: 'received', paid: 2,
       paymentMethod: 'cash', items: [{ productId, quantity: 1, unitCost: 5 }], actorUserId: userId
