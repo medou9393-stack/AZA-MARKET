@@ -65,7 +65,10 @@ async function main() {
     assert.match(output, /Received SIGTERM; shutting down AZA MARKET gracefully\./);
     assert.match(output, /SQLite database closed\./);
     assert.match(output, /HTTP server closed\./);
-    console.log('PASS graceful SIGTERM shutdown closes HTTP server and SQLite database');
+    const backupPath = path.join(runtime, 'backups', \`daily-\${new Date().toISOString().slice(0, 10)}.db\`);
+    assert.ok(fs.existsSync(backupPath), 'startup daily backup should finish before SQLite closes');
+    assert.ok(fs.statSync(backupPath).size > 0, 'startup daily backup should not be empty');
+    console.log('PASS graceful SIGTERM shutdown completes the daily backup and closes HTTP server and SQLite');
   } finally {
     if (child.exitCode === null) {
       child.kill('SIGKILL');
