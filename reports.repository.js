@@ -37,8 +37,8 @@ function createReportsRepository(database) {
       `SELECT COALESCE(SUM(r.amount),0) AS returns,
         COALESCE(SUM(CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END),0) AS returned_cost
        FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
-       WHERE ($1::date IS NULL OR s.created_at >= $1::date)
-         AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))`,
+       WHERE ($1::date IS NULL OR r.created_at >= $1::date)
+         AND ($2::date IS NULL OR r.created_at < ($2::date + INTERVAL '1 day'))`,
       [from, to]
     );
     const expenses = await database.one(
@@ -71,8 +71,8 @@ function createReportsRepository(database) {
          UNION ALL
          SELECT r.created_at::date, -r.amount, -(r.amount-CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END)
          FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
-         WHERE ($1::date IS NULL OR s.created_at >= $1::date)
-           AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
+         WHERE ($1::date IS NULL OR r.created_at >= $1::date)
+           AND ($2::date IS NULL OR r.created_at < ($2::date + INTERVAL '1 day'))
        )
        SELECT day, SUM(revenue) AS revenue, SUM(profit) AS gross_profit
        FROM movements GROUP BY day ORDER BY day`,
@@ -123,8 +123,8 @@ function createReportsRepository(database) {
          UNION ALL
          SELECT r.product_id, -SUM(r.quantity), -SUM(r.amount), -SUM(CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END)
          FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
-         WHERE ($1::date IS NULL OR s.created_at >= $1::date)
-           AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
+         WHERE ($1::date IS NULL OR r.created_at >= $1::date)
+           AND ($2::date IS NULL OR r.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY r.product_id
        ), net AS (
          SELECT product_id,SUM(quantity) AS quantity,SUM(revenue) AS revenue,SUM(cost) AS cost
