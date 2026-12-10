@@ -36,6 +36,7 @@ async function run() {
     const inventoryId = makeUser('موظف المخزون', 'inventory-permissions@example.test', 'staff', ['inventory.read']);
     const limitedId = makeUser('موظف محدود', 'limited-permissions@example.test', 'staff', []);
     const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
+    const productId = db.prepare(\`INSERT INTO products (sku,name_ar,purchase_price,selling_price,stock,unit) VALUES ('AUDIT-TEST','منتج اختبار',4,10,5,'piece')\`).run().lastInsertRowid;
 
     server = app.listen(0, '127.0.0.1');
     await new Promise((resolve, reject) => {
@@ -72,6 +73,23 @@ async function run() {
     assert.equal((await getAs('admin', '/admin/audit')).status, 200, 'admin can read audit log');
     assert.equal((await getAs('pos', '/admin/audit')).status, 403, 'staff cannot read audit log');
     assert.equal((await getAs('customer', '/admin/audit')).status, 403, 'customer cannot read audit log');
+
+    const posSale = await fetch(base + '/api/admin/pos', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/json', 'x-csrf-token': sessions.get('admin').csrf },
+      body: JSON.stringify({ items: [{ product_id: productId, quantity: 1 }], paid: 10 })
+    });
+    assert.equal(posSale.status, 201, 'admin can complete POS sale');
+    const saleData = await posSale.json();
+    assert.equal(db.prepare(\"SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.created' AND entity_id=?\").get(String(saleData.id)).count, 1, 'POS sale is recorded in audit log');
+
+    const expensePost = await fetch(base + '/admin/expenses', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, title: 'مصاريف اختبار', amount: '15', category: 'other' })
+    });
+    assert.equal(expensePost.status, 302, 'admin can create an expense');
+    assert.equal(db.prepare(\"SELECT COUNT(*) AS count FROM audit_log WHERE action='expense.created'\").get().count, 1, 'expense is recorded in audit log');
 
     const deniedPost = await fetch(base + '/admin/products/1/stock', {
       method: 'POST',
