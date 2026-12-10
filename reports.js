@@ -99,7 +99,7 @@ function report(period = 'day', anchor) {
       SELECT date(s.created_at) AS day,s.total AS revenue,(s.total-s.cost_total) AS profit FROM sales s
       WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
       UNION ALL
-      SELECT date(s.created_at),-r.amount,-(r.amount-r.cost_amount) FROM sale_returns r JOIN sales s ON s.id=r.sale_id
+      SELECT date(r.created_at),-r.amount,-(r.amount-r.cost_amount) FROM sale_returns r
       WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
     ) SELECT day,SUM(revenue) AS revenue,SUM(profit) AS profit FROM movements GROUP BY day ORDER BY day`).all(start,end,start,end);
   const expenseRows = db.prepare(`SELECT * FROM expenses WHERE date(expense_date) BETWEEN date(?) AND date(?) ORDER BY expense_date DESC`).all(start.slice(0, 10), end.slice(0, 10));
