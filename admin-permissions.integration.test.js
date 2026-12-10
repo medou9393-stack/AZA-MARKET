@@ -1,0 +1,94 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+async function run() {
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'aza-market-permissions-'));
+  process.env.DATA_DIR = runtime;
+  process.env.DB_PATH = path.join(runtime, 'permissions.db');
+  process.env.UPLOAD_DIR = path.join(runtime, 'uploads');
+  process.env.NODE_ENV = 'test';
+  process.env.QR_SECRET = 'permissions-integration-test-secret';
+
+  const { db } = require('./database');
+  const { sha256 } = require('./auth');
+  const app = require('./server');
+  let server;
+
+  function makeUser(name, email, role, permissions = []) {
+    return db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,permissions)
+      VALUES (?,?,?,'test-hash',?,?)`).run(name, email, '0600000000', role, JSON.stringify(permissions)).lastInsertRowid;
+  }
+  function makeCookie(userId) {
+    const token = `test-session-${userId}-${Math.random()}`;
+    const csrf = `csrf-${userId}`;
+    db.prepare('INSERT INTO sessions (token_hash,csrf_token,user_id,expires_at) VALUES (?,?,?,?)')
+      .run(sha256(token), csrf, userId, new Date(Date.now() + 3600000).toISOString());
+    return { cookie: `aza_session=${token}`, csrf };
+  }
+
+  try {
+    const adminId = makeUser('مدير التكامل', 'admin-permissions@example.test', 'admin');
+    const posId = makeUser('موظف الصندوق', 'pos-permissions@example.test', 'staff', ['pos']);
+    const inventoryId = makeUser('موظف المخزون', 'inventory-permissions@example.test', 'staff', ['inventory.read']);
+    const limitedId = makeUser('موظف محدود', 'limited-permissions@example.test', 'staff', []);
+    const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
+
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => {
+      server.once('listening', resolve);
+      server.once('error', reject);
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const sessions = new Map([
+      ['admin', makeCookie(adminId)],
+      ['pos', makeCookie(posId)],
+      ['inventory', makeCookie(inventoryId)],
+      ['limited', makeCookie(limitedId)],
+      ['customer', makeCookie(customerId)]
+    ]);
+
+    async function getAs(role, route) {
+      return fetch(base + route, { headers: { cookie: sessions.get(role).cookie } });
+    }
+
+    assert.equal((await getAs('admin', '/admin/staff')).status, 200, 'admin can manage staff');
+    assert.equal((await getAs('pos', '/admin/staff')).status, 403, 'staff cannot manage staff');
+    assert.equal((await getAs('customer', '/admin/staff')).status, 403, 'customer cannot manage staff');
+
+    assert.equal((await getAs('admin', '/admin/pos')).status, 200, 'admin bypasses POS permission');
+    assert.equal((await getAs('pos', '/admin/pos')).status, 200, 'POS permission grants POS access');
+    assert.equal((await getAs('inventory', '/admin/pos')).status, 403, 'inventory-only staff cannot use POS');
+    assert.equal((await getAs('limited', '/admin/pos')).status, 403, 'staff without POS permission is denied');
+    assert.equal((await getAs('customer', '/admin/pos')).status, 403, 'customer cannot use POS even with forged permissions');
+
+    assert.equal((await getAs('inventory', '/admin/inventory')).status, 200, 'inventory.read grants inventory view');
+    assert.equal((await getAs('pos', '/admin/inventory')).status, 403, 'POS-only staff cannot view inventory');
+    assert.equal((await getAs('admin', '/admin/inventory')).status, 200, 'admin bypasses inventory permission');
+
+    assert.equal((await getAs('admin', '/admin/audit')).status, 200, 'admin can read audit log');
+    assert.equal((await getAs('pos', '/admin/audit')).status, 403, 'staff cannot read audit log');
+    assert.equal((await getAs('customer', '/admin/audit')).status, 403, 'customer cannot read audit log');
+
+    const deniedPost = await fetch(base + '/admin/products/1/stock', {
+      method: 'POST',
+      headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('pos').csrf, delta: '1' })
+    });
+    assert.equal(deniedPost.status, 403, 'permission denial happens before stock mutation');
+
+    console.log('PASS Express permission integration: admin bypass, staff allow/deny, customer isolation, admin-only staff/audit and protected stock mutation');
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+    db.close();
+    fs.rmSync(runtime, { recursive: true, force: true });
+  }
+}
+
+run().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
