@@ -15,7 +15,7 @@ const helmet = require('helmet');
 const compression = require('compression');
 const multer = require('multer');
 const { createMultipartCsrfOriginGuard } = require('./multipart-csrf');
-const { db, transaction, backup, dailyBackupIfNeeded, UPLOAD_DIR, BACKUP_DIR } = require('./database');
+const { db, transaction, recordAudit, listAudit, backup, dailyBackupIfNeeded, UPLOAD_DIR, BACKUP_DIR } = require('./database');
 const { saveImage, getImage, isS3Configured, publicBaseUrl } = require('./storage');
 const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
 const commerce = require('./commerce');
@@ -220,6 +220,10 @@ function requireAdmin(req, res, next) {
   if (!req.user) return res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
   if (req.user.role !== 'admin') return res.status(403).render('error', { title: 'غير مسموح', message: 'هذه العملية تتطلب صلاحية المدير.' });
   next();
+}
+function auditRequest(req, action, entityType, entityId, details = {}) {
+  return recordAudit({ actorUserId: req.user?.id, actorName: req.user?.name, actorRole: req.user?.role,
+    action, entityType, entityId, details, ipAddress: req.ip });
 }
 
 const authAttempts = new Map();
@@ -480,6 +484,7 @@ app.post('/admin/products/:id/stock', requirePermission(PERMISSIONS.INVENTORY_AD
       db.prepare('UPDATE products SET stock=?,updated_at=datetime(\'now\') WHERE id=?').run(next,p.id);
       db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note) VALUES (?,'adjustment',?,?,?,'manual',?)`)
         .run(p.id,delta,next,p.reserved,String(req.body.note || 'تسوية مخزون'));
+      auditRequest(req, 'inventory.stock_adjusted', 'product', p.id, { delta, stockAfter: next });
     });
     res.redirect('/admin/inventory?updated=1');
   } catch (e) { res.redirect('/admin/inventory?error='+encodeURIComponent(e.message)); }
@@ -656,10 +661,21 @@ app.get('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req,
 app.post('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req, res) => {
   const amount = Number(req.body.amount);
   if (!String(req.body.title||'').trim() || !Number.isFinite(amount) || amount<=0) return res.redirect('/admin/expenses?error=invalid');
-  db.prepare('INSERT INTO expenses (title,amount,category,expense_date,notes) VALUES (?,?,?,?,?)').run(String(req.body.title).trim(),amount,String(req.body.category||'other'),String(req.body.expense_date||new Date().toISOString().slice(0,10)),String(req.body.notes||''));
+  const title = String(req.body.title).trim();
+  transaction(() => {
+    const result = db.prepare('INSERT INTO expenses (title,amount,category,expense_date,notes) VALUES (?,?,?,?,?)').run(title,amount,String(req.body.category||'other'),String(req.body.expense_date||new Date().toISOString().slice(0,10)),String(req.body.notes||''));
+    auditRequest(req, 'expense.created', 'expense', result.lastInsertRowid, { amount, category: String(req.body.category||'other') });
+  });
   res.redirect('/admin/expenses?added=1');
 });
-app.post('/admin/expenses/:id/delete', requireAdmin, (req, res) => { db.prepare('DELETE FROM expenses WHERE id=?').run(req.params.id); res.redirect('/admin/expenses'); });
+app.post('/admin/expenses/:id/delete', requireAdmin, (req, res) => {
+  const expense = db.prepare('SELECT id,title,amount FROM expenses WHERE id=?').get(req.params.id);
+  if (expense) transaction(() => {
+    db.prepare('DELETE FROM expenses WHERE id=?').run(expense.id);
+    auditRequest(req, 'expense.deleted', 'expense', expense.id, { title: expense.title, amount: expense.amount });
+  });
+  res.redirect('/admin/expenses');
+});
 app.get('/admin/reports', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const period = ['day','week','month'].includes(req.query.period) ? req.query.period : 'day';
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(req.query.anchor||'') ? req.query.anchor : undefined;
@@ -671,6 +687,11 @@ app.get('/admin/reports/export', requirePermission(PERMISSIONS.REPORTS_VIEW), (r
   const lines = [['المنتج','الكمية','المبيعات','الربح الإجمالي'],...data.topProducts.map(p=>[p.name_snapshot,p.qty,p.revenue.toFixed(2),p.profit.toFixed(2)])];
   const csv = '\uFEFF'+lines.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
   res.setHeader('Content-Type','text/csv; charset=utf-8'); res.setHeader('Content-Disposition',`attachment; filename="aza-report-${data.anchor}.csv"`); res.send(csv);
+});
+
+app.get('/admin/audit', requireAdmin, (req, res) => {
+  const entries = listAudit({ limit: 200, query: req.query.q || '' });
+  res.render('audit-log', { title: 'سجل تدقيق العمليات', entries, search: String(req.query.q || '').slice(0, 120) });
 });
 
 // ---------- Staff administration (administrator only) ----------
@@ -705,8 +726,11 @@ app.post('/admin/staff', requireAdmin, (req, res) => {
     if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) throw new Error('البريد الإلكتروني غير صحيح.');
     if (phone.length < 8 || phone.length > 32) throw new Error('رقم الهاتف غير صحيح.');
     if (password.length < 12 || password.length > 256) throw new Error('كلمة المرور يجب أن تكون بين 12 و256 حرفاً.');
-    db.prepare("INSERT INTO users (name,email,phone,password_hash,role,permissions) VALUES (?,?,?,?,'staff',?)")
-      .run(name,email,phone,hashPassword(password),JSON.stringify(permissions));
+    transaction(() => {
+      const result = db.prepare("INSERT INTO users (name,email,phone,password_hash,role,permissions) VALUES (?,?,?,?,'staff',?)")
+        .run(name,email,phone,hashPassword(password),JSON.stringify(permissions));
+      auditRequest(req, 'staff.created', 'user', result.lastInsertRowid, { permissions });
+    });
     res.redirect('/admin/staff?created=1');
   } catch (error) {
     const message = String(error.message).includes('UNIQUE') ? 'هذا البريد الإلكتروني مسجل من قبل.' : error.message;
@@ -735,6 +759,7 @@ app.post('/admin/staff/:id', requireAdmin, (req, res) => {
         db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password),id);
         db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
       }
+      auditRequest(req, 'staff.updated', 'user', id, { permissions, active: req.body.active === '1', passwordChanged: Boolean(req.body.password) });
     });
     res.redirect('/admin/staff?updated=1');
   } catch (error) {
@@ -745,8 +770,14 @@ app.post('/admin/staff/:id/deactivate', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).render('staff-management', staffFormData('رقم الموظف غير صالح.'));
   if (id === req.user.id) return res.status(400).render('staff-management', staffFormData('لا يمكنك تعطيل حسابك الحالي.'));
-  const result = db.prepare("UPDATE users SET active=0 WHERE id=? AND role='staff'").run(id);
-  if (result.changes) db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
+  const result = transaction(() => {
+    const changed = db.prepare("UPDATE users SET active=0 WHERE id=? AND role='staff'").run(id);
+    if (changed.changes) {
+      db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
+      auditRequest(req, 'staff.deactivated', 'user', id);
+    }
+    return changed;
+  });
   res.redirect('/admin/staff?deactivated=1');
 });
 
