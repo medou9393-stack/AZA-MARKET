@@ -445,15 +445,18 @@ app.post('/admin/products', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), uplo
       return res.status(403).render('error', { title: 'غير مسموح', message: 'تحتاج إلى صلاحية تعديل المخزون لإضافة رصيد افتتاحي للمنتج.' });
     }
     const image = req.file ? await saveImage(req.file) : (db.prepare('SELECT image FROM categories WHERE id=?').get(f.category_id)?.image || '');
-    const result = db.prepare(`INSERT INTO products (sku,barcode,name_ar,name_fr,description,category_id,image,purchase_price,selling_price,stock,unit,low_stock_threshold,expiry_date,active)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(f.sku,f.barcode,f.name_ar,f.name_fr,f.description,f.category_id,image,f.purchase_price,f.selling_price,f.stock,f.unit,f.low_stock_threshold,f.expiry_date,f.active);
-    if (f.stock > 0) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
-      VALUES (?,'adjustment',?,?,0,'manual','رصيد افتتاحي عند إضافة المنتج')`).run(result.lastInsertRowid,f.stock,f.stock);
-    auditRequest(req, 'product.created', 'product', result.lastInsertRowid, { sku: f.sku, name: f.name_ar, initialStock: f.stock });
+    const productId = transaction(() => {
+      const result = db.prepare(`INSERT INTO products (sku,barcode,name_ar,name_fr,description,category_id,image,purchase_price,selling_price,stock,unit,low_stock_threshold,expiry_date,active)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(f.sku,f.barcode,f.name_ar,f.name_fr,f.description,f.category_id,image,f.purchase_price,f.selling_price,f.stock,f.unit,f.low_stock_threshold,f.expiry_date,f.active);
+      if (f.stock > 0) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
+        VALUES (?,'adjustment',?,?,0,'manual','رصيد افتتاحي عند إضافة المنتج')`).run(result.lastInsertRowid,f.stock,f.stock);
+      auditRequest(req, 'product.created', 'product', result.lastInsertRowid, { sku: f.sku, name: f.name_ar, initialStock: f.stock });
+      return result.lastInsertRowid;
+    });
     res.redirect('/admin/products?created=1');
   } catch (e) {
     if (process.env.NODE_ENV === 'test') console.error('PRODUCT CREATE FAILED:', e.message);
-    res.status(400).render('admin-products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message });
+    res.status(e.status || 400).render('admin-products', { title: 'المنتجات', products: db.prepare('SELECT p.*,c.name_ar category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC').all(), error: e.message });
   }
 }));
 app.post('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
@@ -466,15 +469,18 @@ app.post('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANA
     }
     if (f.stock < old.reserved) throw Object.assign(new Error('لا يمكن أن يكون المخزون أقل من الكمية المحجوزة'), { status: 400 });
     const image = req.file ? await saveImage(req.file) : old.image;
-    db.prepare(`UPDATE products SET sku=?,barcode=?,name_ar=?,name_fr=?,description=?,category_id=?,image=?,purchase_price=?,selling_price=?,stock=?,unit=?,low_stock_threshold=?,expiry_date=?,active=?,updated_at=datetime('now') WHERE id=?`)
-      .run(f.sku,f.barcode,f.name_ar,f.name_fr,f.description,f.category_id,image,f.purchase_price,f.selling_price,f.stock,f.unit,f.low_stock_threshold,f.expiry_date,f.active,req.params.id);
-    if (f.stock !== old.stock) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
-      VALUES (?,'adjustment',?,?,?,'manual','تعديل يدوي للمخزون')`).run(req.params.id,commerce.round(f.stock-old.stock),f.stock,old.reserved);
-    auditRequest(req, 'product.updated', 'product', req.params.id, { sku: f.sku, name: f.name_ar, stockChanged: f.stock !== old.stock });
+    transaction(() => {
+      const result = db.prepare(`UPDATE products SET sku=?,barcode=?,name_ar=?,name_fr=?,description=?,category_id=?,image=?,purchase_price=?,selling_price=?,stock=?,unit=?,low_stock_threshold=?,expiry_date=?,active=?,updated_at=datetime('now') WHERE id=? AND stock=? AND reserved=?`)
+        .run(f.sku,f.barcode,f.name_ar,f.name_fr,f.description,f.category_id,image,f.purchase_price,f.selling_price,f.stock,f.unit,f.low_stock_threshold,f.expiry_date,f.active,req.params.id,old.stock,old.reserved);
+      if (!result.changes) throw Object.assign(new Error('تغيرت بيانات المنتج أثناء التعديل. حدّث الصفحة وحاول مجدداً.'), { status: 409 });
+      if (f.stock !== old.stock) db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note)
+        VALUES (?,'adjustment',?,?,?,'manual','تعديل يدوي للمخزون')`).run(req.params.id,commerce.round(f.stock-old.stock),f.stock,old.reserved);
+      auditRequest(req, 'product.updated', 'product', req.params.id, { sku: f.sku, name: f.name_ar, stockChanged: f.stock !== old.stock });
+    });
     res.redirect('/admin/products?updated=1');
   } catch (e) {
     if (process.env.NODE_ENV === 'test') console.error('PRODUCT UPDATE FAILED:', e.message);
-    res.status(400).render('product-form', { title: 'تعديل منتج', product: db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id), error: e.message });
+    res.status(e.status || 400).render('product-form', { title: 'تعديل منتج', product: db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id), error: e.message });
   }
 }));
 app.post('/admin/products/:id/archive', requireAdmin, (req, res) => {
