@@ -1,0 +1,18 @@
+<%- include('admin-header') %>
+<% if(query.created){ %><div class="alert alert-success">تمت إضافة المنتج بنجاح.</div><% } %>
+<% if(query.updated){ %><div class="alert alert-success">تم تحديث المنتج بنجاح.</div><% } %>
+<% if(query.archived){ %><div class="alert alert-success">تمت أرشفة المنتج.</div><% } %>
+<% if(error){ %><div class="alert alert-danger"><%= error %></div><% } %>
+<div class="admin-panel">
+  <div class="admin-panel-head"><h2>كتالوج المنتجات</h2><a class="btn btn-primary btn-sm" href="/admin/products/new">+ إضافة منتج</a></div>
+  <div class="table-wrap"><table><thead><tr><th>المنتج</th><th>SKU / الباركود</th><th>الفئة</th><th>سعر الشراء</th><th>سعر البيع</th><th>المخزون</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
+  <% if(products.length){ products.forEach(p=>{ %>
+    <tr><td><div class="table-product"><img src="<%= p.image||'/images/category-pantry.jpg' %>" alt=""><span><b><%= p.name_ar %></b><small><%= unitLabels[p.unit]||p.unit %></small></span></div></td>
+    <td dir="ltr"><%= p.sku %><small><%= p.barcode||'' %></small></td><td><%= p.category_name||'—' %></td>
+    <td><%= mad(p.purchase_price) %></td><td><b><%= mad(p.selling_price) %></b></td><td><%= num(p.stock) %></td>
+    <td><span class="badge <%= p.active?'':'muted' %>"><%= p.active?'نشط':'مؤرشف' %></span></td>
+    <td><div class="flex"><a class="btn btn-outline btn-sm" href="/admin/products/<%= p.id %>/edit">تعديل</a><% if(p.active){ %><form method="post" action="/admin/products/<%= p.id %>/archive" onsubmit="return confirm('أرشفة هذا المنتج؟')"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger btn-sm" type="submit">أرشفة</button></form><% } %></div></td></tr>
+  <% }) }else{ %><tr><td colspan="8" class="muted">لا توجد منتجات حالياً. أضف أول منتج للمتجر.</td></tr><% } %>
+  </tbody></table></div>
+</div>
+<%- include('admin-footer') %>
