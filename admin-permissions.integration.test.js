@@ -144,6 +144,57 @@ async function run() {
     assert.equal(customerPayment.status, 302, 'finance staff can record customer payment');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.payment_recorded' AND entity_id=?").get(String(customerId)).count, 1, 'customer payment is audited');
 
+    const purchaseBeforeStock = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
+    const purchasePost = await fetch(base + '/admin/purchases', {
+      method: 'POST',
+      headers: { cookie: sessions.get('finance').cookie, 'content-type': 'application/json', 'x-csrf-token': sessions.get('finance').csrf },
+      body: JSON.stringify({ supplier_id: supplierId, reference: 'PUR-AUDIT-TEST', paid: 0, notes: 'اختبار استلام مشتريات', items: [{ product_id: productId, quantity: 2, unit_cost: 4 }] }),
+      redirect: 'manual'
+    });
+    assert.equal(purchasePost.status, 302, 'finance staff can receive a purchase');
+    const purchase = db.prepare("SELECT id,total FROM purchases WHERE reference='PUR-AUDIT-TEST'").get();
+    assert.ok(purchase, 'purchase is saved');
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, purchaseBeforeStock + 2, 'purchase increases product stock');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='purchase.received' AND entity_id=?").get(String(purchase.id)).count, 1, 'purchase receipt is audited');
+
+    const deniedReturn = await fetch(base + '/admin/sales/' + saleData.id + '/return', {
+      method: 'POST',
+      headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('pos').csrf, product_id: String(productId), quantity: '1', reason: 'اختبار صلاحية', restock: '1' }),
+      redirect: 'manual'
+    });
+    assert.equal(deniedReturn.status, 403, 'POS-only staff cannot process cash returns');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM sale_returns WHERE sale_id=?').get(saleData.id).count, 0, 'denied sale return does not mutate data');
+
+    const saleReturn = await fetch(base + '/admin/sales/' + saleData.id + '/return', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, product_id: String(productId), quantity: '1', reason: 'اختبار إرجاع', restock: '1' }),
+      redirect: 'manual'
+    });
+    assert.equal(saleReturn.status, 302, 'admin can process a sale return');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.returned' AND entity_id=?").get(String(saleData.id)).count, 1, 'sale return is audited');
+
+    const customerBalanceBefore = db.prepare('SELECT balance FROM users WHERE id=?').get(customerId).balance;
+    const customerChargeDenied = await fetch(base + '/admin/customers/' + customerId + '/charge', {
+      method: 'POST',
+      headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('pos').csrf, amount: '7' }),
+      redirect: 'manual'
+    });
+    assert.equal(customerChargeDenied.status, 403, 'POS-only staff cannot charge customer balance');
+    assert.equal(db.prepare('SELECT balance FROM users WHERE id=?').get(customerId).balance, customerBalanceBefore, 'denied customer charge does not mutate balance');
+
+    const customerCharge = await fetch(base + '/admin/customers/' + customerId + '/charge', {
+      method: 'POST',
+      headers: { cookie: sessions.get('finance').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('finance').csrf, amount: '7' }),
+      redirect: 'manual'
+    });
+    assert.equal(customerCharge.status, 302, 'finance staff can charge customer balance');
+    assert.equal(db.prepare('SELECT balance FROM users WHERE id=?').get(customerId).balance, customerBalanceBefore + 7, 'customer charge updates balance');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.balance_charged' AND entity_id=?").get(String(customerId)).count, 1, 'customer charge is audited');
+
     const deniedPost = await fetch(base + '/admin/products/1/stock', {
       method: 'POST',
       headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
