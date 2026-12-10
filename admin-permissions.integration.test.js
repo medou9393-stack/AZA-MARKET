@@ -144,6 +144,18 @@ async function run() {
     assert.equal(customerPayment.status, 302, 'finance staff can record customer payment');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.payment_recorded' AND entity_id=?").get(String(customerId)).count, 1, 'customer payment is audited');
 
+    const purchasesBeforeDenied = db.prepare('SELECT COUNT(*) AS count FROM purchases').get().count;
+    const stockBeforeDeniedPurchase = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
+    const deniedPurchase = await fetch(base + '/admin/purchases', {
+      method: 'POST',
+      headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/json', 'x-csrf-token': sessions.get('pos').csrf },
+      body: JSON.stringify({ supplier_id: supplierId, reference: 'PUR-DENIED-TEST', paid: 0, items: [{ product_id: productId, quantity: 3, unit_cost: 4 }] }),
+      redirect: 'manual'
+    });
+    assert.equal(deniedPurchase.status, 403, 'POS-only staff cannot receive purchases');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM purchases').get().count, purchasesBeforeDenied, 'denied purchase does not create a purchase');
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, stockBeforeDeniedPurchase, 'denied purchase does not increase stock');
+
     const purchaseBeforeStock = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
     const purchasePost = await fetch(base + '/admin/purchases', {
       method: 'POST',
@@ -174,6 +186,18 @@ async function run() {
     });
     assert.equal(saleReturn.status, 302, 'admin can process a sale return');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.returned' AND entity_id=?").get(String(saleData.id)).count, 1, 'sale return is audited');
+
+    const stockAfterFirstReturn = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
+    const duplicateReturn = await fetch(base + '/admin/sales/' + saleData.id + '/return', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, product_id: String(productId), quantity: '1', reason: 'محاولة إرجاع مكرر', restock: '1' }),
+      redirect: 'manual'
+    });
+    assert.equal(duplicateReturn.status, 302, 'invalid duplicate return is handled with a redirect');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM sale_returns WHERE sale_id=?').get(saleData.id).count, 1, 'duplicate return is not recorded');
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, stockAfterFirstReturn, 'duplicate return does not increase stock');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.returned' AND entity_id=?").get(String(saleData.id)).count, 1, 'rejected duplicate return is not audited as a success');
 
     const customerBalanceBefore = db.prepare('SELECT balance FROM users WHERE id=?').get(customerId).balance;
     const customerChargeDenied = await fetch(base + '/admin/customers/' + customerId + '/charge', {
