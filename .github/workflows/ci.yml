@@ -66,6 +66,8 @@ jobs:
           psql -h localhost -U postgres -d aza_market_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090003_staff_permissions.sql
           psql -h localhost -U postgres -d aza_market_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090004_store_settings.sql
           psql -h localhost -U postgres -d aza_market_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090004_store_settings.sql
+          psql -h localhost -U postgres -d aza_market_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100001_expense_payment_method.sql
+          psql -h localhost -U postgres -d aza_market_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100001_expense_payment_method.sql
       - name: Set up Node.js for repository integration tests
         uses: actions/setup-node@v4
         with:
