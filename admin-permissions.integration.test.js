@@ -246,6 +246,24 @@ async function run() {
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count, adminMovementsBefore + 1, 'admin stock adjustment creates one movement');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='inventory.stock_adjusted' AND entity_id=?").get(String(productId)).count, 1, 'admin stock adjustment is audited');
 
+    const stockBeforeRollback = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
+    const movementsBeforeRollback = db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count;
+    const auditsBeforeRollback = db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='inventory.stock_adjusted' AND entity_id=?").get(String(productId)).count;
+    db.exec(`CREATE TRIGGER reject_stock_movement BEFORE INSERT ON stock_movements
+      WHEN NEW.product_id = ${productId}
+      BEGIN SELECT RAISE(ABORT, 'simulated stock movement failure'); END;`);
+    const failedStockPost = await fetch(base + '/admin/products/' + productId + '/stock', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, delta: '3', note: 'اختبار التراجع الذري' }),
+      redirect: 'manual'
+    });
+    db.exec('DROP TRIGGER reject_stock_movement');
+    assert.equal(failedStockPost.status, 302, 'stock adjustment failure is handled');
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, stockBeforeRollback, 'failed stock movement rolls back product quantity');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count, movementsBeforeRollback, 'failed stock movement creates no partial movement');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='inventory.stock_adjusted' AND entity_id=?").get(String(productId)).count, auditsBeforeRollback, 'failed stock adjustment creates no partial audit event');
+
     const zeroStockProductPost = await fetch(base + '/admin/products', {
       method: 'POST',
       headers: { cookie: sessions.get('productManager').cookie, 'content-type': 'application/x-www-form-urlencoded' },
