@@ -30,7 +30,7 @@
     const checkoutButton=$('#checkout-btn');if(checkoutButton&&!settings.pickup_enabled&&!settings.delivery_enabled){checkoutButton.disabled=true;checkoutButton.textContent='الطلب غير متاح حالياً'}
     function paint(){
       const items=cart().map(line=>({...line,product:all.find(p=>p.id===Number(line.id))})).filter(i=>i.product);
-      if(!items.length){list.innerHTML='';empty.classList.remove('hidden');summary.classList.add('hidden');return}
+      if(!items.length){list.replaceChildren();empty.classList.remove('hidden');summary.classList.add('hidden');return}
       empty.classList.add('hidden');summary.classList.remove('hidden');
       list.replaceChildren();
       items.forEach(i=>{
