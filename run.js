@@ -325,6 +325,44 @@ async function run() {
     assert.equal(daily.profit, report.summary.gross_profit);
   });
 
+  const cashRegister = require('./cash-register.sqlite');
+  const cashCustomerId = db.prepare("SELECT id FROM users WHERE email='customer@example.com'").get().id;
+  const cashSupplierId = db.prepare('SELECT id FROM suppliers ORDER BY id LIMIT 1').get().id;
+  const cashProductId = db.prepare('SELECT id FROM products WHERE id=2').get().id;
+  const cashSession = cashRegister.openSession({ openingCash: 100 });
+  db.prepare("INSERT INTO sales (receipt_number,subtotal,total,paid,change_amount,payment_method) VALUES ('CASH-TEST-1',50,50,50,0,'cash')").run();
+  db.prepare("INSERT INTO sales (receipt_number,subtotal,total,paid,change_amount,payment_method) VALUES ('CASH-TEST-2',90,90,90,0,'card')").run();
+  const cashSaleId = db.prepare("SELECT id FROM sales WHERE receipt_number='CASH-TEST-1'").get().id;
+  db.prepare("INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,refund_method,reason) VALUES (?,?,1,5,2,'cash','cash register test')").run(cashSaleId,cashProductId);
+  db.prepare("INSERT INTO customer_payments (customer_id,amount,method,note) VALUES (?,10,'cash','cash register test')").run(cashCustomerId);
+  db.prepare("INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,20,'cash','cash register test')").run(cashSupplierId);
+  db.prepare("INSERT INTO expenses (title,amount,category,payment_method) VALUES ('cash test expense',3,'other','cash')").run();
+  db.prepare("INSERT INTO expenses (title,amount,category,payment_method) VALUES ('bank test expense',8,'other','bank')").run();
+  cashRegister.recordMovement({ sessionId:cashSession.id,direction:'in',amount:7,reason:'اختبار إيداع' });
+  cashRegister.recordMovement({ sessionId:cashSession.id,direction:'out',amount:2,reason:'اختبار سحب' });
+  test('SQLite cash register reconciles cash inflows outflows and excludes non-cash transactions', () => {
+    const open = cashRegister.getOpenSession();
+    assert.equal(open.cash_sales,50);
+    assert.equal(open.cash_refunds,5);
+    assert.equal(open.customer_payments,10);
+    assert.equal(open.supplier_payments,20);
+    assert.equal(open.cash_expenses,3);
+    assert.equal(open.cash_in,7);
+    assert.equal(open.cash_out,2);
+    assert.equal(open.expected_cash,137);
+  });
+  const closedCashSession = cashRegister.closeSession({ sessionId:cashSession.id,countedCash:136 });
+  test('SQLite cash register closes with a counted cash variance and prevents a second close', () => {
+    assert.equal(closedCashSession.expected_cash,137);
+    assert.equal(closedCashSession.variance,-1);
+    assert.throws(() => cashRegister.closeSession({ sessionId:cashSession.id,countedCash:137 }), error => error.status===409);
+  });
+  const cashPage = await admin.get('/admin/cash');
+  test('SQLite cash register page is available to cash-permitted staff', () => {
+    assert.equal(cashPage.status,200,cashPage.text.slice(0,300));
+    assert.match(cashPage.text,/سجل الورديات السابقة/);
+  });
+
   const p3 = db.prepare('SELECT * FROM products WHERE id=3').get();
   const supplierBefore = db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance;
   db.exec("CREATE TRIGGER reject_purchase_audit BEFORE INSERT ON audit_log WHEN NEW.action='purchase.received' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;");
