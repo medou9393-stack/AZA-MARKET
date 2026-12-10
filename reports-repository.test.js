@@ -49,6 +49,7 @@ async function main() {
   assert.equal((await reports.byCategory({ to: '2026-12-09' })).length, 1);
   const productReturnsQuery = db.calls.find(call => call.sql.includes('name_snapshot')).sql;
   assert.ok(productReturnsQuery.includes('r.created_at'));
+  assert.ok(productReturnsQuery.includes('FULL OUTER JOIN returned'), 'returns without a sale in the selected period remain visible');
   const categoryReturnsQuery = db.calls.filter(call => call.sql.includes('WITH movements'))[1].sql;
   assert.ok(categoryReturnsQuery.includes('r.created_at'));
   await assert.rejects(reports.summary({ from: '2026-02-30' }), error => error.status === 400);
