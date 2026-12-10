@@ -34,6 +34,7 @@ async function run() {
     const adminId = makeUser('مدير التكامل', 'admin-permissions@example.test', 'admin');
     const posId = makeUser('موظف الصندوق', 'pos-permissions@example.test', 'staff', ['pos']);
     const inventoryId = makeUser('موظف المخزون', 'inventory-permissions@example.test', 'staff', ['inventory.read']);
+    const productManagerId = makeUser('مسؤول المنتجات', 'product-manager-permissions@example.test', 'staff', ['products.manage']);
     const limitedId = makeUser('موظف محدود', 'limited-permissions@example.test', 'staff', []);
     const financeId = makeUser('موظف مالي', 'finance-permissions@example.test', 'staff', ['suppliers.manage','customers.manage','purchases.manage','cash']);
     const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
@@ -49,6 +50,7 @@ async function run() {
       ['admin', makeCookie(adminId)],
       ['pos', makeCookie(posId)],
       ['inventory', makeCookie(inventoryId)],
+      ['productManager', makeCookie(productManagerId)],
       ['limited', makeCookie(limitedId)],
       ['finance', makeCookie(financeId)],
       ['customer', makeCookie(customerId)]
@@ -243,6 +245,33 @@ async function run() {
     assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, adminStockBefore + 2, 'admin stock adjustment updates product quantity');
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count, adminMovementsBefore + 1, 'admin stock adjustment creates one movement');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='inventory.stock_adjusted' AND entity_id=?").get(String(productId)).count, 1, 'admin stock adjustment is audited');
+
+    const productBeforeUnauthorizedEdit = db.prepare('SELECT * FROM products WHERE id=?').get(productId);
+    const movementsBeforeUnauthorizedEdit = db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count;
+    const unauthorizedProductStockEdit = await fetch(base + '/admin/products/' + productId + '/edit', {
+      method: 'POST',
+      headers: { cookie: sessions.get('productManager').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        _csrf: sessions.get('productManager').csrf,
+        sku: productBeforeUnauthorizedEdit.sku,
+        barcode: productBeforeUnauthorizedEdit.barcode || '',
+        name_ar: productBeforeUnauthorizedEdit.name_ar,
+        name_fr: productBeforeUnauthorizedEdit.name_fr || '',
+        description: productBeforeUnauthorizedEdit.description || '',
+        category_id: productBeforeUnauthorizedEdit.category_id || '',
+        purchase_price: String(productBeforeUnauthorizedEdit.purchase_price),
+        selling_price: String(productBeforeUnauthorizedEdit.selling_price),
+        stock: String(productBeforeUnauthorizedEdit.stock + 5),
+        unit: productBeforeUnauthorizedEdit.unit,
+        low_stock_threshold: String(productBeforeUnauthorizedEdit.low_stock_threshold),
+        expiry_date: productBeforeUnauthorizedEdit.expiry_date || '',
+        active: '1'
+      }),
+      redirect: 'manual'
+    });
+    assert.equal(unauthorizedProductStockEdit.status, 403, 'products.manage alone cannot change product stock');
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, productBeforeUnauthorizedEdit.stock, 'unauthorized product edit leaves stock unchanged');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count, movementsBeforeUnauthorizedEdit, 'unauthorized product edit creates no stock movement');
 
     const deniedPost = await fetch(base + '/admin/products/1/stock', {
       method: 'POST',
