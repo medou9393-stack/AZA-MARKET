@@ -265,6 +265,11 @@ CREATE TABLE IF NOT EXISTS expenses (
 CREATE TABLE IF NOT EXISTS cash_sessions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   opening_cash REAL NOT NULL CHECK(opening_cash >= 0),
+  sales_start_id INTEGER NOT NULL DEFAULT 0,
+  returns_start_id INTEGER NOT NULL DEFAULT 0,
+  customer_payments_start_id INTEGER NOT NULL DEFAULT 0,
+  supplier_payments_start_id INTEGER NOT NULL DEFAULT 0,
+  expenses_start_id INTEGER NOT NULL DEFAULT 0,
   opened_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   opened_at TEXT NOT NULL DEFAULT (datetime('now')),
   closing_cash REAL,
@@ -310,6 +315,14 @@ const expenseColumns = new Set(db.prepare('PRAGMA table_info(expenses)').all().m
 if (!expenseColumns.has('payment_method')) db.exec("ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'unknown'");
 const returnColumns = new Set(db.prepare('PRAGMA table_info(sale_returns)').all().map(column => column.name));
 if (!returnColumns.has('refund_method')) db.exec("ALTER TABLE sale_returns ADD COLUMN refund_method TEXT NOT NULL DEFAULT 'unknown'");
+const cashSessionColumns = new Set(db.prepare('PRAGMA table_info(cash_sessions)').all().map(column => column.name));
+for (const [name, definition] of Object.entries({
+  sales_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  returns_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  customer_payments_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  supplier_payments_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  expenses_start_id: 'INTEGER NOT NULL DEFAULT 0'
+})) if (!cashSessionColumns.has(name)) db.exec('ALTER TABLE cash_sessions ADD COLUMN ' + name + ' ' + definition);
 const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map(column => column.name));
 if (!orderColumns.has('quoted_total')) db.exec('ALTER TABLE orders ADD COLUMN quoted_total REAL NOT NULL DEFAULT 0');
 if (!orderColumns.has('customer_approval_status')) db.exec("ALTER TABLE orders ADD COLUMN customer_approval_status TEXT NOT NULL DEFAULT 'not_required'");
