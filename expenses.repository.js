@@ -30,17 +30,19 @@ function createExpensesRepository(database) {
     if (!title) throw fail('Expense title is required');
     const amount = validAmount(input.amount);
     const expenseDate = validDate(input.expenseDate ?? input.expense_date);
+    const paymentMethod = cleanText(input.paymentMethod ?? input.payment_method ?? 'unknown', 20).toLowerCase();
+    if (!['cash','card','bank','other','unknown'].includes(paymentMethod)) throw fail('Invalid expense payment method');
     return database.transaction(async tx => {
       const expense = await tx.one(
-        'INSERT INTO aza_app.expenses (title,amount,category,expense_date,notes) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5) RETURNING id,title,amount,category,expense_date,notes,created_at',
-        [title, amount, category, expenseDate, cleanText(input.notes, 1000)]
+        'INSERT INTO aza_app.expenses (title,amount,category,expense_date,payment_method,notes) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5,$6) RETURNING id,title,amount,category,expense_date,payment_method,notes,created_at',
+        [title, amount, category, expenseDate, paymentMethod, cleanText(input.notes, 1000)]
       );
       await audit.recordInTransaction(tx, {
         actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
         action: 'expense.created',
         entityType: 'expense',
         entityId: expense.id,
-        details: { amount: expense.amount, category: expense.category, expenseDate: expense.expense_date }
+        details: { amount: expense.amount, category: expense.category, expenseDate: expense.expense_date, paymentMethod: expense.payment_method }
       });
       return expense;
     });
@@ -50,7 +52,7 @@ function createExpensesRepository(database) {
     const id = Number(expenseId);
     if (!Number.isSafeInteger(id) || id <= 0) throw fail('Invalid expense id');
     return database.one(
-      'SELECT id,title,amount,category,expense_date,notes,created_at FROM aza_app.expenses WHERE id=$1',
+      'SELECT id,title,amount,category,expense_date,payment_method,notes,created_at FROM aza_app.expenses WHERE id=$1',
       [id]
     );
   }
@@ -62,7 +64,7 @@ function createExpensesRepository(database) {
     const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
     const cat = category == null || String(category).trim() === '' ? null : cleanText(category, 60);
     return database.many(
-      'SELECT id,title,amount,category,expense_date,notes,created_at FROM aza_app.expenses WHERE ($1::date IS NULL OR expense_date >= $1::date) AND ($2::date IS NULL OR expense_date <= $2::date) AND ($3::text IS NULL OR category=$3) ORDER BY expense_date DESC,id DESC LIMIT $4',
+      'SELECT id,title,amount,category,expense_date,payment_method,notes,created_at FROM aza_app.expenses WHERE ($1::date IS NULL OR expense_date >= $1::date) AND ($2::date IS NULL OR expense_date <= $2::date) AND ($3::text IS NULL OR category=$3) ORDER BY expense_date DESC,id DESC LIMIT $4',
       [start, end, cat, safeLimit]
     );
   }
