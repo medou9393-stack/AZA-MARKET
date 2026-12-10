@@ -491,12 +491,16 @@ app.post('/admin/products/:id/archive', requireAdmin, (req, res) => {
 app.post('/admin/products/:id/stock', requirePermission(PERMISSIONS.INVENTORY_ADJUST), (req, res) => {
   try {
     const delta = commerce.round(req.body.delta);
-    const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
-    if (!p || !Number.isFinite(delta) || delta === 0) throw new Error('قيمة التعديل غير صحيحة');
-    const next = commerce.round(p.stock + delta);
-    if (next < p.reserved || next < 0) throw new Error('التعديل سيخفض المخزون عن الكمية المحجوزة');
+    if (!Number.isFinite(delta) || delta === 0) throw new Error('قيمة التعديل غير صحيحة');
     transaction(() => {
-      db.prepare('UPDATE products SET stock=?,updated_at=datetime(\'now\') WHERE id=?').run(next,p.id);
+      // Read after acquiring the SQLite write lock so concurrent adjustments cannot use stale stock.
+      const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+      if (!p) throw new Error('المنتج غير موجود');
+      const next = commerce.round(p.stock + delta);
+      if (next < p.reserved || next < 0) throw new Error('التعديل سيخفض المخزون عن الكمية المحجوزة');
+      const updated = db.prepare("UPDATE products SET stock=?,updated_at=datetime('now') WHERE id=? AND stock=? AND reserved=?")
+        .run(next,p.id,p.stock,p.reserved);
+      if (!updated.changes) throw Object.assign(new Error('تغير المخزون أثناء التعديل. حدّث الصفحة وحاول مجدداً.'), { status: 409 });
       db.prepare(`INSERT INTO stock_movements (product_id,type,quantity,stock_after,reserved_after,reference_type,note) VALUES (?,'adjustment',?,?,?,'manual',?)`)
         .run(p.id,delta,next,p.reserved,String(req.body.note || 'تسوية مخزون'));
       auditRequest(req, 'inventory.stock_adjusted', 'product', p.id, { delta, stockAfter: next });
