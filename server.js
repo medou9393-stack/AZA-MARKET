@@ -21,6 +21,7 @@ const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
 const commerce = require('./commerce');
 const { qrDataUrl, developmentSecret } = require('./qr');
 const reports = require('./reports');
+const cashRegister = require('./cash-register.sqlite');
 const { PERMISSIONS, normalizePermissions, hasPermission } = require('./staff-permissions');
 const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
@@ -601,7 +602,7 @@ app.post('/api/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
   try {
     const sale = commerce.createPosSale({
       items:req.body.items, paid:req.body.paid, discount:req.body.discount,
-      customerId:req.body.customer_id || null, cashierName:req.user.name,
+      customerId:req.body.customer_id || null, cashierName:req.user.name, paymentMethod:req.body.payment_method || 'cash',
       audit: created => auditRequest(req, 'sale.created', 'sale', created.id, { total: created.total, receiptNumber: created.receipt_number })
     });
     res.status(201).json(sale);
@@ -625,11 +626,41 @@ app.post('/admin/sales/:id/return', requirePermission(PERMISSIONS.CASH), (req, r
       req.body.reason, req.body.restock==='1', req.user.name,
       result => auditRequest(req, 'sale.returned', 'sale', req.params.id, {
         productId: Number(req.body.product_id), quantity: Number(req.body.quantity),
-        amount: result.amount, restocked: req.body.restock==='1'
-      })
+        amount: result.amount, restocked: req.body.restock==='1', refundMethod: req.body.refund_method || 'unknown'
+      }), req.body.refund_method || 'unknown'
     );
     res.redirect('/admin/sales/'+req.params.id+'?returned=1');
   } catch (e) { res.redirect('/admin/sales/'+req.params.id+'?error='+encodeURIComponent(e.message)); }
+});
+
+// ---------- Cash register (SQLite demo runtime) ----------
+app.get('/admin/cash', requirePermission(PERMISSIONS.CASH), (req, res) => {
+  const session = cashRegister.getOpenSession();
+  const recent = db.prepare('SELECT * FROM cash_sessions ORDER BY id DESC LIMIT 15').all();
+  const movements = session ? db.prepare('SELECT * FROM cash_movements WHERE session_id=? ORDER BY id DESC LIMIT 30').all(session.id) : [];
+  res.render('cash-register', { title:'الصندوق والورديات', session, recent, movements });
+});
+app.post('/admin/cash/open', requirePermission(PERMISSIONS.CASH), (req, res) => {
+  try {
+    cashRegister.openSession({ openingCash:req.body.opening_cash, actorUserId:req.user.id,
+      audit: row => auditRequest(req,'cash.session_opened','cash_session',row.id,{ openingCash:row.opening_cash }) });
+    res.redirect('/admin/cash?opened=1');
+  } catch (e) { res.redirect('/admin/cash?error='+encodeURIComponent(e.message)); }
+});
+app.post('/admin/cash/movement', requirePermission(PERMISSIONS.CASH), (req, res) => {
+  try {
+    cashRegister.recordMovement({ sessionId:Number(req.body.session_id), direction:req.body.direction,
+      amount:req.body.amount, reason:req.body.reason, actorUserId:req.user.id,
+      audit: row => auditRequest(req,'cash.movement_recorded','cash_movement',row.id,{ direction:row.direction,amount:row.amount,reason:row.reason }) });
+    res.redirect('/admin/cash?movement=1');
+  } catch (e) { res.redirect('/admin/cash?error='+encodeURIComponent(e.message)); }
+});
+app.post('/admin/cash/close', requirePermission(PERMISSIONS.CASH), (req, res) => {
+  try {
+    cashRegister.closeSession({ sessionId:Number(req.body.session_id), countedCash:req.body.counted_cash, actorUserId:req.user.id,
+      audit: row => auditRequest(req,'cash.session_closed','cash_session',row.id,{ expectedCash:row.expected_cash,countedCash:row.closing_cash,variance:row.variance }) });
+    res.redirect('/admin/cash?closed=1');
+  } catch (e) { res.redirect('/admin/cash?error='+encodeURIComponent(e.message)); }
 });
 
 // ---------- Suppliers and purchasing ----------
@@ -654,9 +685,11 @@ app.post('/admin/suppliers/:id/payment', requirePermission(PERMISSIONS.SUPPLIERS
   transaction(() => {
     const supplier = db.prepare('SELECT * FROM suppliers WHERE id=?').get(req.params.id);
     if (!supplier) throw new Error('المورد غير موجود');
-    db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplier.id,amount,'cash',String(req.body.note||''));
+    const method = String(req.body.method || 'cash').toLowerCase();
+    if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة الأداء غير صالحة'), { status: 400 });
+    db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplier.id,amount,method,String(req.body.note||''));
     db.prepare('UPDATE suppliers SET balance=balance-? WHERE id=?').run(amount,supplier.id);
-    auditRequest(req, 'supplier.payment_recorded', 'supplier', supplier.id, { amount });
+    auditRequest(req, 'supplier.payment_recorded', 'supplier', supplier.id, { amount, method });
   });
   res.redirect('/admin/suppliers?paid=1');
 });
@@ -671,7 +704,7 @@ app.post('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (r
     const rows = Array.isArray(req.body.items) ? req.body.items : [];
     commerce.receivePurchase({
       supplierId:Number(req.body.supplier_id), reference:String(req.body.reference||''),
-      paid:Number(req.body.paid||0), notes:req.body.notes, items:rows,
+      paid:Number(req.body.paid||0), paidMethod:req.body.paid_method || 'cash', notes:req.body.notes, items:rows,
       audit: purchase => auditRequest(req, 'purchase.received', 'purchase', purchase.id, {
         total: purchase.total, balance: purchase.balance, itemCount: rows.length
       })
@@ -693,9 +726,11 @@ app.post('/admin/customers/:id/payment', requirePermission(PERMISSIONS.CUSTOMERS
   transaction(() => {
     const customer = db.prepare("SELECT * FROM users WHERE id=? AND role='customer'").get(req.params.id);
     if (!customer) throw new Error('العميل غير موجود');
-    db.prepare('INSERT INTO customer_payments (customer_id,amount,method,note) VALUES (?,?,?,?)').run(customer.id,amount,'cash',String(req.body.note||''));
+    const method = String(req.body.method || 'cash').toLowerCase();
+    if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة الأداء غير صالحة'), { status: 400 });
+    db.prepare('INSERT INTO customer_payments (customer_id,amount,method,note) VALUES (?,?,?,?)').run(customer.id,amount,method,String(req.body.note||''));
     db.prepare('UPDATE users SET balance=balance-? WHERE id=?').run(amount,customer.id);
-    auditRequest(req, 'customer.payment_recorded', 'customer', customer.id, { amount });
+    auditRequest(req, 'customer.payment_recorded', 'customer', customer.id, { amount, method });
   });
   res.redirect('/admin/customers?paid=1');
 });
@@ -718,8 +753,10 @@ app.post('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req
   if (!String(req.body.title||'').trim() || !Number.isFinite(amount) || amount<=0) return res.redirect('/admin/expenses?error=invalid');
   const title = String(req.body.title).trim();
   transaction(() => {
-    const result = db.prepare('INSERT INTO expenses (title,amount,category,expense_date,notes) VALUES (?,?,?,?,?)').run(title,amount,String(req.body.category||'other'),String(req.body.expense_date||new Date().toISOString().slice(0,10)),String(req.body.notes||''));
-    auditRequest(req, 'expense.created', 'expense', result.lastInsertRowid, { amount, category: String(req.body.category||'other') });
+    const method = String(req.body.payment_method || 'unknown').toLowerCase();
+    if (!['cash','card','bank','other','unknown'].includes(method)) throw Object.assign(new Error('طريقة أداء المصروف غير صالحة'), { status: 400 });
+    const result = db.prepare('INSERT INTO expenses (title,amount,category,expense_date,payment_method,notes) VALUES (?,?,?,?,?,?)').run(title,amount,String(req.body.category||'other'),String(req.body.expense_date||new Date().toISOString().slice(0,10)),method,String(req.body.notes||''));
+    auditRequest(req, 'expense.created', 'expense', result.lastInsertRowid, { amount, category: String(req.body.category||'other'), paymentMethod: method });
   });
   res.redirect('/admin/expenses?added=1');
 });
