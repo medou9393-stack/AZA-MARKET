@@ -35,7 +35,7 @@ function createReportsRepository(database) {
     );
     const returns = await database.one(
       `SELECT COALESCE(SUM(r.amount),0) AS returns,
-        COALESCE(SUM(r.cost_amount),0) AS returned_cost
+        COALESCE(SUM(CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END),0) AS returned_cost
        FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
        WHERE ($1::date IS NULL OR s.created_at >= $1::date)
          AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))`,
@@ -69,7 +69,7 @@ function createReportsRepository(database) {
          WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
          UNION ALL
-         SELECT s.created_at::date, -r.amount, -(r.amount-r.cost_amount)
+         SELECT r.created_at::date, -r.amount, -(r.amount-CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END)
          FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
          WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
@@ -93,10 +93,10 @@ function createReportsRepository(database) {
          GROUP BY si.product_id,si.name_snapshot
        ), returned AS (
          SELECT r.product_id,SUM(r.quantity) AS quantity,SUM(r.amount) AS revenue,
-           SUM(r.cost_amount) AS cost
+           SUM(CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END) AS cost
          FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
-         WHERE ($1::date IS NULL OR s.created_at >= $1::date)
-           AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
+         WHERE ($1::date IS NULL OR r.created_at >= $1::date)
+           AND ($2::date IS NULL OR r.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY r.product_id
        )
        SELECT sold.product_id,sold.name_snapshot,
@@ -121,7 +121,7 @@ function createReportsRepository(database) {
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
          GROUP BY si.product_id
          UNION ALL
-         SELECT r.product_id, -SUM(r.quantity), -SUM(r.amount), -SUM(r.cost_amount)
+         SELECT r.product_id, -SUM(r.quantity), -SUM(r.amount), -SUM(CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END)
          FROM aza_app.sale_returns r JOIN aza_app.sales s ON s.id=r.sale_id
          WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
