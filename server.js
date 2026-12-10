@@ -292,7 +292,13 @@ app.post('/login', authRateLimit, (req, res) => {
   }
   loginUser(req, res, user);
   let target = String(req.body.next || '/account');
-  if (target === '/account' && ['admin','staff'].includes(user.role)) target = '/admin';
+  if (target === '/account' && ['admin','staff'].includes(user.role)) {
+    const permissions = (() => { try { return normalizePermissions(user.permissions); } catch (_) { return []; } })();
+    target = user.role === 'admin' || permissions.includes(PERMISSIONS.REPORTS_VIEW) ? '/admin'
+      : permissions.includes(PERMISSIONS.POS) ? '/admin/pos'
+      : permissions.includes(PERMISSIONS.ORDERS) ? '/admin/orders'
+      : permissions.includes(PERMISSIONS.INVENTORY_READ) ? '/admin/inventory' : '/account';
+  }
   res.redirect(target.startsWith('/') && !target.startsWith('//') ? target : '/account');
 });
 
@@ -398,7 +404,7 @@ app.get('/api/products', (req, res) => {
 });
 
 // ---------- Admin dashboard ----------
-app.get('/admin', requireStaff, (req, res) => res.render('dashboard', { title: 'لوحة التحكم', data: reports.dashboard() }));
+app.get('/admin', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => res.render('dashboard', { title: 'لوحة التحكم', data: reports.dashboard() }));
 app.get('/admin/products', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), (req, res) => {
   const products = db.prepare(`SELECT p.*,c.name_ar AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.id DESC`).all();
   res.render('admin-products', { title: 'المنتجات', products, error: req.query.error });
