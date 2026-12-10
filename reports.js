@@ -14,7 +14,7 @@ function periodRange(period, anchor) {
 function financialSummary(where = '', params = []) {
   const sales = db.prepare(`SELECT COALESCE(SUM(s.total),0) AS revenue, COALESCE(SUM(s.cost_total),0) AS cogs,
     COUNT(*) AS count FROM sales s WHERE 1=1 ${where}`).get(...params);
-  const returnWhere = where.replace(/s\\.created_at/g, 'r.created_at');
+  const returnWhere = where.replace(/s\.created_at/g, 'r.created_at');
   const returns = db.prepare(`SELECT COALESCE(SUM(r.amount),0) AS revenue, COALESCE(SUM(r.cost_amount),0) AS cogs
     FROM sale_returns r WHERE 1=1 ${returnWhere}`).get(...params);
   const expenseWhere = where.replace(/s\.created_at/g, 'e.expense_date').replace(/s\.status\s*!=\s*'returned'/g, '1=1');
@@ -100,7 +100,7 @@ function report(period = 'day', anchor) {
       WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
       UNION ALL
       SELECT date(r.created_at),-r.amount,-(r.amount-r.cost_amount) FROM sale_returns r
-      WHERE datetime(s.created_at)>=datetime(?) AND datetime(s.created_at)<=datetime(?)
+      WHERE datetime(r.created_at)>=datetime(?) AND datetime(r.created_at)<=datetime(?)
     ) SELECT day,SUM(revenue) AS revenue,SUM(profit) AS profit FROM movements GROUP BY day ORDER BY day`).all(start,end,start,end);
   const expenseRows = db.prepare(`SELECT * FROM expenses WHERE date(expense_date) BETWEEN date(?) AND date(?) ORDER BY expense_date DESC`).all(start.slice(0, 10), end.slice(0, 10));
   const paymentMethods = db.prepare(`SELECT payment_method AS method, COUNT(*) AS sales_count,
