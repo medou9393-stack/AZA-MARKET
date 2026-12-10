@@ -35,6 +35,7 @@ async function run() {
     const posId = makeUser('موظف الصندوق', 'pos-permissions@example.test', 'staff', ['pos']);
     const inventoryId = makeUser('موظف المخزون', 'inventory-permissions@example.test', 'staff', ['inventory.read']);
     const limitedId = makeUser('موظف محدود', 'limited-permissions@example.test', 'staff', []);
+    const financeId = makeUser('موظف مالي', 'finance-permissions@example.test', 'staff', ['suppliers.manage','customers.manage','purchases.manage','cash']);
     const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
     const productId = db.prepare("INSERT INTO products (sku,name_ar,purchase_price,selling_price,stock,unit) VALUES ('AUDIT-TEST','منتج اختبار',4,10,5,'piece')").run().lastInsertRowid;
 
@@ -49,6 +50,7 @@ async function run() {
       ['pos', makeCookie(posId)],
       ['inventory', makeCookie(inventoryId)],
       ['limited', makeCookie(limitedId)],
+      ['finance', makeCookie(financeId)],
       ['customer', makeCookie(customerId)]
     ]);
 
@@ -104,6 +106,43 @@ async function run() {
     });
     assert.equal(pickingPost.status, 302, 'admin can update order picking');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='order.picking_updated' AND entity_id=?").get(String(pickingOrderId)).count, 1, 'order picking update is recorded in audit log');
+
+    const supplierId = db.prepare("INSERT INTO suppliers (name) VALUES ('مورد اختبار')").run().lastInsertRowid;
+    const supplierPaymentDenied = await fetch(base + '/admin/suppliers/' + supplierId + '/payment', {
+      method: 'POST',
+      headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('pos').csrf, amount: '5' }),
+      redirect: 'manual'
+    });
+    assert.equal(supplierPaymentDenied.status, 403, 'POS-only staff cannot record supplier payments');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM supplier_payments WHERE supplier_id=?').get(supplierId).count, 0, 'denied supplier payment does not mutate data');
+
+    const supplierPayment = await fetch(base + '/admin/suppliers/' + supplierId + '/payment', {
+      method: 'POST',
+      headers: { cookie: sessions.get('finance').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('finance').csrf, amount: '5', note: 'اختبار أداء مورد' }),
+      redirect: 'manual'
+    });
+    assert.equal(supplierPayment.status, 302, 'finance staff can record supplier payment');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='supplier.payment_recorded' AND entity_id=?").get(String(supplierId)).count, 1, 'supplier payment is audited');
+
+    const customerPaymentDenied = await fetch(base + '/admin/customers/' + customerId + '/payment', {
+      method: 'POST',
+      headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('pos').csrf, amount: '3' }),
+      redirect: 'manual'
+    });
+    assert.equal(customerPaymentDenied.status, 403, 'POS-only staff cannot record customer payments');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_payments WHERE customer_id=?').get(customerId).count, 0, 'denied customer payment does not mutate data');
+
+    const customerPayment = await fetch(base + '/admin/customers/' + customerId + '/payment', {
+      method: 'POST',
+      headers: { cookie: sessions.get('finance').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('finance').csrf, amount: '3', note: 'اختبار أداء زبون' }),
+      redirect: 'manual'
+    });
+    assert.equal(customerPayment.status, 302, 'finance staff can record customer payment');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.payment_recorded' AND entity_id=?").get(String(customerId)).count, 1, 'customer payment is audited');
 
     const deniedPost = await fetch(base + '/admin/products/1/stock', {
       method: 'POST',
