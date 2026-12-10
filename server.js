@@ -441,6 +441,9 @@ function validateProduct(f) {
 app.post('/admin/products', requirePermission(PERMISSIONS.PRODUCTS_MANAGE), upload.single('image'), checkCsrf, asyncRoute(async (req, res) => {
   try {
     const f = productFields(req); validateProduct(f);
+    if (f.stock > 0 && !hasPermission(req.user, PERMISSIONS.INVENTORY_ADJUST)) {
+      return res.status(403).render('error', { title: 'غير مسموح', message: 'تحتاج إلى صلاحية تعديل المخزون لإضافة رصيد افتتاحي للمنتج.' });
+    }
     const image = req.file ? await saveImage(req.file) : (db.prepare('SELECT image FROM categories WHERE id=?').get(f.category_id)?.image || '');
     const result = db.prepare(`INSERT INTO products (sku,barcode,name_ar,name_fr,description,category_id,image,purchase_price,selling_price,stock,unit,low_stock_threshold,expiry_date,active)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(f.sku,f.barcode,f.name_ar,f.name_fr,f.description,f.category_id,image,f.purchase_price,f.selling_price,f.stock,f.unit,f.low_stock_threshold,f.expiry_date,f.active);
