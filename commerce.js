@@ -241,7 +241,7 @@ function scanOrder(token) {
   return order;
 }
 
-function createPosSale({ items, paid, discount = 0, customerId = null, cashierName, audit = null }) {
+function createPosSale({ items, paid, discount = 0, customerId = null, cashierName, paymentMethod = 'cash', audit = null }) {
   return transaction(() => {
     if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
     const combined = new Map();
@@ -273,12 +273,14 @@ function createPosSale({ items, paid, discount = 0, customerId = null, cashierNa
     if (!Number.isFinite(subtotal) || !Number.isFinite(total) || !Number.isFinite(cash) || cash < total) {
       throw Object.assign(new Error('المبلغ المدفوع أو إجمالي البيع غير صحيح'), { status: 400 });
     }
+    const method = String(paymentMethod || 'cash').toLowerCase();
+    if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة أداء غير صالحة'), { status: 400 });
     const receipt = uniqueRef('REC');
     const cost = round(lines.reduce((s, i) => s + i.p.purchase_price * i.qty, 0));
     const result = db.prepare(`INSERT INTO sales
       (receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method)
-      VALUES (?,?,?,?,?,?,?,?,?, 'cash')`).run(receipt, customerId || null, subtotal, safeDiscount, total, cash,
-      round(cash - total), cost, round(total - cost));
+      VALUES (?,?,?,?,?,?,?,?,?, ?)`).run(receipt, customerId || null, subtotal, safeDiscount, total, cash,
+      round(cash - total), cost, round(total - cost), method);
     const insert = db.prepare(`INSERT INTO sale_items
       (sale_id,product_id,name_snapshot,unit_snapshot,quantity,unit_price,unit_cost,line_total,line_cost)
       VALUES (?,?,?,?,?,?,?,?,?)`);
@@ -293,7 +295,7 @@ function createPosSale({ items, paid, discount = 0, customerId = null, cashierNa
   });
 }
 
-function returnSale(saleId, productId, quantity, reason, restock, actorName, audit = null) {
+function returnSale(saleId, productId, quantity, reason, restock, actorName, audit = null, refundMethod = 'unknown') {
   return transaction(() => {
     const sale = db.prepare('SELECT * FROM sales WHERE id=?').get(saleId);
     if (!sale) throw Object.assign(new Error('البيع غير موجود'), { status: 404 });
@@ -303,8 +305,10 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName, aud
     const already = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty FROM sale_returns WHERE sale_id=? AND product_id=?').get(saleId, productId).qty;
     if (already + qty > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
     const amount = round(item.unit_price * qty);
-    db.prepare('INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,reason) VALUES (?,?,?,?,?,?,?)')
-      .run(saleId, productId, qty, amount, round(item.unit_cost * qty), restock ? 1 : 0, String(reason || '').slice(0, 300));
+    const method = String(refundMethod || 'unknown').toLowerCase();
+    if (!['cash','card','bank','other','unknown'].includes(method)) throw Object.assign(new Error('طريقة رد المبلغ غير صالحة'), { status: 400 });
+    db.prepare('INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason) VALUES (?,?,?,?,?,?,?,?)')
+      .run(saleId, productId, qty, amount, round(item.unit_cost * qty), restock ? 1 : 0, method, String(reason || '').slice(0, 300));
     if (restock) {
       db.prepare('UPDATE products SET stock=stock+?,updated_at=datetime(\'now\') WHERE id=?').run(qty, productId);
       stockMovement(productId, 'return', qty, 'sale_return', saleId, reason || 'إرجاع بيع');
@@ -318,7 +322,7 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName, aud
   });
 }
 
-function receivePurchase({ supplierId, reference, paid = 0, notes, items, audit = null }) {
+function receivePurchase({ supplierId, reference, paid = 0, paidMethod = 'cash', notes, items, audit = null }) {
   return transaction(() => {
     if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('أضف منتجاً واحداً على الأقل'), { status: 400 });
     const supplier = db.prepare('SELECT * FROM suppliers WHERE id=? AND active=1').get(supplierId);
@@ -336,6 +340,8 @@ function receivePurchase({ supplierId, reference, paid = 0, notes, items, audit 
     });
     total = round(total);
     const cash = Math.min(total, Math.max(0, round(paid)));
+    const paymentMethod = String(paidMethod || 'cash').toLowerCase();
+    if (!['cash','card','bank','other'].includes(paymentMethod)) throw Object.assign(new Error('طريقة أداء المشتريات غير صالحة'), { status: 400 });
     const result = db.prepare(`INSERT INTO purchases (supplier_id,reference,total,paid,notes) VALUES (?,?,?,?,?)`)
       .run(supplierId, reference || uniqueRef('PUR'), total, cash, String(notes || '').slice(0, 500));
     const insert = db.prepare('INSERT INTO purchase_items (purchase_id,product_id,quantity,unit_cost,total) VALUES (?,?,?,?,?)');
@@ -345,6 +351,7 @@ function receivePurchase({ supplierId, reference, paid = 0, notes, items, audit 
       stockMovement(p.id, 'purchase', qty, 'purchase', result.lastInsertRowid, 'استلام مشتريات');
     });
     db.prepare('UPDATE suppliers SET balance=balance+? WHERE id=?').run(round(total - cash), supplierId);
+    if (cash > 0) db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplierId,cash,paymentMethod,'أداء عند استلام المشتريات: '+String(reference||'').slice(0,100));
     const purchase = { id: result.lastInsertRowid, total, balance: round(total - cash) };
     if (typeof audit === 'function') audit(purchase);
     return purchase;
