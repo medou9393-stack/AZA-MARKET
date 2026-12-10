@@ -219,6 +219,31 @@ async function run() {
     assert.equal(db.prepare('SELECT balance FROM users WHERE id=?').get(customerId).balance, customerBalanceBefore + 7, 'customer charge updates balance');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.balance_charged' AND entity_id=?").get(String(customerId)).count, 1, 'customer charge is audited');
 
+    const stockBeforeReadOnlyAttempt = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
+    const movementsBeforeReadOnlyAttempt = db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count;
+    const readOnlyStockPost = await fetch(base + '/admin/products/' + productId + '/stock', {
+      method: 'POST',
+      headers: { cookie: sessions.get('inventory').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('inventory').csrf, delta: '2', note: 'اختبار منع تعديل المخزون' }),
+      redirect: 'manual'
+    });
+    assert.equal(readOnlyStockPost.status, 403, 'inventory.read staff cannot adjust stock');
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, stockBeforeReadOnlyAttempt, 'read-only stock denial leaves product stock unchanged');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count, movementsBeforeReadOnlyAttempt, 'read-only stock denial creates no movement');
+
+    const adminStockBefore = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
+    const adminMovementsBefore = db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count;
+    const adminStockPost = await fetch(base + '/admin/products/' + productId + '/stock', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, delta: '2', note: 'اختبار تسوية المخزون' }),
+      redirect: 'manual'
+    });
+    assert.equal(adminStockPost.status, 302, 'admin can adjust stock');
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, adminStockBefore + 2, 'admin stock adjustment updates product quantity');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_movements WHERE product_id=?').get(productId).count, adminMovementsBefore + 1, 'admin stock adjustment creates one movement');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='inventory.stock_adjusted' AND entity_id=?").get(String(productId)).count, 1, 'admin stock adjustment is audited');
+
     const deniedPost = await fetch(base + '/admin/products/1/stock', {
       method: 'POST',
       headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
