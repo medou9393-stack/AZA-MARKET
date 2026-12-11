@@ -74,6 +74,8 @@ function createSuppliersRepository(database) {
   async function recordPayment(supplierId, input = {}) {
     const id = positiveId(supplierId);
     const value = amount(input.amount);
+    const method = text(input.method || 'cash', 40).toLowerCase();
+    if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('Invalid supplier payment method'), { status: 400 });
     return database.transaction(async tx => {
       const supplier = await tx.one('SELECT id,balance,active FROM aza_app.suppliers WHERE id=$1 FOR UPDATE', [id]);
       if (!supplier || supplier.active !== true) throw Object.assign(new Error('Supplier is unavailable'), { status: 404 });
@@ -81,7 +83,7 @@ function createSuppliersRepository(database) {
       if (balance < -0.005) throw Object.assign(new Error('Payment exceeds supplier balance'), { status: 409 });
       const payment = await tx.one(
         'INSERT INTO aza_app.supplier_payments (supplier_id,amount,method,note) VALUES ($1,$2,$3,$4) RETURNING id,supplier_id,amount,method,note,created_at',
-        [id, value, text(input.method || 'cash', 40), text(input.note, 300)]
+        [id, value, method, text(input.note, 300)]
       );
       await tx.query('UPDATE aza_app.suppliers SET balance=$1 WHERE id=$2', [Math.max(0, balance), id]);
       await audit.recordInTransaction(tx, {
