@@ -57,7 +57,7 @@ async function listStockLevels({ lowStockOnly = false, limit = 500 } = {}) {
     const id = Number(productId);
     const counted = Number(countedStock);
     const reason = String(note || '').trim().slice(0, 300);
-    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(counted) || counted < 0 || counted > 999999 || Math.round(counted * 1000) !== counted * 1000) {
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(counted) || counted < 0 || counted > 999999 || Math.abs(counted * 1000 - Math.round(counted * 1000)) > 1e-7) {
       throw Object.assign(new Error('Invalid product or counted stock quantity'), { status: 400 });
     }
     if (reason.length < 3) throw Object.assign(new Error('A reason is required for stock adjustment'), { status: 400 });
