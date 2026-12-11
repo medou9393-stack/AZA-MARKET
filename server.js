@@ -248,7 +248,7 @@ function loginUser(req, res, user) {
     maxAge: SESSION_DAYS * 86400000, path: '/'
   });
   req.session = session;
-  req.user = { ...user, permissions: (() => { try { return normalizePermissions(user.permissions); } catch (_) { return [...require('./staff-permissions').DEFAULT_STAFF_PERMISSIONS]; } })() };
+  req.user = { ...user, permissions: (() => { try { return normalizePermissions(user.permissions); } catch (_) { return []; } })() };
 }
 
 // ---------- Public storefront ----------
