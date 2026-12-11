@@ -32,6 +32,13 @@ assert.match(expensePaymentSql, /'cash'.*'card'.*'bank'.*'other'.*'unknown'/i);
 assert.match(expensePaymentSql, /idx_expenses_payment_created/i);
 assert.doesNotMatch(expensePaymentSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
 
+const refundMethodSql = fs.readFileSync(path.join(__dirname, 'supabase', 'migrations', '202612110001_sale_return_refund_method.sql'), 'utf8');
+assert.match(refundMethodSql, /ADD COLUMN IF NOT EXISTS refund_method TEXT NOT NULL DEFAULT 'unknown'/i);
+assert.match(refundMethodSql, /sale_returns_refund_method_check/);
+assert.match(refundMethodSql, /'cash'.*'card'.*'bank'.*'other'.*'unknown'/i);
+assert.match(refundMethodSql, /idx_sale_returns_refund_method_created/i);
+assert.doesNotMatch(refundMethodSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\\s/i);
+
 console.log('PASS isolated PostgreSQL schema safeguards');
 
 const permissionSql = fs.readFileSync(path.join(__dirname, 'supabase', 'migrations', '202612090003_staff_permissions.sql'), 'utf8');
