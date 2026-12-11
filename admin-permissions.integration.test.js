@@ -109,7 +109,7 @@ async function run() {
     assert.equal(pickingPost.status, 302, 'admin can update order picking');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='order.picking_updated' AND entity_id=?").get(String(pickingOrderId)).count, 1, 'order picking update is recorded in audit log');
 
-    const supplierId = db.prepare("INSERT INTO suppliers (name) VALUES ('مورد اختبار')").run().lastInsertRowid;
+    const supplierId = db.prepare("INSERT INTO suppliers (name,balance) VALUES ('مورد اختبار',10)").run().lastInsertRowid;
     const supplierPaymentDenied = await fetch(base + '/admin/suppliers/' + supplierId + '/payment', {
       method: 'POST',
       headers: { cookie: sessions.get('pos').cookie, 'content-type': 'application/x-www-form-urlencoded' },
