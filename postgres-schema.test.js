@@ -37,7 +37,7 @@ assert.match(refundMethodSql, /ADD COLUMN IF NOT EXISTS refund_method TEXT NOT N
 assert.match(refundMethodSql, /sale_returns_refund_method_check/);
 assert.match(refundMethodSql, /'cash'.*'card'.*'bank'.*'other'.*'unknown'/i);
 assert.match(refundMethodSql, /idx_sale_returns_refund_method_created/i);
-assert.doesNotMatch(refundMethodSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\\s/i);
+assert.doesNotMatch(refundMethodSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
 
 console.log('PASS isolated PostgreSQL schema safeguards');
 
