@@ -46,7 +46,7 @@
         const meta=document.createElement('div');meta.className='small muted';meta.textContent=money(i.product.selling_price)+' / '+String(units[i.product.unit]||i.product.unit||'');
         const quantityControl=document.createElement('div');quantityControl.className='quantity-control mt-1';
         const decrease=document.createElement('button');decrease.type='button';decrease.dataset.dec='';decrease.setAttribute('aria-label','تقليل');decrease.textContent='−';
-        const quantity=document.createElement('input');quantity.type='number';quantity.min='1';quantity.step='1';quantity.value=String(i.quantity);quantity.dataset.qty='';quantity.setAttribute('aria-label','الكمية');
+        const fractional=['kg','liter'].includes(i.product.unit);const quantity=document.createElement('input');quantity.type='number';quantity.min=fractional?'0.01':'1';quantity.step=fractional?'0.01':'1';quantity.value=String(i.quantity);quantity.dataset.qty='';quantity.setAttribute('aria-label','الكمية');
         const increase=document.createElement('button');increase.type='button';increase.dataset.inc='';increase.setAttribute('aria-label','زيادة');increase.textContent='+';
         quantityControl.append(decrease,quantity,increase);details.append(nameLink,meta,quantityControl);
         const actions=document.createElement('div');actions.className='text-center';
@@ -62,13 +62,14 @@
       if(freeHint){if(method==='delivery'&&settings.free_delivery_threshold!==null&&t.subtotal<settings.free_delivery_threshold){freeHint.textContent='باقي '+money(settings.free_delivery_threshold-t.subtotal)+' باش تستافد من التوصيل المجاني.';freeHint.classList.remove('hidden')}else if(method==='delivery'&&t.fee===0&&settings.free_delivery_threshold!==null){freeHint.textContent='مبروك! حصلت على التوصيل المجاني.';freeHint.classList.remove('hidden')}else{freeHint.textContent='';freeHint.classList.add('hidden')}}
       $$('[data-line]',list).forEach(row=>{
         const id=Number(row.dataset.line);const input=$('[data-qty]',row);
-        $('[data-dec]',row).onclick=()=>change(id,Number(input.value)-1);
-        $('[data-inc]',row).onclick=()=>change(id,Number(input.value)+1);
-        input.onchange=()=>change(id,Number(input.value));
+        const step=['kg','liter'].includes(i.product.unit)?0.01:1;
+        $('[data-dec]',row).onclick=()=>change(id,Number(input.value)-step,i.product.unit);
+        $('[data-inc]',row).onclick=()=>change(id,Number(input.value)+step,i.product.unit);
+        input.onchange=()=>change(id,Number(input.value),i.product.unit);
         $('[data-remove]',row).onclick=()=>{save(cart().filter(i=>Number(i.id)!==id));paint()};
       });
     }
-    function change(id,qty){qty=Math.max(1,Math.min(999,Math.floor(qty||1)));save(cart().map(i=>Number(i.id)===id?{...i,quantity:qty}:i));paint()}
+    function change(id,qty,unit='piece'){const fractional=['kg','liter'].includes(unit);qty=Number(qty);if(!Number.isFinite(qty)||qty<=0)qty=fractional?0.01:1;qty=fractional?Math.round((qty+Number.EPSILON)*100)/100:Math.floor(qty);qty=Math.max(fractional?0.01:1,Math.min(999,qty));save(cart().map(i=>Number(i.id)===id?{...i,quantity:qty}:i));paint()}
     $$('input[name="fulfillment"]').forEach(r=>r.addEventListener('change',paint));
     $('#checkout-form')?.addEventListener('submit',async e=>{
       e.preventDefault();const btn=$('#checkout-btn');const method=$('input[name="fulfillment"]:checked').value;
@@ -84,7 +85,7 @@
     paint();document.addEventListener('cart:changed',paint);
   }
 
-  const detail=$('#product-detail');if(detail){const input=$('#detail-qty');$('#detail-dec')?.addEventListener('click',()=>input.value=Math.max(1,Number(input.value)-1));$('#detail-inc')?.addEventListener('click',()=>input.value=Math.min(999,Number(input.value)+1));$('#detail-add')?.addEventListener('click',()=>add(detail.dataset.id,input.value))}
+  const detail=$('#product-detail');if(detail){const input=$('#detail-qty'),step=['kg','liter'].includes(detail.dataset.unit)?0.01:1;input.min=String(step);input.step=String(step);$('#detail-dec')?.addEventListener('click',()=>input.value=Math.max(step,Math.round((Number(input.value)-step+Number.EPSILON)*100)/100));$('#detail-inc')?.addEventListener('click',()=>input.value=Math.min(999,Math.round((Number(input.value)+step+Number.EPSILON)*100)/100));$('#detail-add')?.addEventListener('click',()=>add(detail.dataset.id,input.value))}
 
   $$('[data-share-qr]').forEach(btn=>btn.addEventListener('click',async()=>{
     const src=btn.dataset.shareQr;const order=btn.dataset.order;
