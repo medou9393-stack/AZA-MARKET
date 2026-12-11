@@ -54,7 +54,7 @@ function fakeDatabase() {
             const remaining = items.filter(i => state.returns.filter(r => r.sale_id === i.sale_id && r.product_id === i.product_id).reduce((sum, r) => sum + r.quantity, 0) < i.quantity).length;
             return { items_remaining: remaining };
           }
-          if (sql.startsWith('SELECT id,receipt_number,subtotal,discount,total,status FROM aza_app.sales')) return state.sales.find(s => s.id === Number(values[0])) || null;
+          if (sql.startsWith('SELECT id,receipt_number,subtotal,discount,delivery_fee,total,status FROM aza_app.sales')) return state.sales.find(s => s.id === Number(values[0])) || null;
           if (sql.startsWith('INSERT INTO aza_app.customer_payments')) {
             const [customer_id, amount, method, note] = values;
             const row = { id: nextPayment++, customer_id, amount, method, note };
@@ -108,6 +108,8 @@ async function main() {
   assert.equal(db.state.products[0].stock, 8);
   assert.equal(db.state.movements.length, 1);
   assert.equal(db.state.audit.at(-1).action, 'sale.created');
+  db.state.sales[0].delivery_fee = 10;
+  db.state.sales[0].total = 32;
   await assert.rejects(sales.createSale({ receiptNumber: 'REC-OVER', items: [{ productId: 1, quantity: 7 }], paid: 100 }), e => e.status === 409);
   assert.equal(db.state.products[0].stock, 8, 'failed sale does not change stock');
 
@@ -115,12 +117,13 @@ async function main() {
   assert.equal(firstReturn.refund_method, 'cash', 'the actual cash refund method is persisted');
   await assert.rejects(sales.returnSale(sale.id, 1, 0.1, { refundMethod: 'crypto' }), e => e.status === 400);
   assert.equal(db.state.returns.length, 1, 'invalid refund methods do not create return records');
-  assert.equal(firstReturn.amount, 11, 'return refund includes the proportional sale discount');
+  assert.equal(firstReturn.amount, 11, 'item refund applies the product discount but excludes the delivery fee');
   assert.equal(firstReturn.status, 'partial_return');
   assert.equal(db.state.products[0].stock, 9);
   await assert.rejects(sales.returnSale(sale.id, 1, 2), e => e.status === 409);
   const finalReturn = await sales.returnSale(sale.id, 1, 1, { restock: false, refund_method: 'card' });
   assert.equal(finalReturn.refund_method, 'card', 'snake-case refund method is accepted');
+  assert.equal(finalReturn.status, 'returned', 'all sold quantities returned means returned even when delivery fee is not refunded');
   assert.equal(finalReturn.status, 'returned');
   assert.equal(db.state.products[0].stock, 9, 'non-restocked returns do not increase inventory');
   assert.equal(db.state.audit.filter(x => x.action === 'sale.returned').length, 2);
