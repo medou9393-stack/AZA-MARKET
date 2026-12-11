@@ -198,8 +198,8 @@ async function run() {
   assert.match(await admin.locator('#pos-total').innerText(), /1,50|1\.50/);
   await admin.fill('#pos-paid', '1.5');
   await admin.click('#pos-pay');
-  await admin.waitForURL(/\\/admin\\/sales\\/\\d+$/);
-  const posSaleId = Number(admin.url().match(/\\/admin\\/sales\\/(\\d+)$/)[1]);
+  await admin.waitForURL(/\/admin\/sales\/\d+$/);
+  const posSaleId = Number(admin.url().match(/\/admin\/sales\/(\d+)$/)[1]);
   assert.equal(db.prepare('SELECT quantity FROM sale_items WHERE sale_id=? AND product_id=?').get(posSaleId, uploaded.id).quantity, 0.5);
   console.log('PASS fractional kilogram POS sale');
 
