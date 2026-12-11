@@ -136,6 +136,10 @@ async function main() {
 
   db.state.products[0].selling_price = 1;
   const roundingSale = await sales.createSale({ receiptNumber: 'REC-ROUNDING-REFUND', items: [{ productId: 1, quantity: 1 }], discount: 0.5, paid: 0.5 });
+  await assert.rejects(
+    sales.returnSale(roundingSale.id, 1, 0.0001, { restock: false }),
+    error => error.status === 400
+  );
   let roundingRefundTotal = 0;
   for (let i = 0; i < 100; i++) {
     const partial = await sales.returnSale(roundingSale.id, 1, 0.01, { restock: false, refundMethod: 'cash' });
