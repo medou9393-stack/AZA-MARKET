@@ -194,7 +194,7 @@ function createPostgresOperationsRouter({
     if (!session) return res.status(409).json({ ok: false, error: 'Open a cash register shift before recording cash returns' });
     return send(res, await sales.returnSale(
       req.params.id, req.body?.productId, req.body?.quantity,
-      { restock: req.body?.restock !== false, reason: req.body?.reason || '', cashSessionId: session.id, actorUserId: req.user.id }
+      { restock: req.body?.restock !== false, reason: req.body?.reason || '', refundMethod: req.body?.refundMethod || req.body?.refund_method || 'unknown', cashSessionId: session.id, actorUserId: req.user.id }
     ), 201);
   });
 
