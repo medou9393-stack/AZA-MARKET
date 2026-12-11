@@ -341,7 +341,10 @@ function receivePurchase({ supplierId, reference, paid = 0, paidMethod = 'cash',
       return { p, qty, cost };
     });
     total = round(total);
-    const cash = Math.min(total, Math.max(0, round(paid)));
+    const cash = round(paid);
+    if (!Number.isFinite(cash) || cash < 0 || cash > total) {
+      throw Object.assign(new Error('المبلغ المدفوع يجب أن يكون بين صفر وإجمالي المشتريات'), { status: 400 });
+    }
     const paymentMethod = String(paidMethod || 'cash').toLowerCase();
     if (!['cash','card','bank','other'].includes(paymentMethod)) throw Object.assign(new Error('طريقة أداء المشتريات غير صالحة'), { status: 400 });
     const result = db.prepare(`INSERT INTO purchases (supplier_id,reference,total,paid,notes) VALUES (?,?,?,?,?)`)
