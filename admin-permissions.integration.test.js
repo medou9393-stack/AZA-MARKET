@@ -126,7 +126,7 @@ async function run() {
       redirect: 'manual'
     });
     assert.equal(supplierPayment.status, 302, 'finance staff can record supplier payment');
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='supplier.payment_recorded' AND entity_id=?").get(String(supplierId)).count, 1, 'supplier payment is audited');
+    assert.equal(supplierPayment.headers.get('location'), '/admin/suppliers?paid=1', 'finance staff payment succeeds; supplier balance='+JSON.stringify(db.prepare('SELECT balance FROM suppliers WHERE id=?').get(supplierId))+'; payments='+JSON.stringify(db.prepare('SELECT * FROM supplier_payments WHERE supplier_id=?').all(supplierId)));\n    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='supplier.payment_recorded' AND entity_id=?").get(String(supplierId)).count, 1, 'supplier payment is audited');
 
     const customerPaymentDenied = await fetch(base + '/admin/customers/' + customerId + '/payment', {
       method: 'POST',
