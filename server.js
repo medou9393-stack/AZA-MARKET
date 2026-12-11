@@ -682,16 +682,23 @@ app.post('/admin/suppliers', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (r
 app.post('/admin/suppliers/:id/payment', requirePermission(PERMISSIONS.SUPPLIERS_MANAGE), (req, res) => {
   const amount = commerce.round(req.body.amount);
   if (!Number.isFinite(amount) || amount<=0) return res.redirect('/admin/suppliers?error=invalid');
-  transaction(() => {
-    const supplier = db.prepare('SELECT * FROM suppliers WHERE id=?').get(req.params.id);
-    if (!supplier) throw new Error('المورد غير موجود');
-    const method = String(req.body.method || 'cash').toLowerCase();
-    if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة الأداء غير صالحة'), { status: 400 });
-    db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplier.id,amount,method,String(req.body.note||''));
-    db.prepare('UPDATE suppliers SET balance=balance-? WHERE id=?').run(amount,supplier.id);
-    auditRequest(req, 'supplier.payment_recorded', 'supplier', supplier.id, { amount, method });
-  });
-  res.redirect('/admin/suppliers?paid=1');
+  try {
+    transaction(() => {
+      const supplier = db.prepare('SELECT * FROM suppliers WHERE id=?').get(req.params.id);
+      if (!supplier) throw Object.assign(new Error('المورد غير موجود'), { status: 404 });
+      if (amount > Math.max(0, commerce.round(supplier.balance))) {
+        throw Object.assign(new Error('المبلغ أكبر من الدين المتبقي للمورد'), { status: 409 });
+      }
+      const method = String(req.body.method || 'cash').toLowerCase();
+      if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة الأداء غير صالحة'), { status: 400 });
+      db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplier.id,amount,method,String(req.body.note||''));
+      db.prepare('UPDATE suppliers SET balance=balance-? WHERE id=?').run(amount,supplier.id);
+      auditRequest(req, 'supplier.payment_recorded', 'supplier', supplier.id, { amount, method });
+    });
+    res.redirect('/admin/suppliers?paid=1');
+  } catch (e) {
+    res.redirect('/admin/suppliers?error='+encodeURIComponent(e.message));
+  }
 });
 app.get('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (req, res) => {
   const suppliers = db.prepare('SELECT * FROM suppliers WHERE active=1 ORDER BY name').all();
