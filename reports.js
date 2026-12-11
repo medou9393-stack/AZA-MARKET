@@ -90,10 +90,12 @@ function report(period = 'day', anchor) {
       FROM sale_returns r
       WHERE datetime(r.created_at)>=datetime(?) AND datetime(r.created_at)<=datetime(?) GROUP BY r.product_id
     ), ids AS (SELECT product_id FROM product_sales UNION SELECT product_id FROM product_returns)
-    SELECT ps.name_snapshot,SUM(COALESCE(ps.qty,0)-COALESCE(pr.qty,0)) AS qty,
+    SELECT COALESCE(ps.name_snapshot,p.name_ar) AS name_snapshot,
+      SUM(COALESCE(ps.qty,0)-COALESCE(pr.qty,0)) AS qty,
       SUM(COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0)) AS revenue,
       SUM((COALESCE(ps.revenue,0)-COALESCE(pr.revenue,0))-(COALESCE(ps.cost,0)-COALESCE(pr.cost,0))) AS profit
-    FROM ids i LEFT JOIN product_sales ps ON ps.product_id=i.product_id LEFT JOIN product_returns pr ON pr.product_id=i.product_id
+    FROM ids i LEFT JOIN products p ON p.id=i.product_id
+    LEFT JOIN product_sales ps ON ps.product_id=i.product_id LEFT JOIN product_returns pr ON pr.product_id=i.product_id
     GROUP BY i.product_id ORDER BY revenue DESC LIMIT 10`).all(start, end, start, end);
   const daily = db.prepare(`WITH movements AS (
       SELECT date(s.created_at) AS day,s.total AS revenue,(s.total-s.cost_total) AS profit FROM sales s
