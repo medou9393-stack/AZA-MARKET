@@ -317,8 +317,10 @@ async function run() {
     const anchor = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
     const priorSale = db.prepare("INSERT INTO sales (receipt_number,subtotal,total,paid,cost_total,gross_profit,created_at) VALUES ('RETURN-PRIOR-DAY',7,7,7,3,4,?)").run(yesterday+' 12:00:00');
-    db.prepare("INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,refund_method,reason,created_at) VALUES (?,?,1,7,3,'bank','report return date test',datetime('now'))").run(priorSale.lastInsertRowid,2);
+    db.prepare("INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,refund_method,reason,created_at) VALUES (?,?,1,7,3,'bank','report return date test',datetime('now'))").run(priorSale.lastInsertRowid,3);
     const report = reports.report('day', anchor);
+    const returnedOnlyProductName = db.prepare('SELECT name_ar FROM products WHERE id=3').get().name_ar;
+    assert.ok(report.topProducts.some(row => row.name_snapshot === returnedOnlyProductName), 'a return from an earlier-period sale keeps its product name in the current report');
     const expected = db.prepare(`SELECT
       COALESCE((SELECT SUM(total) FROM sales WHERE date(created_at)=date(?)),0) AS sales,
       COALESCE((SELECT SUM(cost_total) FROM sales WHERE date(created_at)=date(?)),0) AS cogs,
