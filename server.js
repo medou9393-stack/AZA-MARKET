@@ -822,7 +822,7 @@ app.post('/admin/staff', requireAdmin, (req, res) => {
     const password = String(req.body.password || '');
     const permissions = normalizePermissions(req.body.permissions ?? []);
     if (name.length < 2 || name.length > 120) throw new Error('الاسم يجب أن يكون بين حرفين و120 حرفاً.');
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) throw new Error('البريد الإلكتروني غير صحيح.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('البريد الإلكتروني غير صحيح.');
     if (phone.length < 8 || phone.length > 32) throw new Error('رقم الهاتف غير صحيح.');
     if (password.length < 12 || password.length > 256) throw new Error('كلمة المرور يجب أن تكون بين 12 و256 حرفاً.');
     transaction(() => {
