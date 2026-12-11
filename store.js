@@ -63,13 +63,13 @@
       $$('[data-line]',list).forEach(row=>{
         const id=Number(row.dataset.line);const input=$('[data-qty]',row);
         const step=['kg','liter'].includes(i.product.unit)?0.01:1;
-        $('[data-dec]',row).onclick=()=>change(id,Number(input.value)-step,i.product.unit);
-        $('[data-inc]',row).onclick=()=>change(id,Number(input.value)+step,i.product.unit);
-        input.onchange=()=>change(id,Number(input.value),i.product.unit);
+        $('[data-dec]',row).onclick=()=>change(id,Number(input.value)-step);
+        $('[data-inc]',row).onclick=()=>change(id,Number(input.value)+step);
+        input.onchange=()=>change(id,Number(input.value));
         $('[data-remove]',row).onclick=()=>{save(cart().filter(i=>Number(i.id)!==id));paint()};
       });
     }
-    function change(id,qty,unit='piece'){const fractional=['kg','liter'].includes(unit);qty=Number(qty);if(!Number.isFinite(qty)||qty<=0)qty=fractional?0.01:1;qty=fractional?Math.round((qty+Number.EPSILON)*100)/100:Math.floor(qty);qty=Math.max(fractional?0.01:1,Math.min(999,qty));save(cart().map(i=>Number(i.id)===id?{...i,quantity:qty}:i));paint()}
+    function change(id,qty){const product=all.find(p=>p.id===id),fractional=['kg','liter'].includes(product?.unit);qty=Number(qty);if(!Number.isFinite(qty)||qty<=0)qty=fractional?0.01:1;qty=fractional?Math.round((qty+Number.EPSILON)*100)/100:Math.floor(qty);qty=Math.max(fractional?0.01:1,Math.min(999,qty));save(cart().map(i=>Number(i.id)===id?{...i,quantity:qty}:i));paint()}
     $$('input[name="fulfillment"]').forEach(r=>r.addEventListener('change',paint));
     $('#checkout-form')?.addEventListener('submit',async e=>{
       e.preventDefault();const btn=$('#checkout-btn');const method=$('input[name="fulfillment"]:checked').value;
