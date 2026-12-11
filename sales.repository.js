@@ -126,13 +126,14 @@ function createSalesRepository(database) {
       );
       if (!item) throw fail('Sale item not found', 404);
       const already = await tx.one(
-        'SELECT COALESCE(SUM(quantity),0) AS quantity FROM aza_app.sale_returns WHERE sale_id=$1 AND product_id=$2',
+        'SELECT COALESCE(SUM(quantity),0) AS quantity,COALESCE(SUM(amount),0) AS amount FROM aza_app.sale_returns WHERE sale_id=$1 AND product_id=$2',
         [saleKey, productKey]
       );
       if (round(Number(already.quantity) + qty, 3) > Number(item.quantity)) throw fail('Return quantity exceeds the quantity sold', 409);
       const productTotal = Number(sale.total) - Number(sale.delivery_fee || 0);
       const discountFactor = Number(sale.subtotal) > 0 ? productTotal / Number(sale.subtotal) : 1;
-      const amount = round(Number(item.unit_price) * qty * discountFactor);
+      const cumulativeRefund = round(Number(item.unit_price) * (Number(already.quantity) + qty) * discountFactor);
+      const amount = round(Math.max(0, cumulativeRefund - Number(already.amount || 0)));
       const costAmount = round(Number(item.unit_cost) * qty);
       const returned = await tx.one(
         'INSERT INTO aza_app.sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason,created_at',
