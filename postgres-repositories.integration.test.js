@@ -139,7 +139,7 @@ async function main() {
     assert.equal(Number(openCash.cash_expenses), 4, 'bank-paid expenses must not reduce the cash drawer');
     assert.equal(Number(openCash.expected_cash), 90, 'cash reconciliation uses the refund method rather than the original sale method');
     assert.equal((await cashRegister.listMovements(cashSession.id)).length, 2);
-    const closedCash = await cashRegister.closeSession({ sessionId: cashSession.id, countedCash: 111, actorUserId: userId });
+    const closedCash = await cashRegister.closeSession({ sessionId: cashSession.id, countedCash: 89, actorUserId: userId });
     assert.equal(Number(closedCash.expected_cash), 90);
     assert.equal(Number(closedCash.variance), -1);
     await assert.rejects(() => cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'in', amount: 1, reason: 'closed shift', actorUserId: userId }), error => error.status === 409);
