@@ -108,8 +108,10 @@ function createSalesRepository(database) {
   async function returnSale(saleId, productId, quantity, input = {}) {
     const saleKey = id(saleId, 'sale id');
     const productKey = id(productId, 'product id');
-    const qty = Number(quantity);
-    if (!Number.isFinite(qty) || qty <= 0 || qty > 999999) throw fail('Invalid return quantity');
+    const rawQuantity = Number(quantity);
+    if (!Number.isFinite(rawQuantity) || rawQuantity <= 0 || rawQuantity > 999999) throw fail('Invalid return quantity');
+    const qty = round(rawQuantity, 3);
+    if (qty <= 0) throw fail('Return quantity is below the supported precision');
     const restock = input.restock !== false;
     const refundMethod = String(input.refundMethod || input.refund_method || 'unknown').trim().toLowerCase();
     if (!['cash','card','bank','other','unknown'].includes(refundMethod)) throw fail('Invalid refund method');
