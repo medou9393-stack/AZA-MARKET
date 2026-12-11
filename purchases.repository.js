@@ -50,6 +50,8 @@ function createPurchasesRepository(database) {
     if (status === 'draft' && Number(input.paid || 0) !== 0) throw fail('Draft purchases cannot record payments');
     const paidInput = Number(input.paid || 0);
     if (!Number.isFinite(paidInput) || paidInput < 0) throw fail('Invalid paid amount');
+    const paymentMethod = String(input.paymentMethod || input.payment_method || 'cash').trim().toLowerCase();
+    if (!['cash','card','bank','other'].includes(paymentMethod)) throw fail('Invalid purchase payment method');
 
     return database.transaction(async tx => {
       const supplier = await tx.one(
@@ -107,7 +109,7 @@ function createPurchasesRepository(database) {
         if (paid > 0) {
           await tx.query(
             'INSERT INTO aza_app.supplier_payments (supplier_id,amount,method,note) VALUES ($1,$2,$3,$4)',
-            [supplierId, paid, String(input.paymentMethod || 'cash').trim().slice(0, 40), 'دفعة عند استلام المشتريات ' + reference]
+            [supplierId, paid, paymentMethod, 'دفعة عند استلام المشتريات ' + reference]
           );
         }
         const balance = round(Number(supplier.balance) + total - paid);
