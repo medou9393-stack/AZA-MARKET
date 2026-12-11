@@ -40,6 +40,8 @@ function createSalesRepository(database) {
     const paidInput = Number(input.paid);
     if (!Number.isFinite(discountInput) || discountInput < 0) throw fail('Invalid sale discount');
     if (!Number.isFinite(paidInput) || paidInput < 0) throw fail('Invalid paid amount');
+    const paymentMethod = String(input.paymentMethod || input.payment_method || 'cash').trim().toLowerCase();
+    if (!['cash','card','bank','other'].includes(paymentMethod)) throw fail('Invalid sale payment method');
     const receiptNumber = String(input.receiptNumber ?? input.receipt_number ?? '').trim();
     if (!receiptNumber || receiptNumber.length > 80) throw fail('A valid receipt number is required');
     const customerId = input.customerId == null && input.customer_id == null
@@ -77,7 +79,7 @@ function createSalesRepository(database) {
       if (paid < total) throw fail('Paid amount is less than sale total');
       const sale = await tx.one(
         "INSERT INTO aza_app.sales (receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method,status,created_at",
-        [receiptNumber, customerId, subtotal, discount, total, paid, round(paid - total), round(costTotal), round(total - costTotal), String(input.paymentMethod || input.payment_method || 'cash').trim().slice(0, 40)]
+        [receiptNumber, customerId, subtotal, discount, total, paid, round(paid - total), round(costTotal), round(total - costTotal), paymentMethod]
       );
       for (const item of items) {
         const product = byId.get(item.productId);
