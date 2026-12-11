@@ -107,6 +107,8 @@ function createSalesRepository(database) {
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0 || qty > 999999) throw fail('Invalid return quantity');
     const restock = input.restock !== false;
+    const refundMethod = String(input.refundMethod || input.refund_method || 'unknown').trim().toLowerCase();
+    if (!['cash','card','bank','other','unknown'].includes(refundMethod)) throw fail('Invalid refund method');
     const reason = String(input.reason || '').trim().slice(0, 300);
     return database.transaction(async tx => {
       if (input.cashSessionId != null) {
@@ -130,8 +132,8 @@ function createSalesRepository(database) {
       const amount = round(Number(item.unit_price) * qty * discountFactor);
       const costAmount = round(Number(item.unit_cost) * qty);
       const returned = await tx.one(
-        'INSERT INTO aza_app.sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,reason) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,sale_id,product_id,quantity,amount,cost_amount,restock,reason,created_at',
-        [saleKey, productKey, qty, amount, costAmount, restock, reason]
+        'INSERT INTO aza_app.sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason,created_at',
+        [saleKey, productKey, qty, amount, costAmount, restock, refundMethod, reason]
       );
       if (restock) {
         const product = await tx.one('SELECT id,stock,reserved FROM aza_app.products WHERE id=$1 FOR UPDATE', [productKey]);
@@ -152,7 +154,7 @@ function createSalesRepository(database) {
       await audit.recordInTransaction(tx, {
         actorUserId: input.actorUserId ?? input.actor_user_id ?? null,
         action: 'sale.returned', entityType: 'sale_return', entityId: returned.id,
-        details: { saleId: saleKey, productId: productKey, quantity: qty, amount, restock, status }
+        details: { saleId: saleKey, productId: productKey, quantity: qty, amount, restock, refundMethod, status }
       });
       return { ...returned, status };
     });
@@ -170,7 +172,7 @@ function createSalesRepository(database) {
       [saleKey]
     );
     const returns = await database.many(
-      'SELECT id,sale_id,product_id,quantity,amount,cost_amount,restock,reason,created_at FROM aza_app.sale_returns WHERE sale_id=$1 ORDER BY id',
+      'SELECT id,sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason,created_at FROM aza_app.sale_returns WHERE sale_id=$1 ORDER BY id',
       [saleKey]
     );
     return { ...sale, items, returns };
