@@ -44,7 +44,7 @@ async function main() {
     const sale = await sales.createSale({
       receiptNumber, customerId: userId,
       items: [{ productId, quantity: 1 }, { productId, quantity: 1 }],
-      discount: 2, paid: 30, actorUserId: userId
+      discount: 2, paid: 30, paymentMethod: 'card', actorUserId: userId
     });
     assert.equal(Number(sale.subtotal), 24);
     assert.equal(Number(sale.total), 22);
@@ -54,10 +54,11 @@ async function main() {
     assert.equal(Number(inventory.reserved), 2);
 
     const returned = await sales.returnSale(sale.id, productId, 2, {
-      restock: true, reason: 'CI integration return', actorUserId: userId
+      restock: true, reason: 'CI integration return', refundMethod: 'cash', actorUserId: userId
     });
     assert.equal(returned.status, 'returned');
     assert.equal(Number(returned.amount), 22, 'full return refunds the discounted sale total');
+    assert.equal(returned.refund_method, 'cash', 'refund method is stored independently from the original card sale');
     inventory = await database.one('SELECT stock,reserved FROM aza_app.products WHERE id=$1', [productId]);
     assert.equal(Number(inventory.stock), 10);
     assert.equal(Number(inventory.reserved), 2);
@@ -131,15 +132,15 @@ async function main() {
     expenseIds.push(cashExpense.id, bankExpense.id);
 
     const openCash = await cashRegister.getOpenSession();
-    assert.equal(Number(openCash.cash_sales), 22);
-    assert.equal(Number(openCash.cash_refunds), 22);
+    assert.equal(Number(openCash.cash_sales), 0, 'card-paid sales do not increase the cash drawer');
+    assert.equal(Number(openCash.cash_refunds), 22, 'cash refunds reduce the drawer even when the original sale used a card');
     assert.equal(Number(openCash.cash_customer_payments), 20);
     assert.equal(Number(openCash.cash_supplier_payments), 6, 'includes cash purchase payment and supplier settlements once');
     assert.equal(Number(openCash.cash_expenses), 4, 'bank-paid expenses must not reduce the cash drawer');
-    assert.equal(Number(openCash.expected_cash), 112, 'cash reconciliation includes cash collections, supplier payments, expenses and manual movements');
+    assert.equal(Number(openCash.expected_cash), 90, 'cash reconciliation uses the refund method rather than the original sale method');
     assert.equal((await cashRegister.listMovements(cashSession.id)).length, 2);
     const closedCash = await cashRegister.closeSession({ sessionId: cashSession.id, countedCash: 111, actorUserId: userId });
-    assert.equal(Number(closedCash.expected_cash), 112);
+    assert.equal(Number(closedCash.expected_cash), 90);
     assert.equal(Number(closedCash.variance), -1);
     await assert.rejects(() => cashRegister.recordMovement({ sessionId: cashSession.id, direction: 'in', amount: 1, reason: 'closed shift', actorUserId: userId }), error => error.status === 409);
 
