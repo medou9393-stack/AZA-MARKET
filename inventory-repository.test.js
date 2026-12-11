@@ -118,6 +118,7 @@ async function main() {
 
   await assert.rejects(repo.reserveItems([{ productId: 999, quantity: 1 }]), error => error.status === 404);
   await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0 }]), /Invalid product/);
+  await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0.0001 }]), error => error.status === 400);
   console.log('PASS PostgreSQL inventory repository tests');
 }
 
