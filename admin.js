@@ -39,7 +39,7 @@
           const name=document.createElement('b');name.textContent=String(i.product.name_ar||'');
           const price=document.createElement('div');price.className='muted';price.textContent=money(i.product.selling_price);
           details.append(name,price);
-          const quantity=document.createElement('input');quantity.type='number';quantity.min='1';quantity.step='1';quantity.value=String(i.quantity);quantity.dataset.posQty=String(i.product.id);
+          const fractional=['kg','liter'].includes(i.product.unit);const quantity=document.createElement('input');quantity.type='number';quantity.min=fractional?'0.01':'1';quantity.step=fractional?'0.01':'1';quantity.value=String(i.quantity);quantity.dataset.posQty=String(i.product.id);
           const remove=document.createElement('button');remove.type='button';remove.dataset.posRemove=String(i.product.id);remove.textContent='×';
           item.append(details,quantity,remove);list.append(item);
         });
@@ -51,7 +51,7 @@
     $('#pos-search-form')?.addEventListener('submit',e=>{e.preventDefault();const q=$('#pos-search').value.trim().toLowerCase();const p=catalog.find(p=>p.barcode===q||p.sku.toLowerCase()===q||p.name_ar.includes(q)||p.name_fr.toLowerCase().includes(q));if(p)add(p.id);else toast('المنتج غير موجود');$('#pos-search').value=''});
     $('#pos-products')?.addEventListener('click',e=>{const b=e.target.closest('[data-pos-add]');if(b)add(b.dataset.posAdd)});
     list.addEventListener('click',e=>{const b=e.target.closest('[data-pos-remove]');if(b){basket=basket.filter(i=>i.product.id!==Number(b.dataset.posRemove));paint()}});
-    list.addEventListener('change',e=>{if(e.target.matches('[data-pos-qty]')){const id=Number(e.target.dataset.posQty),p=find(id),line=basket.find(i=>i.product.id===id);let q=Math.max(1,Math.floor(Number(e.target.value)||1));q=Math.min(q,p.stock);line.quantity=q;paint()}});
+    list.addEventListener('change',e=>{if(e.target.matches('[data-pos-qty]')){const id=Number(e.target.dataset.posQty),p=find(id),line=basket.find(i=>i.product.id===id);if(!p||!line)return;const fractional=['kg','liter'].includes(p.unit);let q=Number(e.target.value);if(!Number.isFinite(q)||q<=0)q=fractional?0.01:1;q=fractional?Math.round((q+Number.EPSILON)*100)/100:Math.floor(q);q=Math.min(q,p.stock);if(q<=0)return toast('الكمية غير متوفرة');line.quantity=q;paint()}});
     $('#pos-discount')?.addEventListener('input',paint);$('#pos-paid')?.addEventListener('input',paint);
     $('#pos-clear')?.addEventListener('click',()=>{if(confirm('تفريغ السلة؟')){basket=[];paint()}});
     $('#pos-form')?.addEventListener('submit',async e=>{
