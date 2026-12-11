@@ -305,7 +305,7 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName, aud
     const qty = round(quantity);
     if (!item || !Number.isFinite(qty) || qty <= 0) throw Object.assign(new Error('منتج الإرجاع غير صالح'), { status: 400 });
     const already = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty,COALESCE(SUM(amount),0) AS amount FROM sale_returns WHERE sale_id=? AND product_id=?').get(saleId, productId);
-    if (Number(already.qty) + qty > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
+    if (round(Number(already.qty) + qty) > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
     const productTotal = Number(sale.total) - Number(sale.delivery_fee || 0);
     const refundFactor = Number(sale.subtotal) > 0 ? productTotal / Number(sale.subtotal) : 1;
     const cumulativeRefund = round(item.unit_price * (Number(already.qty) + qty) * refundFactor);
