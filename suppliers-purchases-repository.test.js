@@ -179,6 +179,10 @@ async function main() {
     items: [{ productId: 1, quantity: 1, unitCost: 2 }]
   }), error => error.status === 400);
   await assert.rejects(purchases.createPurchase({
+    supplierId: 1, reference: 'PUR-TINY',
+    items: [{ productId: 1, quantity: 0.0001, unitCost: 2 }]
+  }), error => error.status === 400);
+  await assert.rejects(purchases.createPurchase({
     supplierId: 1, reference: 'PUR-DUP', items: [{ productId: 1, quantity: 1, unitCost: 2 }, { productId: 1, quantity: 1, unitCost: 3 }]
   }), error => error.status === 400);
   await assert.rejects(purchases.createPurchase({ supplierId: 1, reference: 'PUR-BAD-METHOD', paid: 1, paymentMethod: 'crypto', items: [{ productId: 1, quantity: 1, unitCost: 1 }] }), error => error.status === 400);
