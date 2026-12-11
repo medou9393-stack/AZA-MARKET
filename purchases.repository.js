@@ -31,10 +31,14 @@ function createPurchasesRepository(database) {
           !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 999999999) {
         throw fail('Invalid product, quantity or unit cost');
       }
+      const roundedQuantity = round(quantity, 3);
+      if (roundedQuantity <= 0) throw fail('Purchase quantity is below the supported precision');
       const cost = round(unitCost);
       const previous = combined.get(productId);
       if (previous && previous.unitCost !== cost) throw fail('Duplicate product lines must use the same unit cost');
-      combined.set(productId, { productId, quantity: round((previous?.quantity || 0) + quantity, 3), unitCost: cost });
+      const combinedQuantity = round((previous?.quantity || 0) + roundedQuantity, 3);
+      if (combinedQuantity > 999999) throw fail('Combined purchase quantity is too large');
+      combined.set(productId, { productId, quantity: combinedQuantity, unitCost: cost });
     }
     return [...combined.values()].sort((a, b) => a.productId - b.productId);
   }
