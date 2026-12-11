@@ -181,6 +181,9 @@ async function main() {
   await assert.rejects(purchases.createPurchase({
     supplierId: 1, reference: 'PUR-DUP', items: [{ productId: 1, quantity: 1, unitCost: 2 }, { productId: 1, quantity: 1, unitCost: 3 }]
   }), error => error.status === 400);
+  await assert.rejects(purchases.createPurchase({ supplierId: 1, reference: 'PUR-BAD-METHOD', paid: 1, paymentMethod: 'crypto', items: [{ productId: 1, quantity: 1, unitCost: 1 }] }), error => error.status === 400);
+  await assert.rejects(suppliers.recordPayment(1, { amount: 1, method: 'crypto' }), error => error.status === 400);
+  assert.equal(db.state.payments.length, 2, 'invalid supplier payment methods do not create payment records');
   assert.equal(db.state.products[0].stock, 13, 'failed purchase rolls back inventory');
   assert.equal(db.rollbacks, 4);
 
