@@ -329,6 +329,19 @@ async function run() {
     assert.equal(db.prepare('SELECT status FROM sales WHERE id=?').get(discountedPos.json.id).status, 'returned');
   });
 
+  db.prepare('UPDATE products SET selling_price=1 WHERE id=?').run(2);
+  const roundingSale = await admin.json('/api/admin/pos', { items: [{ product_id: 2, quantity: 1 }], paid: 1, discount: 0.5, payment_method: 'card' });
+  let roundingRefundTotal = 0;
+  for (let i = 0; i < 100; i++) {
+    const partial = await admin.post(`/admin/sales/${roundingSale.json.id}/return`, { product_id: 2, quantity: 0.01, reason: 'اختبار تقريب الإرجاع الجزئي', restock: '0', refund_method: 'cash' });
+    if (partial.status !== 302) throw new Error('Partial return failed: ' + partial.status + ' ' + partial.text);
+    roundingRefundTotal += db.prepare('SELECT amount FROM sale_returns WHERE sale_id=? ORDER BY id DESC LIMIT 1').get(roundingSale.json.id).amount;
+  }
+  test('many small partial returns never exceed the discounted sale line total', () => {
+    assert.equal(Math.round((roundingRefundTotal + Number.EPSILON) * 100) / 100, 0.5);
+    assert.equal(db.prepare('SELECT status FROM sales WHERE id=?').get(roundingSale.json.id).status, 'returned');
+  });
+
   test('financial report reconciles sales, returns, cost and expenses', () => {
     const anchor = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
