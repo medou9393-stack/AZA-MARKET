@@ -36,6 +36,7 @@ async function run() {
     const inventoryId = makeUser('موظف المخزون', 'inventory-permissions@example.test', 'staff', ['inventory.read']);
     const productManagerId = makeUser('مسؤول المنتجات', 'product-manager-permissions@example.test', 'staff', ['products.manage']);
     const limitedId = makeUser('موظف محدود', 'limited-permissions@example.test', 'staff', []);
+    const malformedId = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,permissions) VALUES ('موظف بصلاحيات تالفة','malformed-permissions@example.test','0600000000','test-hash','staff','not-json')`).run().lastInsertRowid;
     const financeId = makeUser('موظف مالي', 'finance-permissions@example.test', 'staff', ['suppliers.manage','customers.manage','purchases.manage','cash']);
     const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
     const productId = db.prepare("INSERT INTO products (sku,name_ar,purchase_price,selling_price,stock,unit) VALUES ('AUDIT-TEST','منتج اختبار',4,10,5,'piece')").run().lastInsertRowid;
@@ -52,6 +53,7 @@ async function run() {
       ['inventory', makeCookie(inventoryId)],
       ['productManager', makeCookie(productManagerId)],
       ['limited', makeCookie(limitedId)],
+      ['malformed', makeCookie(malformedId)],
       ['finance', makeCookie(financeId)],
       ['customer', makeCookie(customerId)]
     ]);
@@ -68,6 +70,8 @@ async function run() {
     assert.equal((await getAs('pos', '/admin/pos')).status, 200, 'POS permission grants POS access');
     assert.equal((await getAs('inventory', '/admin/pos')).status, 403, 'inventory-only staff cannot use POS');
     assert.equal((await getAs('limited', '/admin/pos')).status, 403, 'staff without POS permission is denied');
+    assert.equal((await getAs('malformed', '/admin/pos')).status, 403, 'malformed stored permissions fail closed');
+    assert.equal((await getAs('malformed', '/admin/cash')).status, 403, 'malformed stored permissions cannot access cash');
     assert.equal((await getAs('customer', '/admin/pos')).status, 403, 'customer cannot use POS even with forged permissions');
 
     assert.equal((await getAs('inventory', '/admin/inventory')).status, 200, 'inventory.read grants inventory view');
