@@ -306,7 +306,9 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName, aud
     if (!item || !Number.isFinite(qty) || qty <= 0) throw Object.assign(new Error('منتج الإرجاع غير صالح'), { status: 400 });
     const already = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty FROM sale_returns WHERE sale_id=? AND product_id=?').get(saleId, productId).qty;
     if (already + qty > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
-    const amount = round(item.unit_price * qty);
+    const productTotal = Number(sale.total) - Number(sale.delivery_fee || 0);
+    const refundFactor = Number(sale.subtotal) > 0 ? productTotal / Number(sale.subtotal) : 1;
+    const amount = round(item.unit_price * qty * refundFactor);
     const method = String(refundMethod || 'unknown').toLowerCase();
     if (!['cash','card','bank','other','unknown'].includes(method)) throw Object.assign(new Error('طريقة رد المبلغ غير صالحة'), { status: 400 });
     db.prepare('INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason) VALUES (?,?,?,?,?,?,?,?)')
@@ -315,8 +317,11 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName, aud
       db.prepare('UPDATE products SET stock=stock+?,updated_at=datetime(\'now\') WHERE id=?').run(qty, productId);
       stockMovement(productId, 'return', qty, 'sale_return', saleId, reason || 'إرجاع بيع');
     }
-    const totalReturned = db.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM sale_returns WHERE sale_id=?').get(saleId).total;
-    const status = totalReturned >= sale.total ? 'returned' : 'partial_return';
+    const remaining = db.prepare(`SELECT COUNT(*) AS count FROM sale_items i
+      LEFT JOIN (SELECT product_id,SUM(quantity) AS quantity FROM sale_returns WHERE sale_id=? GROUP BY product_id) r
+        ON r.product_id=i.product_id
+      WHERE i.sale_id=? AND COALESCE(r.quantity,0)<i.quantity`).get(saleId, saleId).count;
+    const status = remaining === 0 ? 'returned' : 'partial_return';
     db.prepare('UPDATE sales SET status=? WHERE id=?').run(status, saleId);
     const result = { amount, status };
     if (typeof audit === 'function') audit(result);
