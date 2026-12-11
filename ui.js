@@ -171,6 +171,7 @@ async function run() {
   await admin.fill('input[name=selling_price]', '3');
   await admin.fill('input[name=stock]', '5');
   await admin.fill('input[name=low_stock_threshold]', '1');
+  await admin.locator('select[name=unit]').selectOption('kg');
   // Submit the native browser form so Chromium preserves the multipart
   // file stream. The test-only origin guard handles Chromium's null Origin
   // together with Sec-Fetch-Site: same-origin; production remains strict.
@@ -186,6 +187,21 @@ async function run() {
   assert.ok(uploaded.image.startsWith('/uploads/'));
   assert.ok(fs.existsSync(path.join(RUNTIME, 'uploads', path.basename(uploaded.image))));
   console.log('PASS product image upload');
+
+  await admin.goto(BASE + '/admin/pos');
+  await admin.locator(`[data-pos-add="${uploaded.id}"]`).click();
+  const weightQuantity = admin.locator(`[data-pos-qty="${uploaded.id}"]`);
+  assert.equal(await weightQuantity.getAttribute('step'), '0.01');
+  await weightQuantity.fill('0.5');
+  await weightQuantity.press('Tab');
+  assert.equal(await weightQuantity.inputValue(), '0.5');
+  assert.match(await admin.locator('#pos-total').innerText(), /1,50|1\.50/);
+  await admin.fill('#pos-paid', '1.5');
+  await admin.click('#pos-pay');
+  await admin.waitForURL(/\\/admin\\/sales\\/\\d+$/);
+  const posSaleId = Number(admin.url().match(/\\/admin\\/sales\\/(\\d+)$/)[1]);
+  assert.equal(db.prepare('SELECT quantity FROM sale_items WHERE sale_id=? AND product_id=?').get(posSaleId, uploaded.id).quantity, 0.5);
+  console.log('PASS fractional kilogram POS sale');
 
   await customer.setViewportSize({ width: 390, height: 844 });
   await customer.goto(BASE + '/');
