@@ -313,6 +313,22 @@ async function run() {
     assert.equal(row.restock, 0);
   });
 
+  const discountOnReturn = Math.round((p2.selling_price / 2 + Number.EPSILON) * 100) / 100;
+  const discountedPos = await admin.json('/api/admin/pos', {
+    items: [{ product_id: 2, quantity: 1 }], paid: p2.selling_price, discount: discountOnReturn, payment_method: 'card'
+  });
+  const discountedReturn = await admin.post(`/admin/sales/${discountedPos.json.id}/return`, {
+    product_id: 2, quantity: 1, reason: 'اختبار رد تخفيض البيع', restock: '1', refund_method: 'cash'
+  });
+  test('discounted POS returns refund the discounted product amount, not the list price', () => {
+    assert.equal(discountedPos.status, 201, discountedPos.text);
+    assert.equal(discountedReturn.status, 302);
+    const row = db.prepare('SELECT amount,refund_method FROM sale_returns WHERE sale_id=?').get(discountedPos.json.id);
+    assert.equal(row.amount, discountedPos.json.total);
+    assert.equal(row.refund_method, 'cash');
+    assert.equal(db.prepare('SELECT status FROM sales WHERE id=?').get(discountedPos.json.id).status, 'returned');
+  });
+
   test('financial report reconciles sales, returns, cost and expenses', () => {
     const anchor = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
