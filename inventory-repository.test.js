@@ -119,6 +119,9 @@ async function main() {
   await assert.rejects(repo.reserveItems([{ productId: 999, quantity: 1 }]), error => error.status === 404);
   await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0 }]), /Invalid product/);
   await assert.rejects(repo.reserveItems([{ productId: 2, quantity: 0.0001 }]), error => error.status === 400);
+  const fractionalCount = await repo.adjustStockCount(2, 1.001, { note: 'جرد بكمية عشرية' });
+  assert.equal(fractionalCount.stock, 1.001, 'valid thousandth precision must not be rejected by floating-point representation');
+  assert.equal(fractionalCount.delta, -2.999);
   console.log('PASS PostgreSQL inventory repository tests');
 }
 
