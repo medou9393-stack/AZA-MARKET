@@ -115,7 +115,7 @@ function createSalesRepository(database) {
         const cashSession = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [id(input.cashSessionId, 'cash session id')]);
         if (!cashSession) throw fail('Cash shift is not open', 409);
       }
-      const sale = await tx.one('SELECT id,receipt_number,subtotal,discount,total,status FROM aza_app.sales WHERE id=$1 FOR UPDATE', [saleKey]);
+      const sale = await tx.one('SELECT id,receipt_number,subtotal,discount,delivery_fee,total,status FROM aza_app.sales WHERE id=$1 FOR UPDATE', [saleKey]);
       if (!sale) throw fail('Sale not found', 404);
       if (!['completed', 'partial_return'].includes(sale.status)) throw fail('Sale cannot be returned in its current state', 409);
       const item = await tx.one(
@@ -128,7 +128,8 @@ function createSalesRepository(database) {
         [saleKey, productKey]
       );
       if (round(Number(already.quantity) + qty, 3) > Number(item.quantity)) throw fail('Return quantity exceeds the quantity sold', 409);
-      const discountFactor = Number(sale.subtotal) > 0 ? Number(sale.total) / Number(sale.subtotal) : 1;
+      const productTotal = Number(sale.total) - Number(sale.delivery_fee || 0);
+      const discountFactor = Number(sale.subtotal) > 0 ? productTotal / Number(sale.subtotal) : 1;
       const amount = round(Number(item.unit_price) * qty * discountFactor);
       const costAmount = round(Number(item.unit_cost) * qty);
       const returned = await tx.one(
