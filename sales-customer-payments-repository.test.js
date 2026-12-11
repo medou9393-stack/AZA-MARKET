@@ -41,7 +41,7 @@ function fakeDatabase() {
             state.audit.push(row); return row;
           }
           if (sql.startsWith('SELECT id,product_id,quantity,unit_price,unit_cost FROM aza_app.sale_items')) return state.saleItems.find(i => i.sale_id === Number(values[0]) && i.product_id === Number(values[1])) || null;
-          if (sql.startsWith('SELECT COALESCE(SUM(quantity)')) return { quantity: state.returns.filter(r => r.sale_id === Number(values[0]) && r.product_id === Number(values[1])).reduce((s,r) => s+r.quantity,0) };
+          if (sql.startsWith('SELECT COALESCE(SUM(quantity)')) { const rows = state.returns.filter(r => r.sale_id === Number(values[0]) && r.product_id === Number(values[1])); return { quantity: rows.reduce((s,r) => s+r.quantity,0), amount: rows.reduce((s,r) => s+r.amount,0) }; }
           if (sql.startsWith('INSERT INTO aza_app.sale_returns')) {
             const [sale_id, product_id, quantity, amount, cost_amount, restock, refund_method, reason] = values;
             const row = { id: nextReturn++, sale_id, product_id, quantity, amount, cost_amount, restock, refund_method, reason };
@@ -130,6 +130,15 @@ async function main() {
   assert.equal(db.state.products[0].stock, 9, 'non-restocked returns do not increase inventory');
   assert.equal(db.state.audit.filter(x => x.action === 'sale.returned').length, 2);
   assert.equal((await sales.getSale(sale.id)).returns.length, 2);
+
+  db.state.products[0].selling_price = 1;
+  const roundingSale = await sales.createSale({ receiptNumber: 'REC-ROUNDING-REFUND', items: [{ productId: 1, quantity: 1 }], discount: 0.5, paid: 0.5 });
+  let roundingRefundTotal = 0;
+  for (let i = 0; i < 100; i++) {
+    const partial = await sales.returnSale(roundingSale.id, 1, 0.01, { restock: false, refundMethod: 'cash' });
+    roundingRefundTotal += partial.amount;
+  }
+  assert.equal(Math.round((roundingRefundTotal + Number.EPSILON) * 100) / 100, 0.5, 'many small partial returns must refund exactly the discounted line total, not over-refund due to per-return rounding');
 
   const charge = await accounts.recordCharge(7, { amount: 100, actorUserId: 9 });
   assert.equal(charge.balance, 100);
