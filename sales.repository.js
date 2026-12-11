@@ -26,7 +26,9 @@ function createSalesRepository(database) {
       const productId = id(row.productId ?? row.product_id, 'product id');
       const quantity = Number(row.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 999999) throw fail('Invalid sale quantity');
-      const next = round((combined.get(productId) || 0) + quantity, 3);
+      const roundedQuantity = round(quantity, 3);
+      if (roundedQuantity <= 0) throw fail('Sale quantity is below the supported precision');
+      const next = round((combined.get(productId) || 0) + roundedQuantity, 3);
       if (next > 999999) throw fail('Combined sale quantity is too large');
       combined.set(productId, next);
     }
