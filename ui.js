@@ -188,6 +188,20 @@ async function run() {
   assert.ok(fs.existsSync(path.join(RUNTIME, 'uploads', path.basename(uploaded.image))));
   console.log('PASS product image upload');
 
+  await customer.goto(BASE + '/products/' + uploaded.id);
+  await customer.fill('#detail-qty', '0.5');
+  await customer.click('#detail-add');
+  await customer.goto(BASE + '/cart');
+  const storefrontQuantity = customer.locator('[data-qty]');
+  await storefrontQuantity.waitFor();
+  assert.equal(await storefrontQuantity.getAttribute('step'), '0.01');
+  assert.equal(await storefrontQuantity.inputValue(), '0.5');
+  await customer.click('#checkout-btn');
+  await customer.waitForURL(/\/account\/orders\/\d+\?created=1$/);
+  const fractionalOrderId = Number(customer.url().match(/\/account\/orders\/(\d+)\?created=1$/)[1]);
+  assert.equal(db.prepare('SELECT quantity_ordered FROM order_items WHERE order_id=? AND product_id=?').get(fractionalOrderId, uploaded.id).quantity_ordered, 0.5);
+  console.log('PASS fractional kilogram storefront checkout');
+
   await admin.goto(BASE + '/admin/pos');
   await admin.locator(`[data-pos-add="${uploaded.id}"]`).click();
   const weightQuantity = admin.locator(`[data-pos-qty="${uploaded.id}"]`);
