@@ -108,6 +108,9 @@ async function main() {
   assert.equal(db.state.products[0].stock, 8);
   assert.equal(db.state.movements.length, 1);
   assert.equal(db.state.audit.at(-1).action, 'sale.created');
+  await assert.rejects(sales.createSale({
+    receiptNumber: 'REC-TINY', items: [{ productId: 1, quantity: 0.0001 }], paid: 1
+  }), error => error.status === 400);
   db.state.sales[0].delivery_fee = 10;
   db.state.sales[0].total = 32;
   await assert.rejects(sales.createSale({ receiptNumber: 'REC-OVER', items: [{ productId: 1, quantity: 7 }], paid: 100 }), e => e.status === 409);
