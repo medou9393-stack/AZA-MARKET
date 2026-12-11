@@ -112,6 +112,8 @@ async function main() {
   db.state.sales[0].total = 32;
   await assert.rejects(sales.createSale({ receiptNumber: 'REC-OVER', items: [{ productId: 1, quantity: 7 }], paid: 100 }), e => e.status === 409);
   assert.equal(db.state.products[0].stock, 8, 'failed sale does not change stock');
+  await assert.rejects(sales.createSale({ receiptNumber: 'REC-BAD-METHOD', items: [{ productId: 1, quantity: 1 }], paid: 20, paymentMethod: 'crypto' }), e => e.status === 400);
+  assert.equal(db.state.sales.length, 1, 'invalid sale payment methods do not create sales');
 
   const firstReturn = await sales.returnSale(sale.id, 1, 1, { reason: 'تجربة', restock: true, refundMethod: 'cash', actorUserId: 9 });
   assert.equal(firstReturn.refund_method, 'cash', 'the actual cash refund method is persisted');
