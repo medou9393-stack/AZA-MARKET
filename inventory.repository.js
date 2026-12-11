@@ -24,7 +24,10 @@ function createInventoryRepository(database) {
         throw Object.assign(new Error('Invalid product or stock quantity'), { status: 400 });
       }
       const rounded = Math.round((quantity + Number.EPSILON) * 1000) / 1000;
-      combined.set(id, Math.round(((combined.get(id) || 0) + rounded + Number.EPSILON) * 1000) / 1000);
+      if (rounded <= 0) throw Object.assign(new Error('Stock quantity is below the supported precision'), { status: 400 });
+      const total = Math.round(((combined.get(id) || 0) + rounded + Number.EPSILON) * 1000) / 1000;
+      if (total > 999999) throw Object.assign(new Error('Combined stock quantity is too large'), { status: 400 });
+      combined.set(id, total);
     }
     return [...combined.entries()].sort((a, b) => a[0] - b[0]).map(([productId, quantity]) => ({ productId, quantity }));
   }
