@@ -62,7 +62,7 @@
       if(freeHint){if(method==='delivery'&&settings.free_delivery_threshold!==null&&t.subtotal<settings.free_delivery_threshold){freeHint.textContent='باقي '+money(settings.free_delivery_threshold-t.subtotal)+' باش تستافد من التوصيل المجاني.';freeHint.classList.remove('hidden')}else if(method==='delivery'&&t.fee===0&&settings.free_delivery_threshold!==null){freeHint.textContent='مبروك! حصلت على التوصيل المجاني.';freeHint.classList.remove('hidden')}else{freeHint.textContent='';freeHint.classList.add('hidden')}}
       $$('[data-line]',list).forEach(row=>{
         const id=Number(row.dataset.line);const input=$('[data-qty]',row);
-        const step=['kg','liter'].includes(i.product.unit)?0.01:1;
+        const product=all.find(p=>p.id===id),step=['kg','liter'].includes(product?.unit)?0.01:1;
         $('[data-dec]',row).onclick=()=>change(id,Number(input.value)-step);
         $('[data-inc]',row).onclick=()=>change(id,Number(input.value)+step);
         input.onchange=()=>change(id,Number(input.value));
