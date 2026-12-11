@@ -304,11 +304,12 @@ function returnSale(saleId, productId, quantity, reason, restock, actorName, aud
     const item = db.prepare('SELECT * FROM sale_items WHERE sale_id=? AND product_id=?').get(saleId, productId);
     const qty = round(quantity);
     if (!item || !Number.isFinite(qty) || qty <= 0) throw Object.assign(new Error('منتج الإرجاع غير صالح'), { status: 400 });
-    const already = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty FROM sale_returns WHERE sale_id=? AND product_id=?').get(saleId, productId).qty;
-    if (already + qty > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
+    const already = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty,COALESCE(SUM(amount),0) AS amount FROM sale_returns WHERE sale_id=? AND product_id=?').get(saleId, productId);
+    if (Number(already.qty) + qty > item.quantity) throw Object.assign(new Error('كمية الإرجاع أكبر من الكمية المبيعة'), { status: 400 });
     const productTotal = Number(sale.total) - Number(sale.delivery_fee || 0);
     const refundFactor = Number(sale.subtotal) > 0 ? productTotal / Number(sale.subtotal) : 1;
-    const amount = round(item.unit_price * qty * refundFactor);
+    const cumulativeRefund = round(item.unit_price * (Number(already.qty) + qty) * refundFactor);
+    const amount = round(Math.max(0, cumulativeRefund - Number(already.amount || 0)));
     const method = String(refundMethod || 'unknown').toLowerCase();
     if (!['cash','card','bank','other','unknown'].includes(method)) throw Object.assign(new Error('طريقة رد المبلغ غير صالحة'), { status: 400 });
     db.prepare('INSERT INTO sale_returns (sale_id,product_id,quantity,amount,cost_amount,restock,refund_method,reason) VALUES (?,?,?,?,?,?,?,?)')
