@@ -153,7 +153,7 @@ app.use((req, res, next) => {
   req.user = session.user_id ? {
     id: session.user_id, name: session.name, email: session.email, phone: session.phone,
     role: session.role, address: session.address, balance: session.balance,
-    permissions: (() => { try { return normalizePermissions(session.permissions); } catch (_) { return [...require('./staff-permissions').DEFAULT_STAFF_PERMISSIONS]; } })()
+    permissions: (() => { try { return normalizePermissions(session.permissions); } catch (_) { return []; } })()
   } : null;
   res.locals.user = req.user;
   res.locals.canPermission = permission => hasPermission(req.user, permission);
