@@ -485,9 +485,15 @@ app.post('/admin/products/:id/edit', requirePermission(PERMISSIONS.PRODUCTS_MANA
   }
 }));
 app.post('/admin/products/:id/archive', requireAdmin, (req, res) => {
-  const result = db.prepare('UPDATE products SET active=0,updated_at=datetime(\'now\') WHERE id=?').run(req.params.id);
-  if (result.changes) auditRequest(req, 'product.archived', 'product', req.params.id);
-  res.redirect('/admin/products?archived=1');
+  try {
+    transaction(() => {
+      const result = db.prepare('UPDATE products SET active=0,updated_at=datetime(\'now\') WHERE id=?').run(req.params.id);
+      if (result.changes) auditRequest(req, 'product.archived', 'product', req.params.id);
+    });
+    res.redirect('/admin/products?archived=1');
+  } catch (error) {
+    res.redirect('/admin/products?error=' + encodeURIComponent(error.message));
+  }
 });
 app.post('/admin/products/:id/stock', requirePermission(PERMISSIONS.INVENTORY_ADJUST), (req, res) => {
   try {
@@ -527,18 +533,20 @@ app.get('/admin/orders/:id', requirePermission(PERMISSIONS.ORDERS), asyncRoute(a
 app.post('/admin/orders/:id/action', requirePermission(PERMISSIONS.ORDERS), (req, res) => {
   const id = Number(req.params.id); const actor = req.user.name; const action = req.body.action;
   try {
-    if (action === 'confirm') commerce.confirmOrder(id, actor);
-    else if (action === 'cancel') commerce.cancelOrder(id, actor, req.body.reason);
-    else if (action === 'prepare') {
-      const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
-      if (!o || o.status !== 'CONFIRMED') throw new Error('لا يمكن بدء التحضير الآن');
-      db.prepare("UPDATE orders SET status='PREPARING',updated_at=datetime('now') WHERE id=?").run(id);
-      db.prepare("INSERT INTO order_events (order_id,status,note,actor_name) VALUES (?,'PREPARING','بدء التحضير',?)").run(id,actor);
-    } else if (action === 'ready') commerce.markReady(id, actor);
-    else if (action === 'dispatch') commerce.dispatchOrder(id, actor);
-    else if (action === 'deliver') commerce.finalizeOrder(id, actor, false);
-    else throw new Error('إجراء غير معروف');
-    auditRequest(req, 'order.' + action, 'order', id, { statusAction: action });
+    transaction(() => {
+      if (action === 'confirm') commerce.confirmOrder(id, actor);
+      else if (action === 'cancel') commerce.cancelOrder(id, actor, req.body.reason);
+      else if (action === 'prepare') {
+        const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
+        if (!o || o.status !== 'CONFIRMED') throw new Error('لا يمكن بدء التحضير الآن');
+        db.prepare("UPDATE orders SET status='PREPARING',updated_at=datetime('now') WHERE id=?").run(id);
+        db.prepare("INSERT INTO order_events (order_id,status,note,actor_name) VALUES (?,'PREPARING','بدء التحضير',?)").run(id,actor);
+      } else if (action === 'ready') commerce.markReady(id, actor);
+      else if (action === 'dispatch') commerce.dispatchOrder(id, actor);
+      else if (action === 'deliver') commerce.finalizeOrder(id, actor, false);
+      else throw new Error('إجراء غير معروف');
+      auditRequest(req, 'order.' + action, 'order', id, { statusAction: action });
+    });
     res.redirect('/admin/orders/'+id);
   } catch (e) { res.redirect('/admin/orders/'+id+'?error='+encodeURIComponent(e.message)); }
 });
@@ -559,8 +567,10 @@ app.get('/admin/picking/:id', requirePermission(PERMISSIONS.ORDERS), (req, res) 
 app.post('/admin/picking/:id', requirePermission(PERMISSIONS.ORDERS), (req, res) => {
   try {
     const rows = (Array.isArray(req.body.rows) ? req.body.rows : []).map(r => ({ id:r.id, actual:r.actual, missing_reason:r.missing_reason }));
-    commerce.updatePicking(Number(req.params.id), rows, req.user.name);
-    auditRequest(req, 'order.picking_updated', 'order', req.params.id, { reviewedItems: rows.length });
+    transaction(() => {
+      commerce.updatePicking(Number(req.params.id), rows, req.user.name);
+      auditRequest(req, 'order.picking_updated', 'order', req.params.id, { reviewedItems: rows.length });
+    });
     res.redirect('/admin/picking/'+req.params.id+'?saved=1');
   } catch (e) { res.redirect('/admin/picking/'+req.params.id+'?error='+encodeURIComponent(e.message)); }
 });
@@ -578,9 +588,12 @@ app.post('/api/admin/scan', requirePermission(PERMISSIONS.SCANNER), (req, res) =
 app.post('/api/admin/scan/confirm', requirePermission(PERMISSIONS.SCANNER), (req, res) => {
   try {
     const token = String(req.body.token || '').trim();
-    const order = commerce.scanOrder(token);
-    const result = commerce.finalizeOrder(order.id, req.user.name, true);
-    auditRequest(req, 'order.delivered_via_qr', 'order', order.id, { saleId: result.sale_id, receiptNumber: result.receipt_number });
+    const result = transaction(() => {
+      const order = commerce.scanOrder(token);
+      const finalized = commerce.finalizeOrder(order.id, req.user.name, true);
+      auditRequest(req, 'order.delivered_via_qr', 'order', order.id, { saleId: finalized.sale_id, receiptNumber: finalized.receipt_number });
+      return finalized;
+    });
     res.json({ ok:true, ...result });
   } catch (e) { res.status(e.status || 400).json({ error:e.message }); }
 });
