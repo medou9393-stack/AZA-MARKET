@@ -144,7 +144,7 @@ async function main() {
   assert.equal(calls.at(-1)[2].query, '123456');
 
   response = await invoke(router, 'POST /admin/api/sales', {
-    user: staff, body: { receiptNumber: 'AZA-POS-1', paid: 20, items: [{ productId: 1, quantity: 1 }] }
+    user: staff, body: { receiptNumber: 'AZA-POS-1', paid: 20, items: [{ productId: 1, quantity: 1 }], idempotency_key: '44444444-4444-4444-8444-444444444444' }
   });
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[1], 'createSale');
