@@ -22,7 +22,9 @@
   // Point of sale
   const posRoot=$('#pos-root');
   if(posRoot){
-    const catalog=JSON.parse($('#pos-catalog').textContent);let basket=[];
+    const catalog=JSON.parse($('#pos-catalog').textContent);let basket=[];let posIdempotencyKey=makePosKey();
+    function makePosKey(){if(window.crypto?.randomUUID)return window.crypto.randomUUID();const bytes=new Uint8Array(16);window.crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const hex=[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20)}
+    function renewPosKey(){posIdempotencyKey=makePosKey()}
     const list=$('#pos-cart-items');
     function find(id){return catalog.find(p=>p.id===Number(id))}
     function subtotal(){return basket.reduce((s,i)=>s+i.product.selling_price*i.quantity,0)}
@@ -47,17 +49,18 @@
       $('#pos-subtotal').textContent=money(subtotal());$('#pos-total').textContent=money(subtotal()-Number($('#pos-discount').value||0));
       const paid=Number($('#pos-paid').value||0);$('#pos-change').textContent=money(Math.max(0,paid-(subtotal()-Number($('#pos-discount').value||0))));
     }
-    function add(id){const p=find(id);if(!p)return;if(p.stock<=0)return toast('المنتج نفد من المخزون');const line=basket.find(i=>i.product.id===p.id);if(line){if(line.quantity>=p.stock)return toast('الكمية تتجاوز المخزون');line.quantity++}else basket.push({product:p,quantity:1});paint()}
+    function add(id){const p=find(id);if(!p)return;if(p.stock<=0)return toast('المنتج نفد من المخزون');const line=basket.find(i=>i.product.id===p.id);if(line){if(line.quantity>=p.stock)return toast('الكمية تتجاوز المخزون');line.quantity++}else basket.push({product:p,quantity:1});renewPosKey();paint()}
     $('#pos-search-form')?.addEventListener('submit',e=>{e.preventDefault();const q=$('#pos-search').value.trim().toLowerCase();const p=catalog.find(p=>p.barcode===q||p.sku.toLowerCase()===q||p.name_ar.includes(q)||p.name_fr.toLowerCase().includes(q));if(p)add(p.id);else toast('المنتج غير موجود');$('#pos-search').value=''});
     $('#pos-products')?.addEventListener('click',e=>{const b=e.target.closest('[data-pos-add]');if(b)add(b.dataset.posAdd)});
-    list.addEventListener('click',e=>{const b=e.target.closest('[data-pos-remove]');if(b){basket=basket.filter(i=>i.product.id!==Number(b.dataset.posRemove));paint()}});
-    list.addEventListener('change',e=>{if(e.target.matches('[data-pos-qty]')){const id=Number(e.target.dataset.posQty),p=find(id),line=basket.find(i=>i.product.id===id);if(!p||!line)return;const fractional=['kg','liter'].includes(p.unit);let q=Number(e.target.value);if(!Number.isFinite(q)||q<=0)q=fractional?0.01:1;q=fractional?Math.round((q+Number.EPSILON)*100)/100:Math.floor(q);q=Math.min(q,p.stock);if(q<=0)return toast('الكمية غير متوفرة');line.quantity=q;paint()}});
-    $('#pos-discount')?.addEventListener('input',paint);$('#pos-paid')?.addEventListener('input',paint);
-    $('#pos-clear')?.addEventListener('click',()=>{if(confirm('تفريغ السلة؟')){basket=[];paint()}});
+    list.addEventListener('click',e=>{const b=e.target.closest('[data-pos-remove]');if(b){basket=basket.filter(i=>i.product.id!==Number(b.dataset.posRemove));renewPosKey();paint()}});
+    list.addEventListener('change',e=>{if(e.target.matches('[data-pos-qty]')){const id=Number(e.target.dataset.posQty),p=find(id),line=basket.find(i=>i.product.id===id);if(!p||!line)return;const fractional=['kg','liter'].includes(p.unit);let q=Number(e.target.value);if(!Number.isFinite(q)||q<=0)q=fractional?0.01:1;q=fractional?Math.round((q+Number.EPSILON)*100)/100:Math.floor(q);q=Math.min(q,p.stock);if(q<=0)return toast('الكمية غير متوفرة');line.quantity=q;renewPosKey();paint()}});
+    $('#pos-discount')?.addEventListener('input',()=>{renewPosKey();paint()});$('#pos-paid')?.addEventListener('input',()=>{renewPosKey();paint()});
+    $('#pos-customer')?.addEventListener('change',renewPosKey);$('#pos-method')?.addEventListener('change',renewPosKey);
+    $('#pos-clear')?.addEventListener('click',()=>{if(confirm('تفريغ السلة؟')){basket=[];renewPosKey();paint()}});
     $('#pos-form')?.addEventListener('submit',async e=>{
       e.preventDefault();const total=subtotal()-Number($('#pos-discount').value||0);const paid=Number($('#pos-paid').value||0);if(paid<total)return toast('المبلغ المدفوع غير كافٍ');
       const btn=$('#pos-pay');btn.disabled=true;btn.textContent='جارٍ إتمام البيع...';
-      try{const r=await fetch('/api/admin/pos',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({items:basket.map(i=>({product_id:i.product.id,quantity:i.quantity})),paid,discount:Number($('#pos-discount').value||0),customer_id:$('#pos-customer').value||null,payment_method:$('#pos-method').value||'cash'})});const data=await r.json();if(!r.ok)throw new Error(data.error||'فشل البيع');window.location.href='/admin/sales/'+data.id}catch(err){toast(err.message);btn.disabled=false;btn.textContent='إتمام البيع'}
+      try{const r=await fetch('/api/admin/pos',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({items:basket.map(i=>({product_id:i.product.id,quantity:i.quantity})),paid,discount:Number($('#pos-discount').value||0),customer_id:$('#pos-customer').value||null,payment_method:$('#pos-method').value||'cash',idempotency_key:posIdempotencyKey})});const data=await r.json();if(!r.ok)throw new Error(data.error||'فشل البيع');window.location.href='/admin/sales/'+data.id}catch(err){toast(err.message);btn.disabled=false;btn.textContent='إتمام البيع'}
     });paint();
   }
 
