@@ -182,7 +182,8 @@ function createPostgresOperationsRouter({
   permPost('pos', '/admin/api/sales', async (req, res) => {
     const session = await cashRegister.getOpenSession();
     if (!session) return res.status(409).json({ ok: false, error: 'Open a cash register shift before recording sales' });
-    return send(res, await sales.createSale({ ...(req.body || {}), cashSessionId: session.id, ...actor(req) }), 201);
+    const sale = await sales.createSale({ ...(req.body || {}), cashSessionId: session.id, ...actor(req) });
+    return send(res, sale, sale.replayed ? 200 : 201);
   });
   permGet('pos', '/admin/api/sales/:id', async (req, res) => {
     const sale = await sales.getSale(req.params.id);
