@@ -211,10 +211,13 @@ CREATE TABLE IF NOT EXISTS sales (
   cost_total REAL NOT NULL DEFAULT 0,
   gross_profit REAL NOT NULL DEFAULT 0,
   payment_method TEXT NOT NULL DEFAULT 'cash',
+  idempotency_key TEXT,
+  idempotency_payload_hash TEXT,
   status TEXT NOT NULL DEFAULT 'completed' CHECK(status IN ('completed','returned','partial_return')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_sales_created ON sales(created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_idempotency_key ON sales(idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sale_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -309,6 +312,10 @@ CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_user_id,created_at
 `);
 
 // Safe, repeatable schema upgrades for existing SQLite installations.
+const salesColumns = new Set(db.prepare('PRAGMA table_info(sales)').all().map(column => column.name));
+if (!salesColumns.has('idempotency_key')) db.exec('ALTER TABLE sales ADD COLUMN idempotency_key TEXT');
+if (!salesColumns.has('idempotency_payload_hash')) db.exec('ALTER TABLE sales ADD COLUMN idempotency_payload_hash TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_idempotency_key ON sales(idempotency_key) WHERE idempotency_key IS NOT NULL');
 const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map(column => column.name));
 if (!userColumns.has('permissions')) db.exec('ALTER TABLE users ADD COLUMN permissions TEXT');
 const expenseColumns = new Set(db.prepare('PRAGMA table_info(expenses)').all().map(column => column.name));
