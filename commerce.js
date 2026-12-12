@@ -243,8 +243,29 @@ function scanOrder(token) {
   return order;
 }
 
-function createPosSale({ items, paid, discount = 0, customerId = null, cashierName, paymentMethod = 'cash', audit = null }) {
+function createPosSale({ items, paid, discount = 0, customerId = null, cashierName, paymentMethod = 'cash', idempotencyKey, audit = null }) {
+  const key = String(idempotencyKey || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key)) {
+    throw Object.assign(new Error('معرّف عملية البيع غير صالح. حدّث صفحة نقطة البيع وحاول مجدداً.'), { status: 400 });
+  }
+  const payload = {
+    items: Array.isArray(items) ? items.map(item => ({ product_id: Number(item.product_id), quantity: Number(item.quantity) }))
+      .sort((a, b) => a.product_id - b.product_id) : items,
+    paid: Number(paid), discount: Number(discount),
+    customerId: customerId == null || customerId === '' ? null : Number(customerId),
+    cashierName: String(cashierName || ''),
+    paymentMethod: String(paymentMethod || 'cash').toLowerCase()
+  };
+  const payloadHash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   return transaction(() => {
+    const previous = db.prepare('SELECT id,receipt_number,total,change_amount,idempotency_payload_hash FROM sales WHERE idempotency_key=?').get(key);
+    if (previous) {
+      if (previous.idempotency_payload_hash !== payloadHash) {
+        throw Object.assign(new Error('استُعمل معرّف العملية لبيع مختلف. حدّث صفحة نقطة البيع قبل إعادة المحاولة.'), { status: 409 });
+      }
+      return { id: previous.id, receipt_number: previous.receipt_number, total: previous.total,
+        change: previous.change_amount, replayed: true };
+    }
     if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
     const combined = new Map();
     for (const raw of items) {
@@ -280,9 +301,9 @@ function createPosSale({ items, paid, discount = 0, customerId = null, cashierNa
     const receipt = uniqueRef('REC');
     const cost = round(lines.reduce((s, i) => s + i.p.purchase_price * i.qty, 0));
     const result = db.prepare(`INSERT INTO sales
-      (receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method)
-      VALUES (?,?,?,?,?,?,?,?,?, ?)`).run(receipt, customerId || null, subtotal, safeDiscount, total, cash,
-      round(cash - total), cost, round(total - cost), method);
+      (receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method,idempotency_key,idempotency_payload_hash)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(receipt, customerId || null, subtotal, safeDiscount, total, cash,
+      round(cash - total), cost, round(total - cost), method, key, payloadHash);
     const insert = db.prepare(`INSERT INTO sale_items
       (sale_id,product_id,name_snapshot,unit_snapshot,quantity,unit_price,unit_cost,line_total,line_cost)
       VALUES (?,?,?,?,?,?,?,?,?)`);
