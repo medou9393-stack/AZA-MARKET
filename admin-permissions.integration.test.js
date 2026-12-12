@@ -38,6 +38,8 @@ async function run() {
     const limitedId = makeUser('موظف محدود', 'limited-permissions@example.test', 'staff', []);
     const malformedId = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,permissions) VALUES ('موظف بصلاحيات تالفة','malformed-permissions@example.test','0600000000','test-hash','staff','not-json')`).run().lastInsertRowid;
     const financeId = makeUser('موظف مالي', 'finance-permissions@example.test', 'staff', ['suppliers.manage','customers.manage','purchases.manage','cash']);
+    const scannerId = makeUser('موظف التسليم', 'scanner-permissions@example.test', 'staff', ['scanner']);
+    const reporterId = makeUser('موظف التقارير', 'reporter-permissions@example.test', 'staff', ['reports.view']);
     const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
     const productId = db.prepare("INSERT INTO products (sku,name_ar,purchase_price,selling_price,stock,unit) VALUES ('AUDIT-TEST','منتج اختبار',4,10,5,'piece')").run().lastInsertRowid;
 
@@ -55,6 +57,8 @@ async function run() {
       ['limited', makeCookie(limitedId)],
       ['malformed', makeCookie(malformedId)],
       ['finance', makeCookie(financeId)],
+      ['scanner', makeCookie(scannerId)],
+      ['reporter', makeCookie(reporterId)],
       ['customer', makeCookie(customerId)]
     ]);
 
@@ -81,6 +85,13 @@ async function run() {
     assert.equal((await getAs('admin', '/admin/audit')).status, 200, 'admin can read audit log');
     assert.equal((await getAs('pos', '/admin/audit')).status, 403, 'staff cannot read audit log');
     assert.equal((await getAs('customer', '/admin/audit')).status, 403, 'customer cannot read audit log');
+    assert.equal((await getAs('finance', '/admin/cash')).status, 200, 'cash permission grants cash register access');
+    assert.equal((await getAs('pos', '/admin/cash')).status, 403, 'POS-only staff cannot access cash register');
+    assert.equal((await getAs('scanner', '/admin/scanner')).status, 200, 'scanner permission grants QR scanner access');
+    assert.equal((await getAs('pos', '/admin/scanner')).status, 403, 'POS-only staff cannot access QR scanner');
+    assert.equal((await getAs('reporter', '/admin/reports')).status, 200, 'reports permission grants financial reports access');
+    assert.equal((await getAs('pos', '/admin/reports/export')).status, 403, 'POS-only staff cannot export financial reports');
+    assert.equal((await getAs('finance', '/admin/backups')).status, 403, 'finance staff cannot access administrator backups');
 
     const posSale = await fetch(base + '/api/admin/pos', {
       method: 'POST',
