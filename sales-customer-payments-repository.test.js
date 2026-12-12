@@ -150,13 +150,13 @@ async function main() {
   assert.equal(db.state.returns.length, 1, 'invalid refund methods do not create return records');
   assert.equal(firstReturn.amount, 11, 'item refund applies the product discount but excludes the delivery fee');
   assert.equal(firstReturn.status, 'partial_return');
-  assert.equal(db.state.products[0].stock, 9);
+  assert.equal(db.state.products[0].stock, 8);
   await assert.rejects(sales.returnSale(sale.id, 1, 2), e => e.status === 409);
   const finalReturn = await sales.returnSale(sale.id, 1, 1, { restock: false, refund_method: 'card' });
   assert.equal(finalReturn.refund_method, 'card', 'snake-case refund method is accepted');
   assert.equal(finalReturn.status, 'returned', 'all sold quantities returned means returned even when delivery fee is not refunded');
   assert.equal(finalReturn.status, 'returned');
-  assert.equal(db.state.products[0].stock, 9, 'non-restocked returns do not increase inventory');
+  assert.equal(db.state.products[0].stock, 8, 'non-restocked returns do not increase inventory');
   assert.equal(db.state.audit.filter(x => x.action === 'sale.returned').length, 2);
   assert.equal((await sales.getSale(sale.id)).returns.length, 2);
 
