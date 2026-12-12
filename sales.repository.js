@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { createAuditRepository } = require('./audit.repository');
 
 /** PostgreSQL POS sales and returns for the isolated aza_app schema. */
@@ -48,8 +49,27 @@ function createSalesRepository(database) {
     if (!receiptNumber || receiptNumber.length > 80) throw fail('A valid receipt number is required');
     const customerId = input.customerId == null && input.customer_id == null
       ? null : id(input.customerId ?? input.customer_id, 'customer id');
+    const rawKey = input.idempotencyKey ?? input.idempotency_key;
+    const idempotencyKey = rawKey == null || rawKey === '' ? null : String(rawKey).trim().toLowerCase();
+    if (idempotencyKey && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(idempotencyKey)) {
+      throw fail('Invalid POS idempotency key');
+    }
+    const idempotencyPayloadHash = idempotencyKey ? crypto.createHash('sha256').update(JSON.stringify({
+      items, discount: round(discountInput), paid: round(paidInput), paymentMethod, customerId,
+      actorUserId: input.actorUserId ?? input.actor_user_id ?? null
+    })).digest('hex') : null;
 
     return database.transaction(async tx => {
+      if (idempotencyKey) {
+        const previous = await tx.one(
+          'SELECT id,receipt_number,total,change_amount,idempotency_payload_hash FROM aza_app.sales WHERE idempotency_key=$1 FOR UPDATE',
+          [idempotencyKey]
+        );
+        if (previous) {
+          if (previous.idempotency_payload_hash !== idempotencyPayloadHash) throw fail('POS idempotency key was reused with a different sale payload', 409);
+          return { ...previous, change: Number(previous.change_amount), replayed: true };
+        }
+      }
       if (input.cashSessionId != null) {
         const cashSession = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [id(input.cashSessionId, 'cash session id')]);
         if (!cashSession) throw fail('Cash shift is not open', 409);
@@ -80,8 +100,8 @@ function createSalesRepository(database) {
       const paid = round(paidInput);
       if (paid < total) throw fail('Paid amount is less than sale total');
       const sale = await tx.one(
-        "INSERT INTO aza_app.sales (receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method,status,created_at",
-        [receiptNumber, customerId, subtotal, discount, total, paid, round(paid - total), round(costTotal), round(total - costTotal), paymentMethod]
+        "INSERT INTO aza_app.sales (receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method,idempotency_key,idempotency_payload_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,receipt_number,customer_id,subtotal,discount,total,paid,change_amount,cost_total,gross_profit,payment_method,status,created_at",
+        [receiptNumber, customerId, subtotal, discount, total, paid, round(paid - total), round(costTotal), round(total - costTotal), paymentMethod, idempotencyKey, idempotencyPayloadHash]
       );
       for (const item of items) {
         const product = byId.get(item.productId);
@@ -101,7 +121,7 @@ function createSalesRepository(database) {
         action: 'sale.created', entityType: 'sale', entityId: sale.id,
         details: { receiptNumber, subtotal, discount, total, paid, itemCount: items.length }
       });
-      return { ...sale, items };
+      return { ...sale, items, replayed: false };
     });
   }
 
