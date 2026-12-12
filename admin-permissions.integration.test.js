@@ -108,7 +108,7 @@ async function run() {
     const posSale = await fetch(base + '/api/admin/pos', {
       method: 'POST',
       headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/json', 'x-csrf-token': sessions.get('admin').csrf },
-      body: JSON.stringify({ items: [{ product_id: productId, quantity: 1 }], paid: 10 })
+      body: JSON.stringify({ items: [{ product_id: productId, quantity: 1 }], paid: 10, idempotency_key: '22222222-2222-4222-8222-222222222222' })
     });
     assert.equal(posSale.status, 201, 'admin can complete POS sale');
     const saleData = await posSale.json();
