@@ -164,7 +164,7 @@ async function main() {
 
   cashShiftOpen = false;
   const beforeClosedShiftSale = calls.length;
-  response = await invoke(router, 'POST /admin/api/sales', { user: staff, body: { receiptNumber: 'NO-SHIFT', paid: 10, items: [{ productId: 1, quantity: 1 }] } });
+  response = await invoke(router, 'POST /admin/api/sales', { user: staff, body: { receiptNumber: 'NO-SHIFT', paid: 10, items: [{ productId: 1, quantity: 1 }], idempotency_key: '55555555-5555-4555-8555-555555555555' } });
   assert.equal(response.statusCode, 409, 'POS sale requires an open cash shift');
   assert.equal(calls.slice(beforeClosedShiftSale).some(call => call[0] === 'sales' && call[1] === 'createSale'), false);
   cashShiftOpen = true;
