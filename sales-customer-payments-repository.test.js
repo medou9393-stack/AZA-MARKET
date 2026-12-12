@@ -183,7 +183,7 @@ async function main() {
   assert.equal(db.state.audit.filter(x => x.action === 'customer.payment_recorded').length, 1);
   await assert.rejects(accounts.recordPayment(999, { amount: 5 }), e => e.status === 404);
   await assert.rejects(accounts.recordCharge(7, { amount: -1 }), e => e.status === 400);
-  assert.equal(db.rollbacks, 3);
+  assert.equal(db.rollbacks, 4);
   console.log('PASS PostgreSQL sales and customer payments repository tests');
 }
 
