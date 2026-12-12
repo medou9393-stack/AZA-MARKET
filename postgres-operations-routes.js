@@ -180,6 +180,9 @@ function createPostgresOperationsRouter({
     status: req.query.status || null, limit: req.query.limit
   })));
   permPost('pos', '/admin/api/sales', async (req, res) => {
+    if (!req.body?.idempotencyKey && !req.body?.idempotency_key) {
+      return res.status(400).json({ ok: false, error: 'A POS idempotency key is required' });
+    }
     const session = await cashRegister.getOpenSession();
     if (!session) return res.status(409).json({ ok: false, error: 'Open a cash register shift before recording sales' });
     const sale = await sales.createSale({ ...(req.body || {}), cashSessionId: session.id, ...actor(req) });
