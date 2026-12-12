@@ -371,6 +371,36 @@ async function run() {
     });
     assert.equal(deniedPost.status, 403, 'permission denial happens before stock mutation');
 
+    const archiveActiveBefore = db.prepare('SELECT active FROM products WHERE id=?').get(productId).active;
+    db.exec("CREATE TRIGGER reject_archive_audit BEFORE INSERT ON audit_log WHEN NEW.action='product.archived' BEGIN SELECT RAISE(ABORT, 'simulated archive audit failure'); END;");
+    const failedArchive = await fetch(base + '/admin/products/' + productId + '/archive', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf }),
+      redirect: 'manual'
+    });
+    db.exec('DROP TRIGGER reject_archive_audit');
+    assert.equal(failedArchive.status, 302, 'archive audit failure is handled');
+    assert.equal(db.prepare('SELECT active FROM products WHERE id=?').get(productId).active, archiveActiveBefore, 'failed archive audit rolls back product deactivation');
+
+    const atomicOrderId = db.prepare(`INSERT INTO orders (order_number,customer_name,phone,fulfillment,status,products_subtotal,total,quoted_total)
+      VALUES ('ORDER-AUDIT-ATOMIC','زبون اختبار','0600000000','pickup','NEW',10,10,10)`).run().lastInsertRowid;
+    db.prepare(`INSERT INTO order_items (order_id,product_id,name_snapshot,unit_snapshot,price_snapshot,cost_snapshot,quantity_ordered,quantity_actual)
+      VALUES (?,?, 'منتج اختبار','piece',10,4,1,1)`).run(atomicOrderId, productId);
+    const reservedBeforeFailedConfirm = db.prepare('SELECT reserved FROM products WHERE id=?').get(productId).reserved;
+    db.exec("CREATE TRIGGER reject_order_audit BEFORE INSERT ON audit_log WHEN NEW.action='order.confirm' BEGIN SELECT RAISE(ABORT, 'simulated order audit failure'); END;");
+    const failedConfirm = await fetch(base + '/admin/orders/' + atomicOrderId + '/action', {
+      method: 'POST',
+      headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('admin').csrf, action: 'confirm' }),
+      redirect: 'manual'
+    });
+    db.exec('DROP TRIGGER reject_order_audit');
+    assert.equal(failedConfirm.status, 302, 'order confirmation audit failure is handled');
+    assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(atomicOrderId).status, 'NEW', 'failed order audit rolls back order confirmation');
+    assert.equal(db.prepare('SELECT reserved FROM products WHERE id=?').get(productId).reserved, reservedBeforeFailedConfirm, 'failed order audit rolls back stock reservation');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM order_events WHERE order_id=?').get(atomicOrderId).count, 0, 'failed order audit rolls back order events');
+
     console.log('PASS Express permission integration: admin bypass, staff allow/deny, customer isolation, admin-only staff/audit and protected stock mutation');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
