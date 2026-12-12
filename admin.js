@@ -22,10 +22,11 @@
   // Point of sale
   const posRoot=$('#pos-root');
   if(posRoot){
-    const catalog=JSON.parse($('#pos-catalog').textContent);let basket=[];let posIdempotencyKey=makePosKey();
+    const catalog=JSON.parse($('#pos-catalog').textContent);let basket=[];let posIdempotencyKey=makePosKey();let posIdempotencyFingerprint=null;
     function makePosKey(){if(window.crypto?.randomUUID)return window.crypto.randomUUID();const bytes=new Uint8Array(16);window.crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const hex=[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20)}
-    function renewPosKey(){posIdempotencyKey=makePosKey()}
+    function renewPosKey(){const fingerprint=JSON.stringify({items:basket.map(i=>({product_id:i.product.id,quantity:i.quantity})),paid:Number($('#pos-paid').value||0),discount:Number($('#pos-discount').value||0),customer_id:$('#pos-customer').value||null,payment_method:$('#pos-method').value||'cash'});if(fingerprint!==posIdempotencyFingerprint){posIdempotencyKey=makePosKey();posIdempotencyFingerprint=fingerprint}}
     const list=$('#pos-cart-items');
+    renewPosKey();
     function find(id){return catalog.find(p=>p.id===Number(id))}
     function subtotal(){return basket.reduce((s,i)=>s+i.product.selling_price*i.quantity,0)}
     function paint(){
