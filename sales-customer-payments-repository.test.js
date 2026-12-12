@@ -109,6 +109,9 @@ async function main() {
   assert.equal(sale.total, 22);
   assert.equal(sale.change_amount, 8);
   assert.equal(sale.items.length, 1, 'duplicate product lines are combined');
+  assert.equal(sale.cost_total, 14, 'sale cost is calculated using the purchase cost at the time of sale');
+  assert.equal(sale.items[0].unit_cost, 7, 'sale item preserves its historical unit cost');
+  assert.equal(sale.items[0].line_cost, 14, 'sale item preserves its historical total cost');
   assert.equal(db.state.products[0].stock, 8);
   assert.equal(db.state.movements.length, 1);
   assert.equal(db.state.audit.at(-1).action, 'sale.created');
@@ -144,7 +147,9 @@ async function main() {
   await assert.rejects(sales.createSale({ receiptNumber: 'REC-BAD-METHOD', items: [{ productId: 1, quantity: 1 }], paid: 20, paymentMethod: 'crypto' }), e => e.status === 400);
   assert.equal(db.state.sales.length, salesBeforeInvalidCases, 'invalid sale payment methods do not create sales');
 
+  db.state.products[0].purchase_price = 99;
   const firstReturn = await sales.returnSale(sale.id, 1, 1, { reason: 'تجربة', restock: true, refundMethod: 'cash', actorUserId: 9 });
+  assert.equal(firstReturn.cost_amount, 7, 'a later purchase-cost change does not rewrite the original sale return cost');
   assert.equal(firstReturn.refund_method, 'cash', 'the actual cash refund method is persisted');
   await assert.rejects(sales.returnSale(sale.id, 1, 0.1, { refundMethod: 'crypto' }), e => e.status === 400);
   assert.equal(db.state.returns.length, 1, 'invalid refund methods do not create return records');
