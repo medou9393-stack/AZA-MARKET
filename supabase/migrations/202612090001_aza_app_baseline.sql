@@ -204,6 +204,8 @@ CREATE TABLE IF NOT EXISTS aza_app.sales (
   cost_total NUMERIC(14,2) NOT NULL DEFAULT 0,
   gross_profit NUMERIC(14,2) NOT NULL DEFAULT 0,
   payment_method TEXT NOT NULL DEFAULT 'cash',
+  idempotency_key UUID UNIQUE,
+  idempotency_payload_hash TEXT,
   status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed','returned','partial_return')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
