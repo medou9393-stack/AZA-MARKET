@@ -19,6 +19,7 @@ const PORT = 3100;
 const BASE = `http://127.0.0.1:${PORT}`;
 let server;
 let db;
+let posTestKeyCounter = 0;
 
 class Client {
   constructor() { this.cookie = ''; this.csrf = ''; }
@@ -49,7 +50,14 @@ class Client {
   }
   get(p, o) { return this.request(p, { method: 'GET', ...o }); }
   post(p, form, o = {}) { return this.request(p, { method: 'POST', form, ...o }); }
-  json(p, data, o = {}) { return this.request(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), ...o }); }
+  json(p, data, o = {}) {
+    const payload = { ...data };
+    if (p === '/api/admin/pos' && !payload.idempotency_key) {
+      posTestKeyCounter++;
+      payload.idempotency_key = `00000000-0000-4000-8000-${String(posTestKeyCounter).padStart(12, '0')}`;
+    }
+    return this.request(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), ...o });
+  }
 }
 
 async function login(email, password) {
@@ -266,6 +274,32 @@ async function run() {
   test('POS cash sale calculates total, payment and change', () => {
     assert.equal(pos.status, 201, pos.text); assert.equal(pos.json.total, p2.selling_price * 2); assert.equal(pos.json.change, 100 - pos.json.total);
     assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, p2.stock - 2);
+  });
+
+  const retryKey = '11111111-1111-4111-8111-111111111111';
+  const stockBeforePosRetry = db.prepare('SELECT stock FROM products WHERE id=2').get().stock;
+  const salesBeforePosRetry = db.prepare('SELECT COUNT(*) c FROM sales').get().c;
+  const firstRetryableSale = await admin.json('/api/admin/pos', {
+    items: [{ product_id: 2, quantity: 1 }], paid: 100, discount: 0, idempotency_key: retryKey
+  });
+  const repeatedRetryableSale = await admin.json('/api/admin/pos', {
+    items: [{ product_id: 2, quantity: 1 }], paid: 100, discount: 0, idempotency_key: retryKey
+  });
+  const changedPayloadRetry = await admin.json('/api/admin/pos', {
+    items: [{ product_id: 2, quantity: 2 }], paid: 100, discount: 0, idempotency_key: retryKey
+  });
+  test('POS retries return the original sale without a second stock deduction', () => {
+    assert.equal(firstRetryableSale.status, 201, firstRetryableSale.text);
+    assert.equal(repeatedRetryableSale.status, 200, repeatedRetryableSale.text);
+    assert.equal(repeatedRetryableSale.json.id, firstRetryableSale.json.id);
+    assert.equal(repeatedRetryableSale.json.replayed, true);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, stockBeforePosRetry - 1);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM sales').get().c, salesBeforePosRetry + 1);
+  });
+  test('POS rejects reuse of an idempotency key with a different payload', () => {
+    assert.equal(changedPayloadRetry.status, 409);
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=2').get().stock, stockBeforePosRetry - 1);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM sales').get().c, salesBeforePosRetry + 1);
   });
   const stockBeforeInvalidDiscount = db.prepare('SELECT stock FROM products WHERE id=2').get().stock;
   const invalidDiscountSale = await admin.json('/api/admin/pos', { items: [{ product_id: 2, quantity: 1 }], paid: 100, discount: 'not-a-number' });
