@@ -28,11 +28,12 @@ function fakeDatabase() {
       const snapshot = structuredClone(state);
       const tx = {
         async one(sql, values = []) {
+          if (sql.startsWith('SELECT id,receipt_number,total,change_amount,idempotency_payload_hash FROM aza_app.sales WHERE idempotency_key=$1')) return state.sales.find(s => s.idempotency_key === values[0]) || null;
           if (sql.startsWith('SELECT id FROM aza_app.users')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer' && u.active) || null;
           if (sql.startsWith('SELECT id,balance FROM aza_app.users')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer' && u.active) || null;
           if (sql.startsWith('INSERT INTO aza_app.sales')) {
-            const [receipt_number, customer_id, subtotal, discount, total, paid, change_amount, cost_total, gross_profit, payment_method] = values;
-            const row = { id: nextSale++, receipt_number, customer_id, subtotal, discount, total, paid, change_amount, cost_total, gross_profit, payment_method, status: 'completed' };
+            const [receipt_number, customer_id, subtotal, discount, total, paid, change_amount, cost_total, gross_profit, payment_method, idempotency_key, idempotency_payload_hash] = values;
+            const row = { id: nextSale++, receipt_number, customer_id, subtotal, discount, total, paid, change_amount, cost_total, gross_profit, payment_method, idempotency_key, idempotency_payload_hash, status: 'completed' };
             state.sales.push(row); return row;
           }
           if (sql.startsWith('INSERT INTO aza_app.audit_log')) {
@@ -108,6 +109,26 @@ async function main() {
   assert.equal(db.state.products[0].stock, 8);
   assert.equal(db.state.movements.length, 1);
   assert.equal(db.state.audit.at(-1).action, 'sale.created');
+
+  const retryKey = '33333333-3333-4333-8333-333333333333';
+  const retryableSale = await sales.createSale({
+    receiptNumber: 'REC-IDEMPOTENT-001', items: [{ productId: 1, quantity: 1 }],
+    paid: 12, actorUserId: 9, idempotencyKey: retryKey
+  });
+  const repeatedSale = await sales.createSale({
+    receiptNumber: 'REC-IDEMPOTENT-RETRY', items: [{ productId: 1, quantity: 1 }],
+    paid: 12, actorUserId: 9, idempotencyKey: retryKey
+  });
+  assert.equal(repeatedSale.id, retryableSale.id, 'repeated POS request returns the original PostgreSQL sale');
+  assert.equal(repeatedSale.replayed, true);
+  assert.equal(db.state.products[0].stock, 7, 'a repeated POS request does not deduct stock twice');
+  await assert.rejects(sales.createSale({
+    receiptNumber: 'REC-IDEMPOTENT-MISMATCH', items: [{ productId: 1, quantity: 2 }],
+    paid: 24, actorUserId: 9, idempotencyKey: retryKey
+  }), error => error.status === 409);
+  assert.equal(db.state.sales.length, 2, 'a reused key with a different payload does not create a sale');
+  assert.equal(db.state.products[0].stock, 7, 'a mismatched retry does not change stock');
+
   await assert.rejects(sales.createSale({
     receiptNumber: 'REC-TINY', items: [{ productId: 1, quantity: 0.0001 }], paid: 1
   }), error => error.status === 400);
