@@ -61,6 +61,9 @@ function createSalesRepository(database) {
 
     return database.transaction(async tx => {
       if (idempotencyKey) {
+        // Serialize concurrent requests using the same key before checking the
+        // unique row, so the second request can replay rather than race INSERT.
+        await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [idempotencyKey]);
         const previous = await tx.one(
           'SELECT id,receipt_number,total,change_amount,idempotency_payload_hash FROM aza_app.sales WHERE idempotency_key=$1 FOR UPDATE',
           [idempotencyKey]
