@@ -40,6 +40,7 @@ async function run() {
     const financeId = makeUser('موظف مالي', 'finance-permissions@example.test', 'staff', ['suppliers.manage','customers.manage','purchases.manage','cash']);
     const scannerId = makeUser('موظف التسليم', 'scanner-permissions@example.test', 'staff', ['scanner']);
     const reporterId = makeUser('موظف التقارير', 'reporter-permissions@example.test', 'staff', ['reports.view']);
+    const expenseManagerId = makeUser('مسؤول المصاريف', 'expense-permissions@example.test', 'staff', ['expenses.manage']);
     const customerId = makeUser('زبون تجريبي', 'customer-permissions@example.test', 'customer', ['pos','inventory.read']);
     const productId = db.prepare("INSERT INTO products (sku,name_ar,purchase_price,selling_price,stock,unit) VALUES ('AUDIT-TEST','منتج اختبار',4,10,5,'piece')").run().lastInsertRowid;
 
@@ -59,6 +60,7 @@ async function run() {
       ['finance', makeCookie(financeId)],
       ['scanner', makeCookie(scannerId)],
       ['reporter', makeCookie(reporterId)],
+      ['expenseManager', makeCookie(expenseManagerId)],
       ['customer', makeCookie(customerId)]
     ]);
 
@@ -92,6 +94,16 @@ async function run() {
     assert.equal((await getAs('reporter', '/admin/reports')).status, 200, 'reports permission grants financial reports access');
     assert.equal((await getAs('pos', '/admin/reports/export')).status, 403, 'POS-only staff cannot export financial reports');
     assert.equal((await getAs('finance', '/admin/backups')).status, 403, 'finance staff cannot access administrator backups');
+    assert.equal((await getAs('expenseManager', '/admin/expenses')).status, 200, 'expenses permission grants expense management');
+    const protectedExpenseId = db.prepare("INSERT INTO expenses (title,amount,category,payment_method) VALUES ('protected expense',9,'other','cash')").run().lastInsertRowid;
+    const deniedExpenseDelete = await fetch(base + '/admin/expenses/' + protectedExpenseId + '/delete', {
+      method: 'POST',
+      headers: { cookie: sessions.get('expenseManager').cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: sessions.get('expenseManager').csrf }),
+      redirect: 'manual'
+    });
+    assert.equal(deniedExpenseDelete.status, 403, 'expense managers cannot delete expenses without administrator role');
+    assert.ok(db.prepare('SELECT id FROM expenses WHERE id=?').get(protectedExpenseId), 'denied expense deletion leaves expense intact');
 
     const posSale = await fetch(base + '/api/admin/pos', {
       method: 'POST',
