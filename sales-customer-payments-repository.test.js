@@ -132,15 +132,17 @@ async function main() {
   assert.equal(db.state.sales.length, 2, 'a reused key with a different payload does not create a sale');
   assert.equal(db.state.products[0].stock, 7, 'a mismatched retry does not change stock');
 
+  const stockBeforeInvalidCases = db.state.products[0].stock;
+  const salesBeforeInvalidCases = db.state.sales.length;
   await assert.rejects(sales.createSale({
     receiptNumber: 'REC-TINY', items: [{ productId: 1, quantity: 0.0001 }], paid: 1
   }), error => error.status === 400);
   db.state.sales[0].delivery_fee = 10;
   db.state.sales[0].total = 32;
   await assert.rejects(sales.createSale({ receiptNumber: 'REC-OVER', items: [{ productId: 1, quantity: 7 }], paid: 100 }), e => e.status === 409);
-  assert.equal(db.state.products[0].stock, 8, 'failed sale does not change stock');
+  assert.equal(db.state.products[0].stock, stockBeforeInvalidCases, 'failed sale does not change stock');
   await assert.rejects(sales.createSale({ receiptNumber: 'REC-BAD-METHOD', items: [{ productId: 1, quantity: 1 }], paid: 20, paymentMethod: 'crypto' }), e => e.status === 400);
-  assert.equal(db.state.sales.length, 1, 'invalid sale payment methods do not create sales');
+  assert.equal(db.state.sales.length, salesBeforeInvalidCases, 'invalid sale payment methods do not create sales');
 
   const firstReturn = await sales.returnSale(sale.id, 1, 1, { reason: 'تجربة', restock: true, refundMethod: 'cash', actorUserId: 9 });
   assert.equal(firstReturn.refund_method, 'cash', 'the actual cash refund method is persisted');
