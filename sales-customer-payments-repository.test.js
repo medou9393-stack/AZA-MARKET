@@ -68,7 +68,10 @@ function fakeDatabase() {
           throw new Error('Unexpected tx.many: ' + sql);
         },
         async query(sql, values = []) {
-          if (sql.startsWith('INSERT INTO aza_app.sale_items')) {
+          if (sql.startsWith('SELECT pg_advisory_xact_lock')) {
+            // The in-memory fake executes requests serially; PostgreSQL takes
+            // the real transaction-scoped advisory lock for this key.
+          } else if (sql.startsWith('INSERT INTO aza_app.sale_items')) {
             const [sale_id, product_id, name_snapshot, unit_snapshot, quantity, unit_price, unit_cost, line_total, line_cost] = values;
             state.saleItems.push({ id: nextItem++, sale_id, product_id, name_snapshot, unit_snapshot, quantity, unit_price, unit_cost, line_total, line_cost });
           } else if (sql.startsWith('UPDATE aza_app.products SET stock=')) {
