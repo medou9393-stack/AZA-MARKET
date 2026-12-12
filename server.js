@@ -616,9 +616,10 @@ app.post('/api/admin/pos', requirePermission(PERMISSIONS.POS), (req, res) => {
     const sale = commerce.createPosSale({
       items:req.body.items, paid:req.body.paid, discount:req.body.discount,
       customerId:req.body.customer_id || null, cashierName:req.user.name, paymentMethod:req.body.payment_method || 'cash',
+      idempotencyKey:req.body.idempotency_key,
       audit: created => auditRequest(req, 'sale.created', 'sale', created.id, { total: created.total, receiptNumber: created.receipt_number })
     });
-    res.status(201).json(sale);
+    res.status(sale.replayed ? 200 : 201).json(sale);
   } catch (e) { res.status(e.status || 400).json({ error:e.message }); }
 });
 app.get('/admin/sales', requirePermission(PERMISSIONS.CASH), (req, res) => {
