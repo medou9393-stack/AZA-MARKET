@@ -254,6 +254,24 @@ async function run() {
     assert.equal(db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved, reservedBeforeRejectedOrder);
   });
 
+  const reservationRevisionOrder = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 2 }] });
+  await admin.post(`/admin/orders/${reservationRevisionOrder.json.id}/action`, { action: 'confirm' });
+  const reservationRevisionItem = db.prepare('SELECT * FROM order_items WHERE order_id=?').get(reservationRevisionOrder.json.id);
+  await admin.post(`/admin/picking/${reservationRevisionOrder.json.id}`, {
+    'rows[0][id]': reservationRevisionItem.id, 'rows[0][actual]': 1, 'rows[0][missing_reason]': 'مراجعة أولية'
+  });
+  const reservationMovementCount = db.prepare("SELECT COUNT(*) c FROM stock_movements WHERE reference_type='order' AND reference_id=? AND type='reservation'").get(reservationRevisionOrder.json.id).c;
+  await admin.post(`/admin/picking/${reservationRevisionOrder.json.id}`, {
+    'rows[0][id]': reservationRevisionItem.id, 'rows[0][actual]': 2, 'rows[0][missing_reason]': ''
+  });
+  test('increasing a previously reduced picked quantity records the added stock reservation', () => {
+    const movement = db.prepare("SELECT * FROM stock_movements WHERE reference_type='order' AND reference_id=? AND type='reservation' ORDER BY id DESC LIMIT 1").get(reservationRevisionOrder.json.id);
+    assert.equal(movement.quantity, 1);
+    assert.equal(movement.reserved_after, db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved);
+    assert.equal(db.prepare("SELECT COUNT(*) c FROM stock_movements WHERE reference_type='order' AND reference_id=? AND type='reservation'").get(reservationRevisionOrder.json.id).c, reservationMovementCount + 1);
+  });
+  await admin.post(`/admin/orders/${reservationRevisionOrder.json.id}/action`, { action: 'cancel' });
+
   const availableBeforeReservation = db.prepare('SELECT stock-reserved AS available FROM products WHERE id=1').get().available;
   const reservedOrder = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 5 }] });
   await admin.post(`/admin/orders/${reservedOrder.json.id}/action`, { action: 'confirm' });
