@@ -123,7 +123,9 @@ function updatePicking(orderId, rows, actorName) {
       if (actual > item.quantity_actual) {
         const p = db.prepare('SELECT stock,reserved FROM products WHERE id=?').get(item.product_id);
         if (p.stock - p.reserved < actual - item.quantity_actual) throw Object.assign(new Error(`لا يوجد مخزون إضافي لـ ${item.name_snapshot}`), { status: 409 });
-        db.prepare('UPDATE products SET reserved=reserved+? WHERE id=?').run(actual - item.quantity_actual, item.product_id);
+        const difference = actual - item.quantity_actual;
+        db.prepare('UPDATE products SET reserved=reserved+? WHERE id=?').run(difference, item.product_id);
+        stockMovement(item.product_id, 'reservation', difference, 'order', orderId, 'زيادة الكمية المحجوزة بعد مراجعة الوزن');
       } else if (actual < item.quantity_actual) {
         const difference = item.quantity_actual - actual;
         db.prepare('UPDATE products SET reserved=MAX(0,reserved-?) WHERE id=?').run(difference, item.product_id);
