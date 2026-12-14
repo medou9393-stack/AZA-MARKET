@@ -158,6 +158,16 @@ function createCatalogAdminRepository(database) {
     if (!columns.length) throw fail('No product changes supplied');
     return database.transaction(async tx => {
       if (fields.category_id !== undefined) await ensureCategory(tx, fields.category_id);
+      if (fields.purchase_price !== undefined) {
+        const current = await tx.one(
+          'SELECT id,stock,purchase_price FROM aza_app.products WHERE id=$1 FOR UPDATE',
+          [key]
+        );
+        if (!current) throw fail('Product not found', 404);
+        if (Number(current.stock) > 0 && Number(current.purchase_price) !== fields.purchase_price) {
+          throw fail('Purchase cost for existing stock must be changed through a received purchase, not product editing', 409);
+        }
+      }
       const values = columns.map(k => fields[k]);
       const assignments = columns.map((k, i) => k + '=$' + (i + 1));
       values.push(key);
