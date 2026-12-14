@@ -112,7 +112,7 @@ async function main() {
   await assert.rejects(repo.createProduct({ sku: 'BAD', nameAr: 'منتج', unit: 'invalid' }), /unit/i);
   await assert.rejects(repo.createProduct({ sku: 'BAD2', nameAr: 'منتج', expiryDate: '2026-02-31' }), /expiry date/i);
   await assert.rejects(repo.updateProduct(product.id, { stock: 999 }), /No product changes/);
-  assert.equal(db.state.products[0].stock, 0);
+  assert.equal(db.state.products[0].stock, 4, 'product edits never alter inventory quantity');
   console.log('PASS PostgreSQL catalog administration repository tests');
 }
 
