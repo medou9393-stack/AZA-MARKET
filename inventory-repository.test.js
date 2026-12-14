@@ -12,7 +12,14 @@ function fakeDatabase(initialRows) {
   return {
     state, movements, auditRows,
     async one() { return null; },
-    async many() { return []; },
+    async many(sql) {
+      if (sql.includes('LEFT JOIN LATERAL')) return [
+        { id: 1, sku: 'A-1', name_ar: 'تفاح', stock: '8.000', reserved: '2.000', movement_stock_after: '8.000', movement_reserved_after: '2.000', movement_id: '10', movement_type: 'sale', movement_created_at: '2026-12-14T10:00:00Z' },
+        { id: 2, sku: 'B-2', name_ar: 'حليب', stock: '4.000', reserved: '0.000', movement_stock_after: '3.000', movement_reserved_after: '0.000', movement_id: '11', movement_type: 'purchase', movement_created_at: '2026-12-14T10:01:00Z' },
+        { id: 3, sku: 'C-3', name_ar: 'زيت', stock: '6.000', reserved: '1.000', movement_stock_after: null, movement_reserved_after: null, movement_id: null, movement_type: null, movement_created_at: null }
+      ];
+      return [];
+    },
     get rollbackCount() { return rollbackCount; },
     async transaction(work) {
       const snapshot = new Map([...state].map(([id, row]) => [id, { ...row }]));
@@ -122,6 +129,15 @@ async function main() {
   const fractionalCount = await repo.adjustStockCount(2, 1.001, { note: 'جرد بكمية عشرية' });
   assert.equal(fractionalCount.stock, 1.001, 'valid thousandth precision must not be rejected by floating-point representation');
   assert.equal(fractionalCount.delta, -2.999);
+  const reconciliation = await repo.reconcileStockLevels();
+  assert.equal(reconciliation.checked, 3);
+  assert.equal(reconciliation.matched, 1);
+  assert.equal(reconciliation.mismatched, 1);
+  assert.equal(reconciliation.untracked, 1);
+  assert.deepEqual(reconciliation.items.map(item => item.status), ['mismatch', 'untracked'], 'matched rows are omitted by default');
+  assert.equal(reconciliation.items[0].movementStock, 3);
+  const fullReconciliation = await repo.reconcileStockLevels({ includeMatched: true, limit: 10 });
+  assert.deepEqual(fullReconciliation.items.map(item => item.status), ['matched', 'mismatch', 'untracked']);
   console.log('PASS PostgreSQL inventory repository tests');
 }
 
