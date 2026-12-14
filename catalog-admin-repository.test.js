@@ -38,6 +38,9 @@ function fakeDatabase() {
             set.forEach((part, i) => { const column = part.split('=')[0]; row[column] = values[i]; });
             return row;
           }
+          if (sql.startsWith('SELECT id,stock,purchase_price FROM aza_app.products')) {
+            return state.products.find(x => x.id === Number(values[0])) || null;
+          }
           if (sql.startsWith('SELECT id FROM aza_app.categories')) {
             return state.categories.find(x => x.id === Number(values[0]) && x.active) || null;
           }
@@ -96,6 +99,14 @@ async function main() {
   assert.equal(db.state.audits.at(-1).action, 'product.created');
   const changed = await repo.updateProduct(product.id, { sellingPrice: 9, actorUserId: 4 });
   assert.equal(changed.selling_price, 9);
+  db.state.products[0].stock = 4;
+  await assert.rejects(
+    repo.updateProduct(product.id, { purchasePrice: 6, actorUserId: 4 }),
+    error => error.status === 409
+  );
+  assert.equal(db.state.products[0].purchase_price, 5.25, 'editing a product cannot rewrite the valuation of existing stock');
+  const unchangedCost = await repo.updateProduct(product.id, { purchasePrice: 5.25, sellingPrice: 9.5 });
+  assert.equal(unchangedCost.purchase_price, 5.25, 'saving an unchanged cost does not block unrelated product edits');
   await repo.setProductActive(product.id, false, { actorUserId: 4 });
   assert.equal(db.state.audits.at(-1).action, 'product.deactivated');
   await assert.rejects(repo.createProduct({ sku: 'BAD', nameAr: 'منتج', unit: 'invalid' }), /unit/i);
