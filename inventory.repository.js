@@ -45,6 +45,55 @@ function createInventoryRepository(database) {
     );
   }
 
+async function reconcileStockLevels({ limit = 1000, includeMatched = false } = {}) {
+    const safeLimit = Math.max(1, Math.min(5000, Math.trunc(Number(limit) || 1000)));
+    const rows = await database.many(
+      `SELECT p.id,p.sku,p.name_ar,p.stock,p.reserved,
+              latest.stock_after AS movement_stock_after,
+              latest.reserved_after AS movement_reserved_after,
+              latest.id AS movement_id,latest.type AS movement_type,
+              latest.created_at AS movement_created_at
+       FROM aza_app.products p
+       LEFT JOIN LATERAL (
+         SELECT m.id,m.stock_after,m.reserved_after,m.type,m.created_at
+         FROM aza_app.stock_movements m
+         WHERE m.product_id=p.id
+         ORDER BY m.id DESC
+         LIMIT 1
+       ) latest ON TRUE
+       ORDER BY p.id
+       LIMIT $1`,
+      [safeLimit]
+    );
+    const items = rows.map(row => {
+      const hasSnapshot = row.movement_id != null &&
+        row.movement_stock_after != null && row.movement_reserved_after != null;
+      const stock = Number(row.stock);
+      const reserved = Number(row.reserved);
+      const movementStock = hasSnapshot ? Number(row.movement_stock_after) : null;
+      const movementReserved = hasSnapshot ? Number(row.movement_reserved_after) : null;
+      const matches = hasSnapshot &&
+        Math.abs(stock - movementStock) < 0.0005 &&
+        Math.abs(reserved - movementReserved) < 0.0005;
+      return {
+        productId: Number(row.id), sku: row.sku, name: row.name_ar,
+        status: !hasSnapshot ? 'untracked' : matches ? 'matched' : 'mismatch',
+        stock, reserved, movementStock, movementReserved,
+        movementId: row.movement_id == null ? null : Number(row.movement_id),
+        movementType: row.movement_type ?? null,
+        movementCreatedAt: row.movement_created_at ?? null
+      };
+    });
+    const mismatched = items.filter(item => item.status === 'mismatch');
+    const untracked = items.filter(item => item.status === 'untracked');
+    const matched = items.filter(item => item.status === 'matched');
+    return {
+      checked: items.length, matched: matched.length,
+      mismatched: mismatched.length, untracked: untracked.length,
+      items: includeMatched ? items : items.filter(item => item.status !== 'matched')
+    };
+  }
+
 async function listStockLevels({ lowStockOnly = false, limit = 500 } = {}) {
     const safeLimit = Math.max(1, Math.min(1000, Math.trunc(Number(limit) || 500)));
     return database.many(
@@ -209,7 +258,7 @@ async function listStockLevels({ lowStockOnly = false, limit = 500 } = {}) {
     });
   }
 
-  return Object.freeze({ reserveItems, releaseItems, fulfillItems, listMovements, listStockLevels, adjustStockCount });
+  return Object.freeze({ reserveItems, releaseItems, fulfillItems, listMovements, listStockLevels, reconcileStockLevels, adjustStockCount });
 }
 
 module.exports = { createInventoryRepository };
