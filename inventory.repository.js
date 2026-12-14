@@ -45,6 +45,7 @@ function createInventoryRepository(database) {
     );
   }
 
+// Products without a movement snapshot are reported as untracked, never assumed reconciled.
 async function reconcileStockLevels({ limit = 1000, includeMatched = false } = {}) {
     const safeLimit = Math.max(1, Math.min(5000, Math.trunc(Number(limit) || 1000)));
     const rows = await database.many(
