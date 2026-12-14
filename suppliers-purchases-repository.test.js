@@ -204,6 +204,15 @@ async function main() {
   await assert.rejects(purchases.createPurchase({
     supplierId: 999, reference: 'PUR-NOSUP', items: [{ productId: 1, quantity: 1, unitCost: 1 }]
   }), error => error.status === 404);
+
+  const secondReceipt = await purchases.createPurchase({
+    supplierId: 1, reference: 'PUR-AVERAGE-002',
+    items: [{ productId: 1, quantity: 2, unitCost: 10 }]
+  });
+  assert.equal(secondReceipt.stockReceived, true);
+  assert.equal(db.state.products[0].stock, 15, 'a second receipt adds to the existing stock');
+  assert.equal(db.state.products[0].purchase_price, 8.07, 'sequential receipts use the latest rounded weighted-average cost');
+  assert.equal(db.state.movements.length, 4, 'each received purchase creates exactly one movement per product');
   console.log('PASS PostgreSQL suppliers and purchases repository tests');
 }
 
