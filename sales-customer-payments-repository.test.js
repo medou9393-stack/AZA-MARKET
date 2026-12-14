@@ -110,6 +110,8 @@ async function main() {
   assert.equal(sale.change_amount, 8);
   assert.equal(sale.items.length, 1, 'duplicate product lines are combined');
   assert.equal(sale.cost_total, 14, 'sale cost is calculated using the purchase cost at the time of sale');
+  assert.equal(db.state.saleItems[0].unit_cost, 7, 'persisted sale item preserves its historical unit cost');
+  assert.equal(db.state.saleItems[0].line_cost, 14, 'persisted sale item preserves its historical total cost');
   assert.equal(db.state.products[0].stock, 8);
   assert.equal(db.state.movements.length, 1);
   assert.equal(db.state.audit.at(-1).action, 'sale.created');
