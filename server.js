@@ -705,6 +705,9 @@ app.post('/admin/suppliers/:id/payment', requirePermission(PERMISSIONS.SUPPLIERS
       }
       const method = String(req.body.method || 'cash').toLowerCase();
       if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة الأداء غير صالحة'), { status: 400 });
+      if (method === 'cash' && !db.prepare("SELECT id FROM cash_sessions WHERE status='open' LIMIT 1").get()) {
+        throw Object.assign(new Error('يجب فتح وردية الصندوق قبل أداء المورد نقداً'), { status: 409 });
+      }
       db.prepare('INSERT INTO supplier_payments (supplier_id,amount,method,note) VALUES (?,?,?,?)').run(supplier.id,amount,method,String(req.body.note||''));
       db.prepare('UPDATE suppliers SET balance=balance-? WHERE id=?').run(amount,supplier.id);
       auditRequest(req, 'supplier.payment_recorded', 'supplier', supplier.id, { amount, method });
@@ -749,6 +752,9 @@ app.post('/admin/customers/:id/payment', requirePermission(PERMISSIONS.CUSTOMERS
     if (!customer) throw new Error('العميل غير موجود');
     const method = String(req.body.method || 'cash').toLowerCase();
     if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة الأداء غير صالحة'), { status: 400 });
+    if (method === 'cash' && !db.prepare("SELECT id FROM cash_sessions WHERE status='open' LIMIT 1").get()) {
+      throw Object.assign(new Error('يجب فتح وردية الصندوق قبل تحصيل المبلغ نقداً'), { status: 409 });
+    }
     db.prepare('INSERT INTO customer_payments (customer_id,amount,method,note) VALUES (?,?,?,?)').run(customer.id,amount,method,String(req.body.note||''));
     db.prepare('UPDATE users SET balance=balance-? WHERE id=?').run(amount,customer.id);
     auditRequest(req, 'customer.payment_recorded', 'customer', customer.id, { amount, method });
@@ -776,6 +782,9 @@ app.post('/admin/expenses', requirePermission(PERMISSIONS.EXPENSES_MANAGE), (req
   transaction(() => {
     const method = String(req.body.payment_method || 'unknown').toLowerCase();
     if (!['cash','card','bank','other','unknown'].includes(method)) throw Object.assign(new Error('طريقة أداء المصروف غير صالحة'), { status: 400 });
+    if (method === 'cash' && !db.prepare("SELECT id FROM cash_sessions WHERE status='open' LIMIT 1").get()) {
+      throw Object.assign(new Error('يجب فتح وردية الصندوق قبل تسجيل مصروف نقدي'), { status: 409 });
+    }
     const result = db.prepare('INSERT INTO expenses (title,amount,category,expense_date,payment_method,notes) VALUES (?,?,?,?,?,?)').run(title,amount,String(req.body.category||'other'),String(req.body.expense_date||new Date().toISOString().slice(0,10)),method,String(req.body.notes||''));
     auditRequest(req, 'expense.created', 'expense', result.lastInsertRowid, { amount, category: String(req.body.category||'other'), paymentMethod: method });
   });
