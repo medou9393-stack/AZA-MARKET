@@ -1,5 +1,8 @@
 (function(){
   'use strict';
+  document.addEventListener('submit',e=>{const f=e.target.closest('form[data-confirm]');if(f&&!window.confirm(f.dataset.confirm))e.preventDefault()});
+  document.addEventListener('click',e=>{const b=e.target.closest('button[data-confirm]');if(b&&!window.confirm(b.dataset.confirm)){e.preventDefault();e.stopPropagation()}});
+  document.addEventListener('change',e=>{if(e.target.matches('[data-auto-submit]'))e.target.form?.submit()});
   const KEY='aza_market_cart_v1';
   const COUPON_KEY='aza_market_coupon_v1';
   const $=(s,r=document)=>r.querySelector(s);
@@ -84,7 +87,7 @@
     function change(id,qty){const product=all.find(p=>p.id===id),fractional=['kg','liter'].includes(product?.unit);qty=Number(qty);if(!Number.isFinite(qty)||qty<=0)qty=fractional?0.01:1;qty=fractional?Math.round((qty+Number.EPSILON)*100)/100:Math.floor(qty);qty=Math.max(fractional?0.01:1,Math.min(999,qty));save(cart().map(i=>Number(i.id)===id?{...i,quantity:qty}:i));paint()}
     let couponBusy=false;
     async function validateCoupon(code,items,method){
-      const r=await fetch('/api/coupons/validate',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':window.CSRF_TOKEN},body:JSON.stringify({code,fulfillment:method,items:items.map(line=>({product_id:line.id,quantity:line.quantity}))})});
+      const r=await fetch('/api/coupons/validate',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector('meta[name="csrf-token"]')?.content},body:JSON.stringify({code,fulfillment:method,items:items.map(line=>({product_id:line.id,quantity:line.quantity}))})});
       const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'تعذر التحقق من الكوبون');return data;
     }
     async function revalidateCoupon(items,method){
@@ -108,7 +111,7 @@
       if((method==='delivery'&&!settings.delivery_enabled)||(method==='pickup'&&!settings.pickup_enabled)){toast('طريقة الاستلام المختارة غير متاحة حالياً');btn.disabled=false;btn.textContent='تأكيد الطلب';return}
       btn.disabled=true;btn.textContent='جارٍ تأكيد الطلب...';
       try{
-        const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':window.CSRF_TOKEN},body:JSON.stringify({
+        const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector('meta[name="csrf-token"]')?.content},body:JSON.stringify({
           items:lines.map(line=>({product_id:line.id,quantity:line.quantity})),fulfillment:method,customer_name:$('#customer-name').value,phone:$('#customer-phone').value,address:$('#customer-address').value,notes:$('#order-notes').value,coupon_code:appliedCoupon()?.code||''
         })});const data=await r.json();if(!r.ok)throw new Error(data.error||'تعذر إنشاء الطلب');saveCoupon(null);save([]);window.location.href='/account/orders/'+data.id+'?created=1';
       }catch(err){toast(err.message);btn.disabled=false;btn.textContent='تأكيد الطلب'} 

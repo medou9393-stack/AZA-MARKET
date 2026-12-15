@@ -40,7 +40,7 @@
           <label class="check-row"><input type="checkbox" name="active" value="1" <%= person.active?'checked':'' %>><span>الحساب نشط</span></label>
           <button class="btn btn-primary" type="submit">حفظ التغييرات</button>
         </form>
-        <form method="post" action="/admin/staff/<%= person.id %>/deactivate" onsubmit="return confirm('هل تريد تعطيل هذا الحساب وإلغاء جلساته؟')">
+        <form method="post" action="/admin/staff/<%= person.id %>/deactivate" data-confirm="هل تريد تعطيل هذا الحساب وإلغاء جلساته؟">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger btn-sm" type="submit">تعطيل الحساب</button>
         </form>
       </details>

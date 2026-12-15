@@ -42,7 +42,7 @@ npm run seed
 npm start
 ```
 
-`npm run seed` ينشئ الجداول والبيانات التجريبية مرة واحدة. إذا وُجدت منتجات في القاعدة فلن يكرر البيانات.
+`npm run seed` آمن افتراضياً: ينشئ الفئات فقط بلا مستخدمين أو منتجات. البيانات التجريبية اختيارية بـ `SEED_DEMO=true` وممنوعة في الإنتاج. أنشئ المدير الحقيقي بـ `ADMIN_NAME` و`ADMIN_EMAIL` و`ADMIN_PHONE` و`ADMIN_PASSWORD` ثم `npm run create-admin`.
 
 للتطوير:
 

@@ -11,7 +11,7 @@
     <td dir="ltr"><%= p.sku %><small><%= p.barcode||'' %></small></td><td><%= p.category_name||'—' %></td>
     <td><%= mad(p.purchase_price) %></td><td><b><%= mad(p.selling_price) %></b></td><td><%= num(p.stock) %></td>
     <td><span class="badge <%= p.active?'':'muted' %>"><%= p.active?'نشط':'مؤرشف' %></span></td>
-    <td><div class="flex"><a class="btn btn-outline btn-sm" href="/admin/products/<%= p.id %>/edit">تعديل</a><% if(p.active){ %><form method="post" action="/admin/products/<%= p.id %>/archive" onsubmit="return confirm('أرشفة هذا المنتج؟')"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger btn-sm" type="submit">أرشفة</button></form><% } %></div></td></tr>
+    <td><div class="flex"><a class="btn btn-outline btn-sm" href="/admin/products/<%= p.id %>/edit">تعديل</a><% if(p.active){ %><form method="post" action="/admin/products/<%= p.id %>/archive" data-confirm="أرشفة هذا المنتج؟"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger btn-sm" type="submit">أرشفة</button></form><% } %></div></td></tr>
   <% }) }else{ %><tr><td colspan="8" class="muted">لا توجد منتجات حالياً. أضف أول منتج للمتجر.</td></tr><% } %>
   </tbody></table></div>
 </div>

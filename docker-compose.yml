@@ -9,6 +9,8 @@ services:
       HOST: 0.0.0.0
       TZ: ${TZ:-Africa/Casablanca}
       DATA_DIR: /app/data
+      SEED_DEMO: "false"
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       QR_SECRET: ${QR_SECRET:?Set QR_SECRET in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       CUSTOMER_PASSWORD: ${CUSTOMER_PASSWORD:-}
@@ -23,6 +25,10 @@ services:
     volumes:
       - aza_data:/app/data
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
 
 volumes:
   aza_data:

@@ -67,6 +67,18 @@ function requiredSeedPassword(name) {
 }
 
 function seed() {
+  if (process.env.SEED_DEMO !== 'true') {
+    // Safe default: categories only — no users, products or sample sales.
+    // Create the real admin with: npm run create-admin
+    const insertCat = db.prepare(`INSERT OR IGNORE INTO categories (name_ar,name_fr,slug,icon,sort_order,image)
+      VALUES (?,?,?,?,?,?)`);
+    categories.forEach((c, i) => insertCat.run(c[0], c[1], c[2], c[3], i, c[4]));
+    console.log('Seed complete (categories only). Set SEED_DEMO=true for demo data, or run npm run create-admin.');
+    return;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SEED_DEMO=true is refused in production');
+  }
   const existing = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
   if (existing > 0) {
     console.log('Database already contains products; seed skipped.');

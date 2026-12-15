@@ -91,7 +91,7 @@ async function run() {
   const { deliveryFee } = require('./commerce');
   const reports = require('./reports');
   const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'test-only-secret', NODE_ENV: 'test',
-    ADMIN_PASSWORD: 'test-admin-password-123', CUSTOMER_PASSWORD: 'test-customer-password-123', STAFF_PASSWORD: 'test-staff-password-123' };
+    SEED_DEMO: 'true', ADMIN_PASSWORD: 'test-admin-password-123', CUSTOMER_PASSWORD: 'test-customer-password-123', STAFF_PASSWORD: 'test-staff-password-123' };
   const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -567,17 +567,17 @@ async function run() {
   const unique = Date.now();
   const register = new Client();
   await register.get('/register');
-  const registered = await register.post('/register', { name: 'عميل اختبار', email: `test${unique}@example.com`, phone: '0655555555', password: 'Test@12345', address: 'مراكش' });
+  const registered = await register.post('/register', { name: 'عميل اختبار', email: `test${unique}@example.com`, phone: '0655555555', password: 'Test@1234567', address: 'مراكش' });
   await register.get('/account');
   test('customer registration creates account and session', () => {
     assert.equal(registered.status, 302); assert.equal(registered.location, '/account');
     assert.ok(db.prepare('SELECT id FROM users WHERE email=?').get(`test${unique}@example.com`));
   });
-  const passwordChanged = await register.post('/account/password', { current_password: 'Test@12345', new_password: 'NewTest@123' });
+  const passwordChanged = await register.post('/account/password', { current_password: 'Test@1234567', new_password: 'NewTest@12345' });
   test('password change invalidates other sessions and updates credentials', () => {
     assert.equal(passwordChanged.status, 302);
     const row = db.prepare('SELECT password_hash FROM users WHERE email=?').get(`test${unique}@example.com`);
-    assert.ok(require('./auth').verifyPassword('NewTest@123', row.password_hash));
+    assert.ok(require('./auth').verifyPassword('NewTest@12345', row.password_hash));
   });
 
   const form = new FormData();

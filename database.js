@@ -421,7 +421,19 @@ function backup(filename) {
   const safe = (filename || `aza-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`)
     .replace(/[^a-zA-Z0-9._-]/g, '-');
   const target = path.join(BACKUP_DIR, safe);
-  return db.backup(target).then(() => target);
+  return db.backup(target).then(() => {
+    try { fs.chmodSync(target, 0o600); } catch (_) {}
+    const retentionDays = Number(process.env.BACKUP_RETENTION_DAYS || 30);
+    if (Number.isFinite(retentionDays) && retentionDays > 0) {
+      const cutoff = Date.now() - retentionDays * 86400000;
+      for (const name of fs.readdirSync(BACKUP_DIR)) {
+        if (!name.startsWith('daily-') || !name.endsWith('.db')) continue;
+        const file = path.join(BACKUP_DIR, name);
+        try { if (fs.statSync(file).mtimeMs < cutoff) fs.unlinkSync(file); } catch (_) {}
+      }
+    }
+    return target;
+  });
 }
 
 function dailyBackupIfNeeded() {

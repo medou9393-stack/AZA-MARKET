@@ -1,8 +1,11 @@
 (function(){
   'use strict';
+  document.addEventListener('submit',e=>{const f=e.target.closest('form[data-confirm]');if(f&&!window.confirm(f.dataset.confirm))e.preventDefault()});
+  document.addEventListener('click',e=>{const b=e.target.closest('button[data-confirm]');if(b&&!window.confirm(b.dataset.confirm)){e.preventDefault();e.stopPropagation()}});
+  document.addEventListener('change',e=>{if(e.target.matches('[data-auto-submit]'))e.target.form?.submit()});
   const $=(s,r=document)=>r.querySelector(s);const $$=(s,r=document)=>[...r.querySelectorAll(s)];
   const money=v=>Number(v||0).toLocaleString('fr-MA',{minimumFractionDigits:2,maximumFractionDigits:2})+' د.م.';
-  const csrf=window.CSRF_TOKEN||'';
+  const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
   function toast(message){let el=$('#admin-toast');if(!el){el=document.createElement('div');el.id='admin-toast';el.className='toast';document.body.appendChild(el)}el.textContent=message;el.classList.add('show');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),2600)}
   $('#mobile-menu')?.addEventListener('click',()=>$('#admin-sidebar')?.classList.toggle('open'));
   $$('[data-print]').forEach(b=>b.addEventListener('click',()=>window.print()));

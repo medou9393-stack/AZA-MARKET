@@ -24,6 +24,7 @@ const reports = require('./reports');
 const cashRegister = require('./cash-register.sqlite');
 const { PERMISSIONS, normalizePermissions, hasPermission } = require('./staff-permissions');
 const { normalizeCouponInput, publicOffers } = require('./coupons');
+const { timingSafeStringEqual, safeRedirectPath, csvCell, createRateLimiter } = require('./security');
 const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
 const app = express();
@@ -31,20 +32,24 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
 const SESSION_DAYS = 30;
+const DUMMY_PASSWORD_HASH = hashPassword(require('crypto').randomBytes(24).toString('hex'));
 const extraImageOrigins = [];
 try { if (publicBaseUrl) extraImageOrigins.push(new URL(publicBaseUrl).origin); } catch (_) { console.warn('Invalid S3_PUBLIC_BASE_URL'); }
 
 app.set('view engine', 'ejs');
 app.set('views', __dirname);
-app.set('trust proxy', 1);
+app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
 app.disable('x-powered-by');
 
 app.use(helmet({
-  frameguard: false,
+  frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true } : false,
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: ["'self'"],
+      frameAncestors: ["'none'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", 'data:', 'blob:', ...extraImageOrigins],
       fontSrc: ["'self'", 'data:'],
@@ -55,7 +60,7 @@ app.use(helmet({
       upgradeInsecureRequests: isProduction ? [] : null
     }
   },
-  crossOriginResourcePolicy: { policy: 'cross-origin' }
+  crossOriginResourcePolicy: { policy: 'same-origin' }
 }));
 app.use(compression());
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
@@ -88,7 +93,7 @@ for (const [url, filename] of Object.entries(rootBrowserAssets)) {
     maxAge: isProduction ? '7d' : 0
   }));
 }
-app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', dotfiles: 'deny' }));
+app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', dotfiles: 'deny', setHeaders: res => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"); } }));
 
 app.get('/health', (_req, res) => {
   try {
@@ -111,6 +116,7 @@ app.get('/media/{*key}', asyncRoute(async (req, res) => {
   const image = await getImage(req.params.key);
   if (!image) return res.status(404).send('Image not found');
   res.setHeader('Cache-Control', 'public,max-age=31536000,immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.type(image.contentType).send(image.body);
 }));
 
@@ -183,8 +189,8 @@ app.use((req, res, next) => {
 
 function checkCsrf(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  const supplied = req.get('x-csrf-token') || req.body?._csrf || req.query?._csrf;
-  if (!supplied || supplied !== req.session.csrf_token) return res.status(403).send('رمز الحماية غير صالح. حدّث الصفحة وحاول مجدداً.');
+  const supplied = req.get('x-csrf-token') || req.body?._csrf;
+  if (!timingSafeStringEqual(supplied, req.session.csrf_token)) return res.status(403).send('رمز الحماية غير صالح. حدّث الصفحة وحاول مجدداً.');
   if (req.get('origin') && req.get('origin') !== 'null') {
     try {
       const origin = new URL(req.get('origin'));
@@ -232,17 +238,7 @@ function auditRequest(req, action, entityType, entityId, details = {}) {
     action, entityType, entityId, details, ipAddress: req.ip });
 }
 
-const authAttempts = new Map();
-function authRateLimit(req, res, next) {
-  const key = req.ip;
-  const now = Date.now();
-  const record = authAttempts.get(key) || { count: 0, reset: now + 15 * 60000 };
-  if (record.reset < now) { record.count = 0; record.reset = now + 15 * 60000; }
-  record.count++;
-  authAttempts.set(key, record);
-  if (record.count > 15) return res.status(429).render('error', { title: 'محاولات كثيرة', message: 'يرجى الانتظار 15 دقيقة قبل المحاولة مجدداً.' });
-  next();
-}
+const authRateLimit = createRateLimiter({ windowMs: 15 * 60000, max: 15 });
 
 function loginUser(req, res, user) {
   const old = sha256(req.session.rawToken || req.session.token);
@@ -304,7 +300,8 @@ app.post('/track', authRateLimit, (req, res) => {
 app.get('/login', (req, res) => res.render('login', { title: 'تسجيل الدخول', error: null, next: req.query.next || '/account' }));
 app.post('/login', authRateLimit, (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(String(req.body.email || '').trim().toLowerCase());
-  if (!user || !verifyPassword(req.body.password || '', user.password_hash)) {
+  const passwordOk = verifyPassword(req.body.password || '', user ? user.password_hash : DUMMY_PASSWORD_HASH);
+  if (!user || !passwordOk) {
     return res.status(401).render('login', { title: 'تسجيل الدخول', error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.', next: req.body.next || '/account' });
   }
   loginUser(req, res, user);
@@ -316,7 +313,7 @@ app.post('/login', authRateLimit, (req, res) => {
       : permissions.includes(PERMISSIONS.ORDERS) ? '/admin/orders'
       : permissions.includes(PERMISSIONS.INVENTORY_READ) ? '/admin/inventory' : '/account';
   }
-  res.redirect(target.startsWith('/') && !target.startsWith('//') ? target : '/account');
+  res.redirect(safeRedirectPath(target));
 });
 
 app.get('/register', (req, res) => res.render('register', { title: 'إنشاء حساب', error: null }));
@@ -330,7 +327,7 @@ app.post('/register', authRateLimit, (req, res) => {
   if (name.length < 2) error = 'الاسم الكامل مطلوب.';
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'البريد الإلكتروني غير صحيح.';
   else if (!/^(\+212|0)[5-7]\d{8}$/.test(phone)) error = 'رقم الهاتف المغربي غير صحيح.';
-  else if (password.length < 8) error = 'كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل.';
+  else if (password.length < 12) error = 'كلمة المرور يجب أن تحتوي على 12 حرفاً على الأقل.';
   if (error) return res.status(400).render('register', { title: 'إنشاء حساب', error });
   try {
     const result = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address) VALUES (?,?,?,?,'customer',?)`)
@@ -346,7 +343,7 @@ app.post('/register', authRateLimit, (req, res) => {
 
 app.post('/logout', (req, res) => {
   db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha256(req.session.rawToken || req.session.token));
-  res.clearCookie('aza_session');
+  res.clearCookie('aza_session', { httpOnly: true, sameSite: 'lax', secure: isProduction || req.secure, path: '/' });
   res.redirect('/');
 });
 
@@ -372,7 +369,7 @@ app.post('/account/password', requireAuth, (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
   const next = String(req.body.new_password || '');
   if (!verifyPassword(req.body.current_password || '', user.password_hash)) return res.redirect('/account?error=current_password');
-  if (next.length < 8) return res.redirect('/account?error=weak_password');
+  if (next.length < 12) return res.redirect('/account?error=weak_password');
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(next), user.id);
   db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(user.id, sha256(req.session.rawToken || req.session.token));
   res.redirect('/account?password_updated=1');
@@ -770,7 +767,7 @@ app.post('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (r
 
 // ---------- Customers, expenses, reports ----------
 app.get('/admin/customers', requirePermission(PERMISSIONS.CUSTOMERS_MANAGE), (req, res) => {
-  const customers = db.prepare(`SELECT u.*,COUNT(o.id) AS orders_count,COALESCE(SUM(CASE WHEN o.status='DELIVERED' THEN o.total ELSE 0 END),0) AS spent
+  const customers = db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.role,u.address,u.active,u.balance,u.permissions,u.created_at,COUNT(o.id) AS orders_count,COALESCE(SUM(CASE WHEN o.status='DELIVERED' THEN o.total ELSE 0 END),0) AS spent
     FROM users u LEFT JOIN orders o ON o.user_id=u.id WHERE u.role='customer' GROUP BY u.id ORDER BY u.id DESC`).all();
   const payments = db.prepare('SELECT cp.*,u.name customer_name FROM customer_payments cp JOIN users u ON u.id=cp.customer_id ORDER BY cp.id DESC LIMIT 50').all();
   res.render('customers', { title:'العملاء', customers, payments });
@@ -779,7 +776,7 @@ app.post('/admin/customers/:id/payment', requirePermission(PERMISSIONS.CUSTOMERS
   const amount = commerce.round(req.body.amount);
   if (!Number.isFinite(amount) || amount<=0) return res.redirect('/admin/customers?error=invalid');
   transaction(() => {
-    const customer = db.prepare("SELECT * FROM users WHERE id=? AND role='customer'").get(req.params.id);
+    const customer = db.prepare("SELECT id,name,email,phone,role,address,active,balance,permissions,created_at FROM users WHERE id=? AND role='customer'").get(req.params.id);
     if (!customer) throw new Error('العميل غير موجود');
     const method = String(req.body.method || 'cash').toLowerCase();
     if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('طريقة الأداء غير صالحة'), { status: 400 });
@@ -883,7 +880,7 @@ app.get('/admin/reports/export', requirePermission(PERMISSIONS.REPORTS_VIEW), (r
   const period = ['day','week','month'].includes(req.query.period) ? req.query.period : 'day';
   const data = reports.report(period,req.query.anchor);
   const lines = [['المنتج','الكمية','المبيعات','الربح الإجمالي'],...data.topProducts.map(p=>[p.name_snapshot,p.qty,p.revenue.toFixed(2),p.profit.toFixed(2)])];
-  const csv = '\uFEFF'+lines.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const csv = '\uFEFF'+lines.map(row=>row.map(csvCell).join(',')).join('\n');
   res.setHeader('Content-Type','text/csv; charset=utf-8'); res.setHeader('Content-Disposition',`attachment; filename="aza-report-${data.anchor}.csv"`); res.send(csv);
 });
 
@@ -994,7 +991,7 @@ app.post('/admin/backups', requireAdmin, asyncRoute(async (req,res) => {
 app.get('/admin/backups/:file', requireAdmin, (req,res) => {
   const file = path.basename(req.params.file);
   if (!file.endsWith('.db')) return res.status(400).send('ملف غير صالح');
-  res.download(path.join(BACKUP_DIR,file));
+  res.setHeader('X-Content-Type-Options','nosniff'); res.download(path.join(BACKUP_DIR,file));
 });
 
 // ---------- PWA ----------
@@ -1008,9 +1005,11 @@ app.use((req,res) => res.status(404).render('error',{title:'الصفحة غير 
 app.use((err,req,res,_next) => {
   if (!err.status || err.status >= 500) console.error(err);
   if (res.headersSent) return;
-  const message = err.code==='LIMIT_FILE_SIZE' ? 'حجم الصورة كبير جداً (الحد 5MB)' : err.message || 'حدث خطأ غير متوقع';
-  if (req.path.startsWith('/api/')) return res.status(err.status || 500).json({ error: message });
-  res.status(err.status || 500).render('error',{title:'حدث خطأ',message});
+  const status = err.status || 500;
+  const message = err.code==='LIMIT_FILE_SIZE' ? 'حجم الصورة كبير جداً (الحد 5MB)'
+    : status >= 500 ? 'حدث خطأ غير متوقع. حاول مجدداً لاحقاً.' : (err.message || 'طلب غير صالح');
+  if (req.path.startsWith('/api/')) return res.status(status).json({ error: message });
+  res.status(status).render('error',{title:'حدث خطأ',message});
 });
 
 function startServer() {
