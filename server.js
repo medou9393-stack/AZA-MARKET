@@ -1013,26 +1013,38 @@ app.use((err,req,res,_next) => {
 });
 
 function startServer() {
-  // Keep the startup backup alive until shutdown has safely completed it.
-  const startupBackup = Promise.resolve(dailyBackupIfNeeded()).catch(error => {
-    console.error('Backup failed:', error.message);
-    return null;
-  });
   if (isProduction && developmentSecret) {
     throw new Error('QR_SECRET must be configured with a unique random value before starting AZA MARKET in production.');
   }
   if (developmentSecret) console.warn('WARNING: QR_SECRET is not set. Configure it before production deployment.');
 
+  let shuttingDown = false;
+  // Create a backup on startup and re-check hourly so a long-running process
+  // still produces one daily backup without requiring a restart.
+  const startupBackup = Promise.resolve().then(() => dailyBackupIfNeeded()).catch(error => {
+    console.error('Backup failed:', error.message);
+    return null;
+  });
+  let scheduledBackupPromise = startupBackup;
+  const backupTimer = setInterval(() => {
+    if (shuttingDown) return;
+    scheduledBackupPromise = scheduledBackupPromise.then(() => dailyBackupIfNeeded()).catch(error => {
+      console.error('Scheduled backup failed:', error.message);
+      return null;
+    });
+  }, 60 * 60 * 1000);
+  backupTimer.unref();
+
   const server = app.listen(PORT, HOST, () => {
     console.log(`AZA MARKET running at http://${HOST}:${PORT}`);
   });
-  let shuttingDown = false;
   let databaseClosePromise;
   let forceCloseTimer;
 
   function closeDatabase() {
     if (databaseClosePromise) return databaseClosePromise;
-    databaseClosePromise = startupBackup.then(() => {
+    clearInterval(backupTimer);
+    databaseClosePromise = Promise.all([startupBackup, scheduledBackupPromise]).then(() => {
       try {
         db.close();
         console.log('SQLite database closed.');
@@ -1047,6 +1059,7 @@ function startServer() {
   function shutdown(signal) {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(backupTimer);
     console.log(`Received ${signal}; shutting down AZA MARKET gracefully.`);
 
     // Stop accepting new connections, then let in-flight requests finish.
@@ -1061,7 +1074,7 @@ function startServer() {
     if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
 
     // Force-close HTTP connections after the grace period, but never close
-    // SQLite while the startup backup is still using the database.
+    // SQLite while a backup is still using the database.
     forceCloseTimer = setTimeout(() => {
       console.error('Graceful shutdown timed out; closing remaining HTTP connections.');
       if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
