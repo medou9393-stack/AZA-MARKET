@@ -177,7 +177,7 @@ async function run() {
     });
     assert.equal(customerPayment.status, 302, 'finance staff can record customer payment');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.payment_recorded' AND entity_id=?").get(String(customerId)).count, 1, 'customer payment is audited');
-    cashRegister.closeSession({ sessionId: financeCashSession.id, countedCash: 0 });
+
 
     const purchasesBeforeDenied = db.prepare('SELECT COUNT(*) AS count FROM purchases').get().count;
     const stockBeforeDeniedPurchase = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
@@ -233,6 +233,7 @@ async function run() {
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM sale_returns WHERE sale_id=?').get(saleData.id).count, 1, 'duplicate return is not recorded');
     assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock, stockAfterFirstReturn, 'duplicate return does not increase stock');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.returned' AND entity_id=?").get(String(saleData.id)).count, 1, 'rejected duplicate return is not audited as a success');
+    cashRegister.closeSession({ sessionId: financeCashSession.id, countedCash: 0 });
 
     const customerBalanceBefore = db.prepare('SELECT balance FROM users WHERE id=?').get(customerId).balance;
     const customerChargeDenied = await fetch(base + '/admin/customers/' + customerId + '/charge', {
