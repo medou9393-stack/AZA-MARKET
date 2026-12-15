@@ -45,6 +45,54 @@ async function main() {
   assert.match(summarySql, /m\.session_id=\$3/, 'manual movements are scoped to this cash session');
   assert.doesNotMatch(summarySql, /s\.payment_method='cash' AND r\.created_at/, 'refund method is not inferred from the original sale payment');
 
+
+  assert.match(summarySql, /clock_timestamp\(\)/, 'live shift summary uses the database clock');
+  assert.match(summarySql, /COALESCE\(\$2,clock_timestamp\(\)\)/, 'closed summaries use their stored close timestamp');
+
+  const cutoff = '2026-12-15T14:00:00.000Z';
+  let closeTotalsSql = '';
+  let closeTotalsValues = null;
+  let closeUpdateSql = '';
+  let closeUpdateValues = null;
+  const closeDatabase = {
+    async one(sql, values = []) {
+      if (sql.includes("FROM aza_app.cash_sessions WHERE id=$1 FOR UPDATE")) {
+        return { id: 3, opened_by: 9, opening_cash: 50, status: 'open', opened_at: '2026-12-11T08:00:00Z' };
+      }
+      if (sql === 'SELECT clock_timestamp() AS cutoff') return { cutoff };
+      if (sql.includes('SUM(s.paid-s.change_amount)')) {
+        closeTotalsSql = sql;
+        closeTotalsValues = values;
+        return { cash_sales: 100, cash_refunds: 12.5, cash_customer_payments: 25, cash_supplier_payments: 8, cash_expenses: 10, cash_in: 5, cash_out: 2 };
+      }
+      if (sql.startsWith('UPDATE aza_app.cash_sessions SET closed_by=')) {
+        closeUpdateSql = sql;
+        closeUpdateValues = values;
+        return { id: 3, opened_by: 9, closed_by: values[0], opening_cash: 50, expected_cash: values[1], counted_cash: values[2], variance: values[3], status: 'closed', opened_at: '2026-12-11T08:00:00Z', closed_at: values[5] };
+      }
+      if (sql.startsWith('INSERT INTO aza_app.audit_log')) return { id: 1 };
+      throw new Error('Unexpected close query: ' + sql);
+    },
+    async many() { return []; },
+    async transaction(work) {
+      return work({ one: this.one.bind(this), query: async () => ({ rowCount: 1 }) });
+    }
+  };
+  const closeRepo = createCashRegisterRepository(closeDatabase);
+  const closed = await closeRepo.closeSession({ sessionId: 3, countedCash: 147.5, actorUserId: 9 });
+  assert.equal(closed.expected_cash, 147.5);
+  assert.equal(closed.variance, 0);
+  assert.equal(closed.closed_at, cutoff, 'close timestamp is the exact cutoff used by reconciliation');
+  assert.deepEqual(closeTotalsValues, ['2026-12-11T08:00:00Z', cutoff, 3]);
+  assert.match(closeTotalsSql, /s\.created_at <= \$2/);
+  assert.match(closeTotalsSql, /r\.created_at <= \$2/);
+  assert.match(closeTotalsSql, /cp\.created_at <= \$2/);
+  assert.match(closeTotalsSql, /sp\.created_at <= \$2/);
+  assert.match(closeTotalsSql, /e\.created_at <= \$2/);
+  assert.match(closeTotalsSql, /m\.session_id=\$3/);
+  assert.equal(closeUpdateValues[5], cutoff);
+  assert.match(closeUpdateSql, /closed_at=\$6/);
+
   console.log('PASS PostgreSQL cash register refund-method reconciliation tests');
 }
 
