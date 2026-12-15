@@ -26,6 +26,14 @@ function createPostgresOperationsRouter({
   const permPost = (permission, path, handler) => router.post(path, requirePermission(permission), asyncRoute(handler));
   const actor = req => ({ actorUserId: req.user.id });
   const send = (res, data, status = 200) => res.status(status).json({ ok: true, data });
+  const openCashSession = async res => {
+    const session = await cashRegister.getOpenSession();
+    if (!session) {
+      res.status(409).json({ ok: false, error: 'Open a cash register shift before recording cash movements' });
+      return null;
+    }
+    return session;
+  };
 
   permGet('cash', '/admin/api/cash/open', async (_req, res) => send(res, await cashRegister.getOpenSession()));
   permPost('cash', '/admin/api/cash/open', async (req, res) => send(res, await cashRegister.openSession({ openingCash: req.body?.openingCash, ...actor(req) }), 201));
@@ -206,7 +214,13 @@ function createPostgresOperationsRouter({
   permPost('suppliers.manage', '/admin/api/suppliers', async (req, res) => send(res, await suppliers.createSupplier({ ...(req.body || {}), ...actor(req) }), 201));
   permPost('suppliers.manage', '/admin/api/suppliers/:id', async (req, res) => send(res, await suppliers.updateSupplier(req.params.id, { ...(req.body || {}), ...actor(req) })));
   permGet('suppliers.manage', '/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.listPayments(req.params.id, { limit: req.query?.limit })));
-  permPost('suppliers.manage', '/admin/api/suppliers/:id/payments', async (req, res) => send(res, await suppliers.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+  permPost('suppliers.manage', '/admin/api/suppliers/:id/payments', async (req, res) => {
+    const body = req.body || {};
+    const method = String(body.method || 'cash').trim().toLowerCase();
+    const session = method === 'cash' ? await openCashSession(res) : null;
+    if (method === 'cash' && !session) return;
+    return send(res, await suppliers.recordPayment(req.params.id, { ...body, ...(session ? { cashSessionId: session.id } : {}), ...actor(req) }), 201);
+  });
 
   permGet('purchases.manage', '/admin/api/purchases/:id', async (req, res) => {
     const purchase = await purchases.getPurchase(req.params.id);
@@ -216,19 +230,38 @@ function createPostgresOperationsRouter({
   permGet('purchases.manage', '/admin/api/purchases', async (req, res) => send(res, await purchases.listPurchases({
     supplierId: req.query?.supplier_id || null, status: req.query?.status || null, limit: req.query?.limit
   })));
-  permPost('purchases.manage', '/admin/api/purchases', async (req, res) => send(res, await purchases.createPurchase({ ...(req.body || {}), ...actor(req) }), 201));
+  permPost('purchases.manage', '/admin/api/purchases', async (req, res) => {
+    const body = req.body || {};
+    const paid = Number(body.paid || 0);
+    const method = String(body.paymentMethod || body.payment_method || 'cash').trim().toLowerCase();
+    const session = body.status !== 'draft' && paid > 0 && method === 'cash' ? await openCashSession(res) : null;
+    if (body.status !== 'draft' && paid > 0 && method === 'cash' && !session) return;
+    return send(res, await purchases.createPurchase({ ...body, ...(session ? { cashSessionId: session.id } : {}), ...actor(req) }), 201);
+  });
   permPost('purchases.manage', '/admin/api/purchases/:id', async (req, res) => send(res, await purchases.updateDraft(req.params.id, { ...(req.body || {}), ...actor(req) })));
   permPost('purchases.manage', '/admin/api/purchases/:id/receive', async (req, res) => send(res, await purchases.receiveDraft(req.params.id, req.user.id)));
 
   permPost('customers.manage', '/admin/api/customers/:id/charges', async (req, res) => send(res, await customerPayments.recordCharge(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
-  permPost('customers.manage', '/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.recordPayment(req.params.id, { ...(req.body || {}), ...actor(req) }), 201));
+  permPost('customers.manage', '/admin/api/customers/:id/payments', async (req, res) => {
+    const body = req.body || {};
+    const method = String(body.method || 'cash').trim().toLowerCase();
+    const session = method === 'cash' ? await openCashSession(res) : null;
+    if (method === 'cash' && !session) return;
+    return send(res, await customerPayments.recordPayment(req.params.id, { ...body, ...(session ? { cashSessionId: session.id } : {}), ...actor(req) }), 201);
+  });
   permGet('customers.manage', '/admin/api/customers/:id/payments', async (req, res) => send(res, await customerPayments.listPayments(req.params.id, { limit: req.query.limit })));
 
   permGet('expenses.manage', '/admin/api/expenses', async (req, res) => send(res, await expenses.listExpenses({
     from: req.query.from || null, to: req.query.to || null,
     category: req.query.category || null, limit: req.query.limit
   })));
-  permPost('expenses.manage', '/admin/api/expenses', async (req, res) => send(res, await expenses.createExpense({ ...(req.body || {}), ...actor(req) }), 201));
+  permPost('expenses.manage', '/admin/api/expenses', async (req, res) => {
+    const body = req.body || {};
+    const method = String(body.paymentMethod || body.payment_method || 'unknown').trim().toLowerCase();
+    const session = method === 'cash' ? await openCashSession(res) : null;
+    if (method === 'cash' && !session) return;
+    return send(res, await expenses.createExpense({ ...body, ...(session ? { cashSessionId: session.id } : {}), ...actor(req) }), 201);
+  });
   permGet('reports.view', '/admin/api/reports/summary', async (req, res) => send(res, await reports.summary({ from: req.query.from || null, to: req.query.to || null })));
   permGet('reports.view', '/admin/api/reports/daily', async (req, res) => send(res, await reports.daily({ from: req.query.from || null, to: req.query.to || null })));
   permGet('reports.view', '/admin/api/reports/top-products', async (req, res) => send(res, await reports.topProducts({ from: req.query.from || null, to: req.query.to || null, limit: req.query.limit })));
