@@ -403,7 +403,7 @@ async function run() {
   const returnWithoutShift = await admin.post('/admin/sales/' + pos.json.id + '/return', { product_id: 2, quantity: 1, reason: 'بدون وردية', restock: '1' });
   test('SQLite POS sales and returns are blocked without an open cash shift', () => {
     assert.equal(posWithoutShift.status, 409);
-    assert.equal(returnWithoutShift.status, 409);
+    assert.equal(returnWithoutShift.status, 302, 'HTML return route redirects with a cash-shift error');
     assert.equal(db.prepare('SELECT COUNT(*) c FROM sale_returns WHERE sale_id=?').get(pos.json.id).c, returnCountBeforeNoShift);
   });
 
