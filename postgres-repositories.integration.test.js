@@ -69,7 +69,7 @@ async function main() {
 
     const charge = await accounts.recordCharge(userId, { amount: 50, actorUserId: userId });
     assert.equal(Number(charge.balance), 50);
-    const payment = await accounts.recordPayment(userId, { amount: 20, method: 'cash', note: 'CI payment', actorUserId: userId });
+    const payment = await accounts.recordPayment(userId, { amount: 20, method: 'cash', note: 'CI payment', actorUserId: userId, cashSessionId: cashSession.id });
     assert.equal(Number(payment.balance), 30);
     const balance = await accounts.getBalance(userId);
     assert.equal(Number(balance.balance), 30);
@@ -80,7 +80,7 @@ async function main() {
     const supplier = await suppliers.createSupplier({ name: 'CI supplier ' + Date.now() });
     supplierId = Number(supplier.id);
     await database.query('UPDATE aza_app.suppliers SET balance=1 WHERE id=$1', [supplierId]);
-    await suppliers.recordPayment(supplierId, { amount: 1, method: 'cash', note: 'CI opening cash test', actorUserId: userId });
+    await suppliers.recordPayment(supplierId, { amount: 1, method: 'cash', note: 'CI opening cash test', actorUserId: userId, cashSessionId: cashSession.id });
     const draft = await purchases.createPurchase({
       supplierId, reference: purchaseReference, status: 'draft',
       items: [{ productId, quantity: 2, unitCost: 4 }], actorUserId: userId
@@ -111,7 +111,7 @@ async function main() {
     assert.equal((await suppliers.listPayments(supplierId)).length, 1, 'only the separately recorded cash settlement exists before the paid purchase');
     const paidPurchase = await purchases.createPurchase({
       supplierId, reference: paidPurchaseReference, status: 'received', paid: 2,
-      paymentMethod: 'cash', items: [{ productId, quantity: 1, unitCost: 5 }], actorUserId: userId
+      paymentMethod: 'cash', cashSessionId: cashSession.id, items: [{ productId, quantity: 1, unitCost: 5 }], actorUserId: userId
     });
     assert.equal(Number(paidPurchase.total), 5);
     assert.equal(Number(paidPurchase.paid), 2);
@@ -121,13 +121,13 @@ async function main() {
     assert.equal(purchasePayments.length, 2);
     assert.ok(purchasePayments.some(row => Number(row.amount) === 2), 'the amount paid on receipt is recorded in the supplier payment ledger');
     const supplierPayment = await suppliers.recordPayment(supplierId, {
-      amount: 3, method: 'cash', note: 'CI supplier settlement', actorUserId: userId
+      amount: 3, method: 'cash', note: 'CI supplier settlement', actorUserId: userId, cashSessionId: cashSession.id
     });
     assert.equal(Number(supplierPayment.balance), 15);
     assert.equal((await suppliers.listPayments(supplierId)).length, 3, 'manual supplier payments are retained in the payment ledger');
 
     const expenses = createExpensesRepository(database);
-    const cashExpense = await expenses.createExpense({ title: 'CI cash expense', amount: 4, paymentMethod: 'cash', actorUserId: userId });
+    const cashExpense = await expenses.createExpense({ title: 'CI cash expense', amount: 4, paymentMethod: 'cash', actorUserId: userId, cashSessionId: cashSession.id });
     const bankExpense = await expenses.createExpense({ title: 'CI bank expense', amount: 8, paymentMethod: 'bank', actorUserId: userId });
     expenseIds.push(cashExpense.id, bankExpense.id);
 
