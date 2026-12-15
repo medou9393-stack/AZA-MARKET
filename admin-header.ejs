@@ -14,6 +14,7 @@
 <% if(canPermission('purchases.manage')){ %><a href="/admin/purchases" class="<%= currentPath==='/admin/purchases'?'active':'' %>"><span class="nav-icon">▱</span> المشتريات</a><% } %>
 <div class="nav-section">الإدارة</div>
 <% if(canPermission('customers.manage')){ %><a href="/admin/customers" class="<%= currentPath==='/admin/customers'?'active':'' %>"><span class="nav-icon">♙</span> العملاء</a><% } %>
+<% if(canPermission('coupons.manage')){ %><a href="/admin/coupons" class="<%= currentPath.startsWith('/admin/coupons')?'active':'' %>"><span class="nav-icon">🎟</span> الكوبونات والعروض</a><% } %>
 <% if(canPermission('expenses.manage')){ %><a href="/admin/expenses" class="<%= currentPath==='/admin/expenses'?'active':'' %>"><span class="nav-icon">◈</span> المصاريف</a><% } %>
 <% if(canPermission('reports.view')){ %><a href="/admin/reports" class="<%= currentPath.startsWith('/admin/reports')?'active':'' %>"><span class="nav-icon">↗</span> التقارير والأرباح</a><% } %>
 <% if(canPermission('cash')){ %><a href="/admin/cash" class="<%= currentPath.startsWith('/admin/cash')?'active':'' %>"><span class="nav-icon">▣</span> الصندوق والورديات</a><a href="/admin/sales" class="<%= currentPath.startsWith('/admin/sales')?'active':'' %>"><span class="nav-icon">₩</span> المبيعات</a><% } %>

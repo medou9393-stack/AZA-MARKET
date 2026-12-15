@@ -34,6 +34,14 @@ function createPostgresOrderPublicRouter({
     });
   }));
 
+  router.post('/api/coupons/validate', requireAuth, asyncRoute(async (req, res) => {
+    if (typeof orders.validateCoupon !== 'function') return res.status(501).json({ error: 'الكوبونات غير متاحة' });
+    const result = await orders.validateCoupon({
+      code: req.body?.code, items: req.body?.items, userId: req.user.id
+    });
+    return res.json(result);
+  }));
+
   router.post('/api/orders', requireAuth, asyncRoute(async (req, res) => {
     const user = req.user;
     if (!user || !user.id) return res.status(401).json({ error: 'يجب تسجيل الدخول لإتمام الطلب.' });
@@ -46,7 +54,8 @@ function createPostgresOrderPublicRouter({
       address: req.body?.address,
       fulfillment: req.body?.fulfillment,
       notes: req.body?.notes,
-      items: req.body?.items
+      items: req.body?.items,
+      couponCode: req.body?.coupon_code
     });
     return res.status(201).json({ ...order, tracking_url: '/track' });
   }));

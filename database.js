@@ -308,6 +308,38 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_user_id,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS coupons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  discount_type TEXT NOT NULL CHECK(discount_type IN ('percent','fixed')),
+  discount_value REAL NOT NULL CHECK(discount_value > 0),
+  min_subtotal REAL NOT NULL DEFAULT 0 CHECK(min_subtotal >= 0),
+  max_discount REAL CHECK(max_discount IS NULL OR max_discount > 0),
+  starts_at TEXT,
+  ends_at TEXT,
+  usage_limit INTEGER CHECK(usage_limit IS NULL OR usage_limit > 0),
+  per_customer_limit INTEGER CHECK(per_customer_limit IS NULL OR per_customer_limit > 0),
+  used_count INTEGER NOT NULL DEFAULT 0 CHECK(used_count >= 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS coupon_redemptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  coupon_id INTEGER NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
+  order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  discount_amount REAL NOT NULL DEFAULT 0 CHECK(discount_amount >= 0),
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','released')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  released_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_coupon_redemptions_coupon ON coupon_redemptions(coupon_id,status);
+CREATE INDEX IF NOT EXISTS idx_coupon_redemptions_user ON coupon_redemptions(coupon_id,user_id,status);
 `);
 
 // Safe, repeatable schema upgrades for existing SQLite installations.
@@ -334,6 +366,16 @@ if (!orderColumns.has('quoted_total')) db.exec('ALTER TABLE orders ADD COLUMN qu
 if (!orderColumns.has('customer_approval_status')) db.exec("ALTER TABLE orders ADD COLUMN customer_approval_status TEXT NOT NULL DEFAULT 'not_required'");
 if (!orderColumns.has('customer_approved_at')) db.exec('ALTER TABLE orders ADD COLUMN customer_approved_at TEXT');
 db.exec("UPDATE orders SET quoted_total=total WHERE quoted_total=0 AND total>0");
+for (const [name, definition] of Object.entries({
+  coupon_id: 'INTEGER REFERENCES coupons(id) ON DELETE SET NULL',
+  coupon_code: "TEXT NOT NULL DEFAULT ''",
+  coupon_discount_type: 'TEXT',
+  coupon_discount_value: 'REAL',
+  coupon_min_subtotal: 'REAL NOT NULL DEFAULT 0',
+  coupon_max_discount: 'REAL',
+  discount_amount: 'REAL NOT NULL DEFAULT 0'
+})) if (!orderColumns.has(name)) db.exec('ALTER TABLE orders ADD COLUMN ' + name + ' ' + definition);
+if (!salesColumns.has('coupon_code')) db.exec("ALTER TABLE sales ADD COLUMN coupon_code TEXT NOT NULL DEFAULT ''");
 
 try { fs.chmodSync(DB_PATH, 0o600); } catch (_) {}
 

@@ -7,6 +7,7 @@
  */
 const { createAuditRepository } = require('./audit.repository');
 const { makeOrderToken } = require('./qr');
+const { normalizeCouponCode, validateCouponForUse, couponDiscount } = require('./coupons');
 
 function createOrdersRepository(database) {
   if (!database || typeof database.transaction !== 'function' ||
@@ -43,6 +44,60 @@ function createOrdersRepository(database) {
     }
     return [...combined.entries()].sort((a, b) => a[0] - b[0])
       .map(([productId, quantity]) => ({ productId, quantity }));
+  }
+
+  // Lock the coupon row so usage limits hold under concurrent checkouts.
+  async function redeemCoupon(tx, { code, userId, subtotal }) {
+    const normalized = normalizeCouponCode(code);
+    if (!normalized) return { coupon: null, discount: 0 };
+    const coupon = await tx.one('SELECT * FROM aza_app.coupons WHERE UPPER(code)=$1 FOR UPDATE', [normalized]);
+    let totalUses = 0, customerUses = 0;
+    if (coupon) {
+      const counts = await tx.one(
+        `SELECT COUNT(*) FILTER (WHERE status='active') AS total,
+                COUNT(*) FILTER (WHERE status='active' AND user_id=$2) AS customer
+         FROM aza_app.coupon_redemptions WHERE coupon_id=$1`,
+        [coupon.id, userId ?? null]
+      );
+      totalUses = Number(counts.total); customerUses = Number(counts.customer);
+    }
+    const discount = validateCouponForUse(coupon, { subtotal, totalUses, customerUses });
+    return { coupon, discount };
+  }
+
+  async function validateCoupon(input = {}) {
+    const items = cleanItems(input.items);
+    return database.transaction(async tx => {
+      const ids = items.map(item => item.productId);
+      const products = await tx.many(
+        'SELECT id,selling_price,active FROM aza_app.products WHERE id = ANY($1::bigint[])',
+        [ids]
+      );
+      const byId = new Map(products.map(product => [Number(product.id), product]));
+      let subtotal = 0;
+      for (const item of items) {
+        const product = byId.get(item.productId);
+        if (!product || product.active !== true) throw Object.assign(new Error('أحد المنتجات غير متوفر'), { status: 400 });
+        subtotal += Number(product.selling_price) * item.quantity;
+      }
+      subtotal = round(subtotal);
+      const { coupon, discount } = await redeemCoupon(tx, {
+        code: input.code ?? input.couponCode ?? input.coupon_code,
+        userId: input.userId ?? input.user_id ?? null, subtotal
+      });
+      if (!coupon) throw Object.assign(new Error('أدخل رمز الكوبون'), { status: 400 });
+      return { code: coupon.code, subtotal, discount, total: round(subtotal - discount) };
+    });
+  }
+
+  async function releaseCouponRedemption(tx, orderId) {
+    const redemption = await tx.one(
+      "UPDATE aza_app.coupon_redemptions SET status='released',released_at=NOW() WHERE order_id=$1 AND status='active' RETURNING coupon_id",
+      [orderId]
+    );
+    if (redemption) {
+      await tx.query('UPDATE aza_app.coupons SET used_count=GREATEST(0,used_count-1),updated_at=NOW() WHERE id=$1', [redemption.coupon_id]);
+    }
   }
 
   async function createOrder(input = {}) {
@@ -104,16 +159,30 @@ function createOrdersRepository(database) {
       const feePer600 = Number(storeSettings.delivery_fee_per_600);
       const deliveryFee = fulfillment !== 'delivery' ? 0
         : (freeThreshold !== null && subtotal >= freeThreshold ? 0 : Math.ceil(subtotal / 600) * feePer600);
-      const total = round(subtotal + deliveryFee);
+      const userId = input.userId ?? input.user_id ?? null;
+      const { coupon, discount } = await redeemCoupon(tx, {
+        code: input.couponCode ?? input.coupon_code, userId, subtotal
+      });
+      const total = round(subtotal - discount + deliveryFee);
       const order = await tx.one(
         `INSERT INTO aza_app.orders
          (order_number,user_id,customer_name,phone,address,fulfillment,status,
-          products_subtotal,delivery_fee,total,quoted_total,notes)
-         VALUES ($1,$2,$3,$4,$5,$6,'NEW',$7,$8,$9,$9,$10)
-         RETURNING id, order_number, status, products_subtotal, delivery_fee, total, quoted_total`,
-        [orderNumber, input.userId ?? input.user_id ?? null, customerName, phone, address,
-          fulfillment, subtotal, deliveryFee, total, String(input.notes || '').slice(0, 1000)]
+          products_subtotal,delivery_fee,total,quoted_total,notes,
+          coupon_id,coupon_code,coupon_discount_type,coupon_discount_value,coupon_min_subtotal,coupon_max_discount,discount_amount)
+         VALUES ($1,$2,$3,$4,$5,$6,'NEW',$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+         RETURNING id, order_number, status, products_subtotal, delivery_fee, discount_amount, coupon_code, total, quoted_total`,
+        [orderNumber, userId, customerName, phone, address,
+          fulfillment, subtotal, deliveryFee, total, String(input.notes || '').slice(0, 1000),
+          coupon?.id || null, coupon?.code || '', coupon?.discount_type || null,
+          coupon?.discount_value ?? null, coupon?.min_subtotal || 0, coupon?.max_discount ?? null, discount]
       );
+      if (coupon) {
+        await tx.query(
+          'INSERT INTO aza_app.coupon_redemptions (coupon_id,order_id,user_id,discount_amount) VALUES ($1,$2,$3,$4)',
+          [coupon.id, order.id, userId, discount]
+        );
+        await tx.query('UPDATE aza_app.coupons SET used_count=used_count+1,updated_at=NOW() WHERE id=$1', [coupon.id]);
+      }
 
       if (storeSettings.notify_new_orders !== false) {
       await tx.query(
@@ -127,7 +196,7 @@ function createOrdersRepository(database) {
       await audit.recordInTransaction(tx, {
         actorUserId: input.actorUserId ?? input.userId ?? input.user_id ?? null,
         action: 'order.created', entityType: 'order', entityId: order.id,
-        details: { status: 'NEW', total, fulfillment, itemCount: snapshots.length }
+        details: { status: 'NEW', total, fulfillment, itemCount: snapshots.length, coupon_code: coupon?.code || '', discount }
       });
 
       for (const item of snapshots) {
@@ -143,7 +212,7 @@ function createOrdersRepository(database) {
         "INSERT INTO aza_app.order_events (order_id,status,note,actor_name) VALUES ($1,'NEW',$2,$3)",
         [order.id, 'تم استلام الطلب', 'العميل']
       );
-      return { ...order, subtotal, delivery_fee: deliveryFee };
+      return { ...order, subtotal, delivery_fee: deliveryFee, discount };
     });
   }
 
@@ -155,7 +224,7 @@ function createOrdersRepository(database) {
     }
     const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
     return database.many(
-      'SELECT id,order_number,customer_name,phone,fulfillment,status,payment_status,products_subtotal,delivery_fee,total,customer_approval_status,created_at FROM aza_app.orders WHERE ($1::text IS NULL OR status=$1) ORDER BY created_at DESC,id DESC LIMIT $2',
+      'SELECT id,order_number,customer_name,phone,fulfillment,status,payment_status,products_subtotal,delivery_fee,discount_amount,coupon_code,total,customer_approval_status,created_at FROM aza_app.orders WHERE ($1::text IS NULL OR status=$1) ORDER BY created_at DESC,id DESC LIMIT $2',
       [status, safeLimit]
     );
   }
@@ -183,7 +252,7 @@ async function listCustomerOrders(userId, limit = 100) {
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw Object.assign(new Error('Invalid customer id'), { status: 400 });
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(Number(limit) || 100)));
     return database.many(
-      'SELECT id,order_number,status,fulfillment,payment_status,products_subtotal,delivery_fee,total,created_at FROM aza_app.orders WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2',
+      'SELECT id,order_number,status,fulfillment,payment_status,products_subtotal,delivery_fee,discount_amount,coupon_code,total,created_at FROM aza_app.orders WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2',
       [ownerId, safeLimit]
     );
   }
@@ -216,7 +285,7 @@ async function listCustomerOrders(userId, limit = 100) {
     const normalizedPhone = String(phone || '').replace(/\s/g, '').replace(/-/g, '').slice(0, 40);
     if (!number || number.length > 64 || !normalizedPhone) return null;
     const order = await database.one(
-      "SELECT id, order_number, customer_name, phone, address, fulfillment, status, payment_status, products_subtotal, delivery_fee, total, quoted_total, customer_approval_status, created_at, confirmed_at, ready_at, delivered_at FROM aza_app.orders WHERE order_number = $1 AND regexp_replace(phone, '[[:space:]-]', '', 'g') = $2",
+      "SELECT id, order_number, customer_name, phone, address, fulfillment, status, payment_status, products_subtotal, delivery_fee, discount_amount, coupon_code, total, quoted_total, customer_approval_status, created_at, confirmed_at, ready_at, delivered_at FROM aza_app.orders WHERE order_number = $1 AND regexp_replace(phone, '[[:space:]-]', '', 'g') = $2",
       [number, normalizedPhone]
     );
     if (!order) return null;
@@ -393,6 +462,7 @@ async function listCustomerOrders(userId, limit = 100) {
         }
       }
 
+      await releaseCouponRedemption(tx, id);
       await tx.query(
         "UPDATE aza_app.orders SET status='CANCELLED', updated_at=NOW() WHERE id=$1",
         [id]
@@ -444,7 +514,7 @@ async function listCustomerOrders(userId, limit = 100) {
 
     return database.transaction(async tx => {
       const order = await tx.one(
-        'SELECT id, order_number, status, fulfillment, total, quoted_total, customer_approval_status, user_id FROM aza_app.orders WHERE id=$1 FOR UPDATE',
+        'SELECT id, order_number, status, fulfillment, total, quoted_total, customer_approval_status, user_id, coupon_code, coupon_discount_type, coupon_discount_value, coupon_min_subtotal, coupon_max_discount FROM aza_app.orders WHERE id=$1 FOR UPDATE',
         [id]
       );
       if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
@@ -520,13 +590,20 @@ async function listCustomerOrders(userId, limit = 100) {
       });
       const subtotal = round(updatedItems.reduce((sum, item) => sum + Number(item.price_snapshot) * Number(item.quantity_actual), 0));
       const deliveryFee = order.fulfillment === 'delivery' ? Math.ceil(subtotal / 600) * 10 : 0;
-      const total = round(subtotal + deliveryFee);
+      const discount = order.coupon_code ? couponDiscount({
+        discount_type: order.coupon_discount_type, discount_value: order.coupon_discount_value,
+        min_subtotal: order.coupon_min_subtotal, max_discount: order.coupon_max_discount
+      }, subtotal) : 0;
+      const total = round(subtotal - discount + deliveryFee);
       const quoted = Number(order.quoted_total || order.total);
       const needsApproval = Math.abs(total - quoted) > 0.009;
       await tx.query(
-        "UPDATE aza_app.orders SET products_subtotal=$1,delivery_fee=$2,total=$3,customer_approval_status=$4,customer_approved_at=NULL,status='PREPARING',updated_at=NOW() WHERE id=$5",
-        [subtotal, deliveryFee, total, needsApproval ? 'pending' : 'not_required', id]
+        "UPDATE aza_app.orders SET products_subtotal=$1,delivery_fee=$2,discount_amount=$3,total=$4,customer_approval_status=$5,customer_approved_at=NULL,status='PREPARING',updated_at=NOW() WHERE id=$6",
+        [subtotal, deliveryFee, discount, total, needsApproval ? 'pending' : 'not_required', id]
       );
+      if (order.coupon_code) {
+        await tx.query("UPDATE aza_app.coupon_redemptions SET discount_amount=$1 WHERE order_id=$2 AND status='active'", [discount, id]);
+      }
       const note = needsApproval
         ? 'تغير المبلغ بعد الوزن: المبلغ التقديري ' + quoted + ' درهم، والمبلغ النهائي ' + total + ' درهم. في انتظار موافقة الزبون.'
         : 'تم تحديث الكميات الفعلية بعد التحضير.';
@@ -597,6 +674,7 @@ async function listCustomerOrders(userId, limit = 100) {
         }
       }
 
+      if (!approved) await releaseCouponRedemption(tx, id);
       const status = approved ? order.status : 'CANCELLED';
       const approval = approved ? 'approved' : 'rejected';
       await tx.query(
@@ -733,7 +811,7 @@ async function listCustomerOrders(userId, limit = 100) {
     });
   }
 
-  return Object.freeze({ createOrder, listAdminOrders, getAdminOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, cancelCustomerOrder, updatePicking, respondToFinalPrice, advanceOrder });
+  return Object.freeze({ createOrder, validateCoupon, listAdminOrders, getAdminOrder, listCustomerOrders, getCustomerOrder, getOrderForTracking, confirmOrder, cancelOrder, cancelCustomerOrder, updatePicking, respondToFinalPrice, advanceOrder });
 }
 
 module.exports = { createOrdersRepository };

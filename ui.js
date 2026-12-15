@@ -91,10 +91,23 @@ async function run() {
   await ensureCustomerSession();
   await customer.goto(BASE + '/cart');
   await customer.locator('#checkout-btn').waitFor();
+  db.prepare("INSERT INTO coupons (code,description,discount_type,discount_value,active) VALUES ('UI5','خصم اختبار','fixed',5,1)").run();
+  await customer.fill('#coupon-code', 'UI5');
+  await customer.locator('#coupon-apply').click();
+  await customer.locator('#sum-discount-row:not(.hidden)').waitFor();
+  assert.match(await customer.locator('#coupon-message').innerText(), /تم تطبيق الكوبون/);
+  await customer.locator('#coupon-remove').click();
+  await customer.locator('#sum-discount-row.hidden').waitFor();
+  await customer.fill('#coupon-code', 'UI5');
+  await customer.locator('#coupon-apply').click();
+  await customer.locator('#sum-discount-row:not(.hidden)').waitFor();
+  console.log('PASS coupon apply and remove in cart');
   await customer.locator('#checkout-btn').click();
   await customer.waitForLoadState('networkidle');
   assert.match(customer.url(), /\/account\/orders\/\d+\?created=1$/, (await customer.locator('body').innerText()).slice(-600));
   const orderId = Number(customer.url().match(/\/orders\/(\d+)/)[1]);
+  assert.equal(db.prepare('SELECT coupon_code,discount_amount FROM orders WHERE id=?').get(orderId).coupon_code, 'UI5');
+  assert.equal(db.prepare('SELECT discount_amount FROM orders WHERE id=?').get(orderId).discount_amount, 5);
   console.log('PASS cart and pickup checkout');
 
   const adminContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });

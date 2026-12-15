@@ -1,6 +1,7 @@
 (function(){
   'use strict';
   const KEY='aza_market_cart_v1';
+  const COUPON_KEY='aza_market_coupon_v1';
   const $=(s,r=document)=>r.querySelector(s);
   const $$=(s,r=document)=>[...r.querySelectorAll(s)];
   const money=v=>Number(v||0).toLocaleString('fr-MA',{minimumFractionDigits:2,maximumFractionDigits:2})+' د.م.';
@@ -17,7 +18,9 @@
   const defaultSettings={delivery_fee_per_600:10,free_delivery_threshold:null,delivery_enabled:true,pickup_enabled:true};
   async function checkoutSettings(){try{const r=await fetch('/api/store-settings',{headers:{Accept:'application/json'}});if(!r.ok)throw new Error('settings unavailable');const s=await r.json();return{delivery_fee_per_600:Number.isFinite(Number(s.delivery_fee_per_600))?Math.max(0,Number(s.delivery_fee_per_600)):10,free_delivery_threshold:s.free_delivery_threshold==null?null:Math.max(0,Number(s.free_delivery_threshold)),delivery_enabled:s.delivery_enabled===true,pickup_enabled:s.pickup_enabled===true}}catch(_){return defaultSettings}}
   function deliveryFee(subtotal,method,settings){if(method!=='delivery')return 0;if(settings.free_delivery_threshold!==null&&subtotal>=settings.free_delivery_threshold)return 0;return Math.ceil(subtotal/600)*settings.delivery_fee_per_600}
-  function totals(items,method,settings){const subtotal=Math.round((items.reduce((s,i)=>s+Number(i.product.selling_price)*i.quantity,0)+Number.EPSILON)*100)/100;const fee=deliveryFee(subtotal,method,settings);return{subtotal,fee,total:subtotal+fee}}
+  function totals(items,method,settings,discount=0){const subtotal=Math.round((items.reduce((s,i)=>s+Number(i.product.selling_price)*i.quantity,0)+Number.EPSILON)*100)/100;const fee=deliveryFee(subtotal,method,settings);const safeDiscount=Math.max(0,Math.min(subtotal,Number(discount)||0));return{subtotal,fee,discount:safeDiscount,total:Math.round((subtotal-safeDiscount+fee+Number.EPSILON)*100)/100}}
+  function appliedCoupon(){try{const c=JSON.parse(localStorage.getItem(COUPON_KEY)||'null');return c&&c.code?c:null}catch(_){return null}}
+  function saveCoupon(c){if(c)localStorage.setItem(COUPON_KEY,JSON.stringify(c));else localStorage.removeItem(COUPON_KEY)}
 
   async function renderCart(){
     const root=$('#cart-page');if(!root)return;
@@ -54,8 +57,17 @@
         const remove=document.createElement('button');remove.type='button';remove.className='remove mt-1';remove.dataset.remove='';remove.title='حذف';remove.textContent='×';
         actions.append(price,remove);row.append(imageLink,details,actions);list.append(row);
       });
-      const method=$('input[name="fulfillment"]:checked')?.value|| (settings.pickup_enabled?'pickup':'delivery');const t=totals(items,method,settings);
+      const method=$('input[name="fulfillment"]:checked')?.value|| (settings.pickup_enabled?'pickup':'delivery');
+      const coupon=appliedCoupon();
+      const couponDiscount=coupon&&Math.abs(Number(coupon.subtotal)-totals(items,method,settings).subtotal)<0.005?Number(coupon.discount)||0:0;
+      const t=totals(items,method,settings,couponDiscount);
       $('#sum-subtotal').textContent=money(t.subtotal);$('#sum-delivery').textContent=t.fee?money(t.fee):'مجاني';$('#sum-total').textContent=money(t.total);
+      const discountRow=$('#sum-discount-row');if(discountRow){discountRow.classList.toggle('hidden',!(coupon&&t.discount>0));$('#sum-discount').textContent='− '+money(t.discount);$('#sum-coupon-code').textContent=coupon?coupon.code:''}
+      const couponInput=$('#coupon-code'),couponRemove=$('#coupon-remove'),couponApply=$('#coupon-apply');
+      if(couponInput&&coupon&&document.activeElement!==couponInput)couponInput.value=coupon.code;
+      if(couponRemove)couponRemove.classList.toggle('hidden',!coupon);
+      if(couponApply)couponApply.classList.toggle('hidden',Boolean(coupon));
+      if(coupon&&Math.abs(Number(coupon.subtotal)-t.subtotal)>=0.005)revalidateCoupon(items,method);
       $('#delivery-address-wrap').classList.toggle('hidden',method!=='delivery');
       const feeHint=$('#delivery-fee-hint'),freeHint=$('#free-delivery-hint');
       if(feeHint)feeHint.textContent='رسوم التوصيل: '+money(settings.delivery_fee_per_600)+' لكل 600 د.م. أو جزء منها.';
@@ -70,6 +82,25 @@
       });
     }
     function change(id,qty){const product=all.find(p=>p.id===id),fractional=['kg','liter'].includes(product?.unit);qty=Number(qty);if(!Number.isFinite(qty)||qty<=0)qty=fractional?0.01:1;qty=fractional?Math.round((qty+Number.EPSILON)*100)/100:Math.floor(qty);qty=Math.max(fractional?0.01:1,Math.min(999,qty));save(cart().map(i=>Number(i.id)===id?{...i,quantity:qty}:i));paint()}
+    let couponBusy=false;
+    async function validateCoupon(code,items,method){
+      const r=await fetch('/api/coupons/validate',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':window.CSRF_TOKEN},body:JSON.stringify({code,fulfillment:method,items:items.map(line=>({product_id:line.id,quantity:line.quantity}))})});
+      const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'تعذر التحقق من الكوبون');return data;
+    }
+    async function revalidateCoupon(items,method){
+      if(couponBusy)return;const coupon=appliedCoupon();if(!coupon)return;couponBusy=true;
+      try{const data=await validateCoupon(coupon.code,items,method);saveCoupon({code:data.code,discount:data.discount,subtotal:data.subtotal});}
+      catch(e){saveCoupon(null);const msg=$('#coupon-message');if(msg)msg.textContent=e.message;toast(e.message);}
+      finally{couponBusy=false;paint();}
+    }
+    $('#coupon-apply')?.addEventListener('click',async()=>{
+      const code=String($('#coupon-code')?.value||'').trim();const msg=$('#coupon-message');
+      if(!code){if(msg)msg.textContent='أدخل رمز الكوبون أولاً';return}
+      const items=cart();const method=$('input[name="fulfillment"]:checked')?.value||'pickup';
+      try{const data=await validateCoupon(code,items,method);saveCoupon({code:data.code,discount:data.discount,subtotal:data.subtotal});if(msg)msg.textContent='تم تطبيق الكوبون: خصم '+money(data.discount);paint();}
+      catch(e){saveCoupon(null);if(msg)msg.textContent=e.message;paint();}
+    });
+    $('#coupon-remove')?.addEventListener('click',()=>{saveCoupon(null);const msg=$('#coupon-message');if(msg)msg.textContent='تمت إزالة الكوبون';const input=$('#coupon-code');if(input)input.value='';paint();});
     $$('input[name="fulfillment"]').forEach(r=>r.addEventListener('change',paint));
     $('#checkout-form')?.addEventListener('submit',async e=>{
       e.preventDefault();const btn=$('#checkout-btn');const method=$('input[name="fulfillment"]:checked').value;
@@ -78,8 +109,8 @@
       btn.disabled=true;btn.textContent='جارٍ تأكيد الطلب...';
       try{
         const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':window.CSRF_TOKEN},body:JSON.stringify({
-          items:lines.map(line=>({product_id:line.id,quantity:line.quantity})),fulfillment:method,customer_name:$('#customer-name').value,phone:$('#customer-phone').value,address:$('#customer-address').value,notes:$('#order-notes').value
-        })});const data=await r.json();if(!r.ok)throw new Error(data.error||'تعذر إنشاء الطلب');save([]);window.location.href='/account/orders/'+data.id+'?created=1';
+          items:lines.map(line=>({product_id:line.id,quantity:line.quantity})),fulfillment:method,customer_name:$('#customer-name').value,phone:$('#customer-phone').value,address:$('#customer-address').value,notes:$('#order-notes').value,coupon_code:appliedCoupon()?.code||''
+        })});const data=await r.json();if(!r.ok)throw new Error(data.error||'تعذر إنشاء الطلب');saveCoupon(null);save([]);window.location.href='/account/orders/'+data.id+'?created=1';
       }catch(err){toast(err.message);btn.disabled=false;btn.textContent='تأكيد الطلب'} 
     });
     paint();document.addEventListener('cart:changed',paint);

@@ -39,7 +39,7 @@ async function main() {
   const repos = {
     catalog: stub('catalog'), inventory: stub('inventory'), orders: stub('orders'), users: stub('users'), authService: stub('authService'), audit: stub('audit'), sales: stub('sales'),
     suppliers: stub('suppliers'), purchases: stub('purchases'),
-    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister'), notifications: stub('notifications'), storeSettings: stub('storeSettings')
+    customerPayments: stub('customerPayments'), expenses: stub('expenses'), reports: stub('reports'), cashRegister: stub('cashRegister'), notifications: stub('notifications'), storeSettings: stub('storeSettings'), coupons: stub('coupons')
   };
   const requireStaff = (req, res, next) => {
     if (!req.user || !['staff', 'admin'].includes(req.user.role)) return res.status(403).json({ ok: false });

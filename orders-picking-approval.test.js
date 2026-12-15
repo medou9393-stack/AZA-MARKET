@@ -27,6 +27,7 @@ function fakeDatabase() {
             state.audit.push(row);
             return row;
           }
+          if (sql.includes('coupon_redemptions')) return null;
           if (sql.includes('SELECT id, order_number, status, fulfillment')) return clone(state.order);
           if (sql.includes('SELECT id,order_number,status,user_id,total,customer_approval_status')) {
             return Number(values[1]) === state.order.user_id && Number(values[0]) === state.order.id ? clone(state.order) : null;
@@ -54,8 +55,8 @@ function fakeDatabase() {
             item.missing_reason = values[2];
           } else if (sql.includes('UPDATE aza_app.orders SET products_subtotal')) {
             Object.assign(state.order, {
-              products_subtotal: Number(values[0]), delivery_fee: Number(values[1]), total: Number(values[2]),
-              customer_approval_status: values[3], status: 'PREPARING', customer_approved_at: null
+              products_subtotal: Number(values[0]), delivery_fee: Number(values[1]), discount_amount: Number(values[2]),
+              total: Number(values[3]), customer_approval_status: values[4], status: 'PREPARING', customer_approved_at: null
             });
           } else if (sql.includes("INSERT INTO aza_app.order_events")) {
             state.events.push(values);

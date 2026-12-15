@@ -23,6 +23,7 @@ const { qrDataUrl, developmentSecret } = require('./qr');
 const reports = require('./reports');
 const cashRegister = require('./cash-register.sqlite');
 const { PERMISSIONS, normalizePermissions, hasPermission } = require('./staff-permissions');
+const { normalizeCouponInput } = require('./coupons');
 const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
 const app = express();
@@ -393,10 +394,30 @@ app.post('/account/orders/:id/final-price', requireAuth, (req, res) => {
   }
 });
 
+app.post('/api/coupons/validate', requireAuth, (req, res) => {
+  // Subtotal is recomputed from database prices; client totals are never trusted.
+  const items = Array.isArray(req.body.items) ? req.body.items : [];
+  if (!items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
+  let subtotal = 0;
+  for (const raw of items) {
+    const product = db.prepare('SELECT selling_price FROM products WHERE id=? AND active=1').get(Number(raw.product_id ?? raw.id));
+    const quantity = commerce.round(raw.quantity);
+    if (!product || !Number.isFinite(quantity) || quantity <= 0 || quantity > 999) {
+      throw Object.assign(new Error('أحد المنتجات غير متوفر'), { status: 400 });
+    }
+    subtotal += product.selling_price * quantity;
+  }
+  subtotal = commerce.round(subtotal);
+  const { coupon, discount } = commerce.quoteCoupon({ code: req.body.code, userId: req.user.id, subtotal });
+  const fee = commerce.deliveryFee(subtotal, req.body.fulfillment === 'delivery' ? 'delivery' : 'pickup');
+  res.json({ code: coupon.code, subtotal, discount, delivery_fee: fee, total: commerce.round(subtotal - discount + fee) });
+});
+
 app.post('/api/orders', requireAuth, (req, res) => {
   const result = commerce.createOrder({
     user: req.user, customerName: req.body.customer_name, phone: req.body.phone,
-    address: req.body.address, fulfillment: req.body.fulfillment, notes: req.body.notes, items: req.body.items
+    address: req.body.address, fulfillment: req.body.fulfillment, notes: req.body.notes, items: req.body.items,
+    couponCode: req.body.coupon_code
   });
   res.status(201).json(result);
 });
@@ -798,6 +819,51 @@ app.post('/admin/expenses/:id/delete', requireAdmin, (req, res) => {
   });
   res.redirect('/admin/expenses');
 });
+
+app.get('/admin/coupons', requirePermission(PERMISSIONS.COUPONS_MANAGE), (req, res) => {
+  const coupons = db.prepare('SELECT * FROM coupons ORDER BY active DESC,id DESC').all();
+  const editing = req.query.edit ? db.prepare('SELECT * FROM coupons WHERE id=?').get(Number(req.query.edit)) : null;
+  res.render('coupons', { title: 'الكوبونات والعروض', coupons, editing, error: req.query.error || null });
+});
+function couponFields(req) { return normalizeCouponInput(req.body); }
+app.post('/admin/coupons', requirePermission(PERMISSIONS.COUPONS_MANAGE), (req, res) => {
+  try {
+    const f = couponFields(req);
+    const result = db.prepare(`INSERT INTO coupons
+      (code,description,discount_type,discount_value,min_subtotal,max_discount,starts_at,ends_at,usage_limit,per_customer_limit,active,created_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(f.code, f.description, f.discount_type, f.discount_value, f.min_subtotal,
+      f.max_discount, f.starts_at, f.ends_at, f.usage_limit, f.per_customer_limit, f.active ? 1 : 0, req.user.id);
+    auditRequest(req, 'coupon.created', 'coupon', result.lastInsertRowid, { code: f.code, discount_type: f.discount_type, discount_value: f.discount_value });
+    res.redirect('/admin/coupons?created=1');
+  } catch (e) {
+    const message = /UNIQUE/.test(e.message) ? 'رمز الكوبون مستعمل من قبل' : e.message;
+    res.redirect('/admin/coupons?error=' + encodeURIComponent(message));
+  }
+});
+app.post('/admin/coupons/:id/edit', requirePermission(PERMISSIONS.COUPONS_MANAGE), (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!db.prepare('SELECT id FROM coupons WHERE id=?').get(id)) throw Object.assign(new Error('الكوبون غير موجود'), { status: 404 });
+    const f = couponFields(req);
+    db.prepare(`UPDATE coupons SET code=?,description=?,discount_type=?,discount_value=?,min_subtotal=?,max_discount=?,
+      starts_at=?,ends_at=?,usage_limit=?,per_customer_limit=?,active=?,updated_at=datetime('now') WHERE id=?`)
+      .run(f.code, f.description, f.discount_type, f.discount_value, f.min_subtotal, f.max_discount, f.starts_at,
+        f.ends_at, f.usage_limit, f.per_customer_limit, f.active ? 1 : 0, id);
+    auditRequest(req, 'coupon.updated', 'coupon', id, { code: f.code, active: f.active });
+    res.redirect('/admin/coupons?updated=1');
+  } catch (e) {
+    const message = /UNIQUE/.test(e.message) ? 'رمز الكوبون مستعمل من قبل' : e.message;
+    res.redirect('/admin/coupons?error=' + encodeURIComponent(message));
+  }
+});
+app.post('/admin/coupons/:id/toggle', requirePermission(PERMISSIONS.COUPONS_MANAGE), (req, res) => {
+  const id = Number(req.params.id);
+  const coupon = db.prepare('SELECT * FROM coupons WHERE id=?').get(id);
+  if (!coupon) return res.redirect('/admin/coupons?error=' + encodeURIComponent('الكوبون غير موجود'));
+  db.prepare("UPDATE coupons SET active=?,updated_at=datetime('now') WHERE id=?").run(coupon.active ? 0 : 1, id);
+  auditRequest(req, coupon.active ? 'coupon.disabled' : 'coupon.enabled', 'coupon', id, { code: coupon.code });
+  res.redirect('/admin/coupons?updated=1');
+});
 app.get('/admin/reports', requirePermission(PERMISSIONS.REPORTS_VIEW), (req, res) => {
   const period = ['day','week','month'].includes(req.query.period) ? req.query.period : 'day';
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(req.query.anchor||'') ? req.query.anchor : undefined;
@@ -829,7 +895,8 @@ const STAFF_PERMISSION_LABELS = Object.freeze({
   [PERMISSIONS.PURCHASES_MANAGE]: 'المشتريات',
   [PERMISSIONS.CUSTOMERS_MANAGE]: 'إدارة الزبائن والأرصدة',
   [PERMISSIONS.EXPENSES_MANAGE]: 'المصاريف',
-  [PERMISSIONS.REPORTS_VIEW]: 'التقارير والأرباح'
+  [PERMISSIONS.REPORTS_VIEW]: 'التقارير والأرباح',
+  [PERMISSIONS.COUPONS_MANAGE]: 'الكوبونات والعروض'
 });
 function staffFormData(error = null) {
   const staff = db.prepare("SELECT id,name,email,phone,role,permissions,active,created_at FROM users WHERE role IN ('staff','admin') ORDER BY role DESC,name,id").all()

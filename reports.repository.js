@@ -27,7 +27,8 @@ function createReportsRepository(database) {
     const [from, to] = range(options);
     const sales = await database.one(
       `SELECT COALESCE(SUM(total),0) AS revenue,
-        COALESCE(SUM(cost_total),0) AS cogs, COUNT(*)::int AS sales_count
+        COALESCE(SUM(cost_total),0) AS cogs, COUNT(*)::int AS sales_count,
+        COALESCE(SUM(CASE WHEN coupon_code<>'' THEN discount ELSE 0 END),0) AS coupon_discounts
        FROM aza_app.sales
        WHERE ($1::date IS NULL OR created_at >= $1::date)
          AND ($2::date IS NULL OR created_at < ($2::date + INTERVAL '1 day'))`,
@@ -54,6 +55,7 @@ function createReportsRepository(database) {
     return {
       revenue, returns: Number(returns.returns), cogs, gross_profit: grossProfit,
       expenses: Number(expenses.expenses), net_profit: grossProfit - Number(expenses.expenses),
+      coupon_discounts: Number(sales.coupon_discounts || 0),
       sales_count: Number(sales.sales_count), expense_count: Number(expenses.expense_count),
       average_sale: Number(sales.sales_count) ? revenue / Number(sales.sales_count) : 0,
       from, to

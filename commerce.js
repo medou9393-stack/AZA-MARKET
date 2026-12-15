@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { db, transaction } = require('./database');
 const { makeOrderToken, verifyOrderToken } = require('./qr');
+const { normalizeCouponCode, validateCouponForUse, couponDiscount } = require('./coupons');
 
 function round(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
 function requireOpenCashSession() {
@@ -34,7 +35,30 @@ function stockMovement(productId, type, quantity, referenceType, referenceId, no
     VALUES (?,?,?,?,?,?,?,?)`).run(productId, type, quantity, p.stock, p.reserved, referenceType, referenceId, note || '');
 }
 
-function createOrder({ user, customerName, phone, address, fulfillment, notes, items }) {
+function couponUsage(couponId, userId) {
+  const total = db.prepare("SELECT COUNT(*) AS c FROM coupon_redemptions WHERE coupon_id=? AND status='active'").get(couponId).c;
+  const customer = userId
+    ? db.prepare("SELECT COUNT(*) AS c FROM coupon_redemptions WHERE coupon_id=? AND user_id=? AND status='active'").get(couponId, userId).c
+    : 0;
+  return { total, customer };
+}
+// Server-side coupon check against a subtotal computed from database prices.
+function quoteCoupon({ code, userId, subtotal }) {
+  const normalized = normalizeCouponCode(code);
+  if (!normalized) throw Object.assign(new Error('أدخل رمز الكوبون'), { status: 400 });
+  const coupon = db.prepare('SELECT * FROM coupons WHERE code=? COLLATE NOCASE').get(normalized);
+  const usage = coupon ? couponUsage(coupon.id, userId) : { total: 0, customer: 0 };
+  const discount = validateCouponForUse(coupon, { subtotal, totalUses: usage.total, customerUses: usage.customer });
+  return { coupon, discount };
+}
+function releaseCouponRedemption(orderId) {
+  const redemption = db.prepare("SELECT * FROM coupon_redemptions WHERE order_id=? AND status='active'").get(orderId);
+  if (!redemption) return;
+  db.prepare("UPDATE coupon_redemptions SET status='released',released_at=datetime('now') WHERE id=?").run(redemption.id);
+  db.prepare("UPDATE coupons SET used_count=MAX(0,used_count-1),updated_at=datetime('now') WHERE id=?").run(redemption.coupon_id);
+}
+
+function createOrder({ user, customerName, phone, address, fulfillment, notes, items, couponCode }) {
   if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
   if (!['pickup', 'delivery'].includes(fulfillment)) throw Object.assign(new Error('طريقة الاستلام غير صحيحة'), { status: 400 });
   if (fulfillment === 'delivery' && !String(address || '').trim()) throw Object.assign(new Error('عنوان التوصيل مطلوب'), { status: 400 });
@@ -52,14 +76,27 @@ function createOrder({ user, customerName, phone, address, fulfillment, notes, i
     }
     const subtotal = round(cleanItems.reduce((sum, i) => sum + i.product.selling_price * i.quantity, 0));
     const fee = deliveryFee(subtotal, fulfillment);
-    const total = round(subtotal + fee);
+    // Coupon is revalidated inside the order transaction; client totals are ignored.
+    let coupon = null, discount = 0;
+    if (normalizeCouponCode(couponCode)) {
+      ({ coupon, discount } = quoteCoupon({ code: couponCode, userId: user?.id || null, subtotal }));
+    }
+    const total = round(subtotal - discount + fee);
     const orderNumber = uniqueRef('AZA');
     const result = db.prepare(`INSERT INTO orders
-      (order_number,user_id,customer_name,phone,address,fulfillment,products_subtotal,delivery_fee,total,quoted_total,notes)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (order_number,user_id,customer_name,phone,address,fulfillment,products_subtotal,delivery_fee,total,quoted_total,notes,
+       coupon_id,coupon_code,coupon_discount_type,coupon_discount_value,coupon_min_subtotal,coupon_max_discount,discount_amount)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       orderNumber, user?.id || null, customerName || user?.name || '', phone || user?.phone || '',
-      address || user?.address || '', fulfillment, subtotal, fee, total, total, String(notes || '').slice(0, 1000)
+      address || user?.address || '', fulfillment, subtotal, fee, total, total, String(notes || '').slice(0, 1000),
+      coupon?.id || null, coupon?.code || '', coupon?.discount_type || null, coupon?.discount_value ?? null,
+      coupon?.min_subtotal || 0, coupon?.max_discount ?? null, discount
     );
+    if (coupon) {
+      db.prepare('INSERT INTO coupon_redemptions (coupon_id,order_id,user_id,discount_amount) VALUES (?,?,?,?)')
+        .run(coupon.id, result.lastInsertRowid, user?.id || null, discount);
+      db.prepare("UPDATE coupons SET used_count=used_count+1,updated_at=datetime('now') WHERE id=?").run(coupon.id);
+    }
     const orderId = result.lastInsertRowid;
     const insertItem = db.prepare(`INSERT INTO order_items
       (order_id,product_id,name_snapshot,unit_snapshot,price_snapshot,cost_snapshot,quantity_ordered,quantity_actual)
@@ -67,7 +104,7 @@ function createOrder({ user, customerName, phone, address, fulfillment, notes, i
     cleanItems.forEach(i => insertItem.run(orderId, i.product.id, i.product.name_ar, i.product.unit,
       i.product.selling_price, i.product.purchase_price, i.quantity, i.quantity));
     event(orderId, 'NEW', 'تم استلام الطلب', 'العميل');
-    return { id: orderId, order_number: orderNumber, total, subtotal, delivery_fee: fee };
+    return { id: orderId, order_number: orderNumber, total, subtotal, delivery_fee: fee, discount, coupon_code: coupon?.code || '' };
   });
 }
 
@@ -107,6 +144,7 @@ function cancelOrder(orderId, actorName, reason) {
         stockMovement(item.product_id, 'release', -item.quantity_actual, 'order', orderId, 'تحرير الحجز بعد الإلغاء');
       }
     }
+    releaseCouponRedemption(orderId);
     db.prepare(`UPDATE orders SET status='CANCELLED',updated_at=datetime('now') WHERE id=?`).run(orderId);
     event(orderId, 'CANCELLED', reason || 'تم إلغاء الطلب', actorName || 'الإدارة');
     notifyCustomer(orderId, 'تم إلغاء طلبك', `تم إلغاء الطلب ${order.order_number}.`);
@@ -142,10 +180,16 @@ function updatePicking(orderId, rows, actorName) {
     const updated = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(orderId);
     const subtotal = round(updated.reduce((sum, i) => sum + i.price_snapshot * i.quantity_actual, 0));
     const fee = deliveryFee(subtotal, order.fulfillment);
-    const finalTotal = round(subtotal + fee);
+    // Recompute the discount from the terms snapshotted on the order.
+    const discount = order.coupon_code ? couponDiscount({
+      discount_type: order.coupon_discount_type, discount_value: order.coupon_discount_value,
+      min_subtotal: order.coupon_min_subtotal, max_discount: order.coupon_max_discount
+    }, subtotal) : 0;
+    const finalTotal = round(subtotal - discount + fee);
     const needsApproval = Math.abs(finalTotal - Number(order.quoted_total || order.total)) > 0.009;
-    db.prepare(`UPDATE orders SET products_subtotal=?,delivery_fee=?,total=?,customer_approval_status=?,customer_approved_at=NULL,status='PREPARING',updated_at=datetime('now') WHERE id=?`)
-      .run(subtotal, fee, finalTotal, needsApproval ? 'pending' : 'not_required', orderId);
+    db.prepare(`UPDATE orders SET products_subtotal=?,delivery_fee=?,discount_amount=?,total=?,customer_approval_status=?,customer_approved_at=NULL,status='PREPARING',updated_at=datetime('now') WHERE id=?`)
+      .run(subtotal, fee, discount, finalTotal, needsApproval ? 'pending' : 'not_required', orderId);
+    if (order.coupon_code) db.prepare("UPDATE coupon_redemptions SET discount_amount=? WHERE order_id=? AND status='active'").run(discount, orderId);
     if (needsApproval) {
       event(orderId, 'PREPARING', `تغير المبلغ بعد الوزن: المبلغ الأصلي ${round(order.quoted_total || order.total)} درهم، والمبلغ النهائي ${finalTotal} درهم. في انتظار موافقة الزبون.`, actorName || 'الإدارة');
       notifyCustomer(orderId, 'موافقتك مطلوبة على المبلغ النهائي', `تغير مبلغ طلبك إلى ${finalTotal} درهم بعد الوزن. راجع الطلب للموافقة أو الرفض.`);
@@ -168,6 +212,7 @@ function respondToFinalPrice(orderId, userId, approved) {
           .run(item.quantity_actual, item.product_id);
         stockMovement(item.product_id, 'release', -item.quantity_actual, 'order', orderId, 'تحرير الحجز بعد رفض الثمن النهائي');
       }
+      releaseCouponRedemption(orderId);
       db.prepare("UPDATE orders SET status='CANCELLED',customer_approval_status='rejected',updated_at=datetime('now') WHERE id=?").run(orderId);
       event(orderId, 'CANCELLED', 'رفض الزبون المبلغ النهائي بعد الوزن', 'الزبون');
       notifyCustomer(orderId, 'تم إلغاء الطلب', 'تم إلغاء الطلب وتحرير المخزون بعد رفض المبلغ النهائي.');
@@ -226,10 +271,12 @@ function finalizeOrder(orderId, actorName, viaQr = false) {
       stockMovement(item.product_id, 'sale', -item.quantity_actual, 'order', orderId, 'خصم بعد إتمام البيع');
     }
     const receipt = uniqueRef('REC');
+    const discount = round(order.discount_amount || 0);
     const result = db.prepare(`INSERT INTO sales
-      (receipt_number,order_id,customer_id,subtotal,delivery_fee,total,paid,cost_total,gross_profit,payment_method)
-      VALUES (?,?,?,?,?,?,?,?,?, ?)`).run(receipt, orderId, order.user_id, order.products_subtotal,
-      order.delivery_fee, order.total, order.total, round(costTotal), round(order.products_subtotal - costTotal), paymentMethod);
+      (receipt_number,order_id,customer_id,subtotal,discount,coupon_code,delivery_fee,total,paid,cost_total,gross_profit,payment_method)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(receipt, orderId, order.user_id, order.products_subtotal,
+      discount, order.coupon_code || '', order.delivery_fee, order.total, order.total, round(costTotal),
+      round(order.products_subtotal - discount - costTotal), paymentMethod);
     const insertSaleItem = db.prepare(`INSERT INTO sale_items
       (sale_id,product_id,name_snapshot,unit_snapshot,quantity,unit_price,unit_cost,line_total,line_cost)
       VALUES (?,?,?,?,?,?,?,?,?)`);
@@ -415,5 +462,5 @@ function receivePurchase({ supplierId, reference, paid = 0, paidMethod = 'cash',
 
 module.exports = {
   round, deliveryFee, createOrder, confirmOrder, cancelOrder, updatePicking, respondToFinalPrice, markReady,
-  dispatchOrder, finalizeOrder, scanOrder, createPosSale, returnSale, receivePurchase
+  dispatchOrder, finalizeOrder, scanOrder, createPosSale, returnSale, receivePurchase, quoteCoupon
 };

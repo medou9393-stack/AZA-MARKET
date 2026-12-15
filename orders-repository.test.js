@@ -42,6 +42,7 @@ function fakeDatabase(initialProducts, storeSettings = null) {
             state.orders.push(row);
             return row;
           }
+          if (sql.includes('coupon_redemptions')) return null;
           if (sql.includes('SELECT id, order_number, status')) {
             return state.orders.find(order => order.id === Number(values[0]) &&
               (!sql.includes('AND user_id = $2') || order.user_id === Number(values[1]))) || null;

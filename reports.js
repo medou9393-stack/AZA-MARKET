@@ -13,6 +13,7 @@ function periodRange(period, anchor) {
 
 function financialSummary(where = '', params = []) {
   const sales = db.prepare(`SELECT COALESCE(SUM(s.total),0) AS revenue, COALESCE(SUM(s.cost_total),0) AS cogs,
+    COALESCE(SUM(CASE WHEN s.coupon_code<>'' THEN s.discount ELSE 0 END),0) AS coupon_discounts,
     COUNT(*) AS count FROM sales s WHERE 1=1 ${where}`).get(...params);
   const returnWhere = where.replaceAll('s.created_at', 'r.created_at');
   const returns = db.prepare(`SELECT COALESCE(SUM(r.amount),0) AS revenue, COALESCE(SUM(CASE WHEN r.restock=1 THEN r.cost_amount ELSE 0 END),0) AS cogs
@@ -29,6 +30,7 @@ function financialSummary(where = '', params = []) {
     gross_profit: gross,
     expenses: expenses.total,
     net_profit: gross - expenses.total,
+    coupon_discounts: sales.coupon_discounts,
     sales_count: sales.count,
     average_sale: sales.count ? netRevenue / sales.count : 0
   };

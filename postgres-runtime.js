@@ -17,6 +17,7 @@ const { createReportsRepository } = require('./reports.repository');
 const { createCashRegisterRepository } = require('./cash-register.repository');
 const { createAuditRepository } = require('./audit.repository');
 const { createStoreSettingsRepository } = require('./store-settings.repository');
+const { createCouponsRepository } = require('./coupons.repository');
 const { createAuthService } = require('./auth-service');
 const { createPostgresSessionMiddleware } = require('./postgres-auth-middleware');
 const { createPostgresRequestContextMiddleware } = require('./postgres-request-context');
@@ -59,7 +60,8 @@ function createPostgresRuntime({
     reports: createReportsRepository(database),
     cashRegister: createCashRegisterRepository(database),
     audit: createAuditRepository(database),
-    storeSettings: createStoreSettingsRepository(database)
+    storeSettings: createStoreSettingsRepository(database),
+    coupons: createCouponsRepository(database)
   };
   const authService = createAuthService({ users: repositories.users, sessionDays });
   const health = createPostgresHealthService(database);
@@ -102,7 +104,7 @@ function createPostgresRuntime({
       express, catalog: repositories.catalogAdmin, inventory: repositories.inventory, authService,
       orders: repositories.orders, users: repositories.users, audit: repositories.audit, sales: repositories.sales, suppliers: repositories.suppliers, purchases: repositories.purchases,
       customerPayments: repositories.customerPayments, expenses: repositories.expenses, cashRegister: repositories.cashRegister,
-      reports: repositories.reports, notifications: repositories.notifications, storeSettings: repositories.storeSettings, requireStaff, requireAdmin, requirePermission
+      reports: repositories.reports, notifications: repositories.notifications, storeSettings: repositories.storeSettings, coupons: repositories.coupons, requireStaff, requireAdmin, requirePermission
     })
   };
 

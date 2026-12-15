@@ -6,10 +6,10 @@
  */
 function createPostgresOperationsRouter({
   express, catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments,
-  expenses, reports, cashRegister, notifications, storeSettings, requireStaff, requireAdmin, requirePermission
+  expenses, reports, cashRegister, notifications, storeSettings, coupons, requireStaff, requireAdmin, requirePermission
 } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
-  const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, notifications, storeSettings, audit };
+  const required = { catalog, inventory, orders, users, authService, audit, sales, suppliers, purchases, customerPayments, expenses, reports, cashRegister, notifications, storeSettings, coupons, audit };
   for (const [name, value] of Object.entries(required)) {
     if (!value) throw new TypeError('Missing PostgreSQL ' + name + ' repository');
   }
@@ -262,6 +262,11 @@ function createPostgresOperationsRouter({
     if (method === 'cash' && !session) return;
     return send(res, await expenses.createExpense({ ...body, ...(session ? { cashSessionId: session.id } : {}), ...actor(req) }), 201);
   });
+  permGet('coupons.manage', '/admin/api/coupons', async (_req, res) => send(res, await coupons.listCoupons({ includeInactive: true })));
+  permPost('coupons.manage', '/admin/api/coupons', async (req, res) => send(res, await coupons.createCoupon({ ...(req.body || {}), ...actor(req) }), 201));
+  permPost('coupons.manage', '/admin/api/coupons/:id', async (req, res) => send(res, await coupons.updateCoupon(req.params.id, { ...(req.body || {}), ...actor(req) })));
+  permPost('coupons.manage', '/admin/api/coupons/:id/active', async (req, res) => send(res, await coupons.setCouponActive(req.params.id, req.body?.active === true, actor(req))));
+
   permGet('reports.view', '/admin/api/reports/summary', async (req, res) => send(res, await reports.summary({ from: req.query.from || null, to: req.query.to || null })));
   permGet('reports.view', '/admin/api/reports/daily', async (req, res) => send(res, await reports.daily({ from: req.query.from || null, to: req.query.to || null })));
   permGet('reports.view', '/admin/api/reports/top-products', async (req, res) => send(res, await reports.topProducts({ from: req.query.from || null, to: req.query.to || null, limit: req.query.limit })));

@@ -47,3 +47,12 @@ assert.match(permissionSql, /users_permissions_allowed/i);
 assert.match(permissionSql, /'inventory.adjust'/i);
 assert.match(permissionSql, /'reports.view'/i);
 assert.doesNotMatch(permissionSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
+
+const couponSql = fs.readFileSync(path.join(__dirname, 'supabase', 'migrations', '202612150001_coupons.sql'), 'utf8');
+assert.match(couponSql, /CREATE TABLE IF NOT EXISTS aza_app\.coupons/i);
+assert.match(couponSql, /CREATE TABLE IF NOT EXISTS aza_app\.coupon_redemptions/i);
+assert.match(couponSql, /idx_coupons_code_upper/i);
+assert.match(couponSql, /ADD COLUMN IF NOT EXISTS discount_amount/i);
+assert.match(couponSql, /'coupons\.manage'/i);
+assert.doesNotMatch(couponSql, /DROP SCHEMA|DROP TABLE|TRUNCATE\s/i);
+console.log('PASS coupons PostgreSQL migration safeguards');

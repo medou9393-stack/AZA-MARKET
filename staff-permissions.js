@@ -13,7 +13,8 @@ const PERMISSIONS = Object.freeze({
   PURCHASES_MANAGE: 'purchases.manage',
   CUSTOMERS_MANAGE: 'customers.manage',
   EXPENSES_MANAGE: 'expenses.manage',
-  REPORTS_VIEW: 'reports.view'
+  REPORTS_VIEW: 'reports.view',
+  COUPONS_MANAGE: 'coupons.manage'
 });
 const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
 const DEFAULT_STAFF_PERMISSIONS = Object.freeze([PERMISSIONS.POS, PERMISSIONS.CASH]);
