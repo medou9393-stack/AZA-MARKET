@@ -170,7 +170,12 @@ async function run() {
   await admin.click('#scan-form button[type=submit]');
   await admin.locator('#scanner-result').waitFor({ state: 'visible' });
   await admin.click('#confirm-handover');
-  await admin.locator('#scanner-status').filter({ hasText: 'تم تأكيد التسليم' }).waitFor();
+  await admin.waitForFunction(() => {
+    const text = document.querySelector('#scanner-status')?.textContent?.trim() || '';
+    return text && !['جاهز للمسح.', 'جارٍ التحقق...', 'تم التحقق من الرمز'].includes(text);
+  });
+  const handoverStatus = await admin.locator('#scanner-status').innerText();
+  assert.match(handoverStatus, /تم تأكيد التسليم/, `QR handover failed: ${handoverStatus}`);
   assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'DELIVERED');
   console.log('PASS QR scan and handover');
 
