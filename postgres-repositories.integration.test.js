@@ -44,7 +44,7 @@ async function main() {
     const sale = await sales.createSale({
       receiptNumber, customerId: userId,
       items: [{ productId, quantity: 1 }, { productId, quantity: 1 }],
-      discount: 2, paid: 30, paymentMethod: 'card', actorUserId: userId
+      discount: 2, paid: 30, paymentMethod: 'card', cashSessionId: cashSession.id, actorUserId: userId
     });
     assert.equal(Number(sale.subtotal), 24);
     assert.equal(Number(sale.total), 22);
@@ -54,7 +54,7 @@ async function main() {
     assert.equal(Number(inventory.reserved), 2);
 
     const returned = await sales.returnSale(sale.id, productId, 2, {
-      restock: true, reason: 'CI integration return', refundMethod: 'cash', actorUserId: userId
+      restock: true, reason: 'CI integration return', refundMethod: 'cash', cashSessionId: cashSession.id, actorUserId: userId
     });
     assert.equal(returned.status, 'returned');
     assert.equal(Number(returned.amount), 22, 'full return refunds the discounted sale total');
