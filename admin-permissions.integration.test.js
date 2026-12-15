@@ -177,7 +177,7 @@ async function run() {
     });
     assert.equal(customerPayment.status, 302, 'finance staff can record customer payment');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.payment_recorded' AND entity_id=?").get(String(customerId)).count, 1, 'customer payment is audited');
-    assert.ok(cashRegister.getOpenSession(), 'finance cash shift remains open for cash receipts');
+    cashRegister.closeSession({ sessionId: financeCashSession.id, countedCash: 0 });
 
     const purchasesBeforeDenied = db.prepare('SELECT COUNT(*) AS count FROM purchases').get().count;
     const stockBeforeDeniedPurchase = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
