@@ -101,7 +101,7 @@ async function main() {
   assert.throws(() => createSalesRepository({}), /transactional/);
   assert.throws(() => createCustomerPaymentsRepository({}), /transactional/);
 
-  const sale = await sales.createSale({
+  const sale = await sales.createSale({ cashSessionId: 9,
     receiptNumber: 'REC-TEST-001', customerId: 7, items: [
       { productId: 1, quantity: 1 }, { productId: 1, quantity: 1 }
     ], discount: 2, paid: 30, actorUserId: 9
@@ -118,18 +118,18 @@ async function main() {
   assert.equal(db.state.audit.at(-1).action, 'sale.created');
 
   const retryKey = '33333333-3333-4333-8333-333333333333';
-  const retryableSale = await sales.createSale({
+  const retryableSale = await sales.createSale({ cashSessionId: 9,
     receiptNumber: 'REC-IDEMPOTENT-001', items: [{ productId: 1, quantity: 1 }],
     paid: 12, actorUserId: 9, idempotencyKey: retryKey
   });
-  const repeatedSale = await sales.createSale({
+  const repeatedSale = await sales.createSale({ cashSessionId: 9,
     receiptNumber: 'REC-IDEMPOTENT-RETRY', items: [{ productId: 1, quantity: 1 }],
     paid: 12, actorUserId: 9, idempotencyKey: retryKey
   });
   assert.equal(repeatedSale.id, retryableSale.id, 'repeated POS request returns the original PostgreSQL sale');
   assert.equal(repeatedSale.replayed, true);
   assert.equal(db.state.products[0].stock, 7, 'a repeated POS request does not deduct stock twice');
-  await assert.rejects(sales.createSale({
+  await assert.rejects(sales.createSale({ cashSessionId: 9,
     receiptNumber: 'REC-IDEMPOTENT-MISMATCH', items: [{ productId: 1, quantity: 2 }],
     paid: 24, actorUserId: 9, idempotencyKey: retryKey
   }), error => error.status === 409);
@@ -138,27 +138,27 @@ async function main() {
 
   const stockBeforeInvalidCases = db.state.products[0].stock;
   const salesBeforeInvalidCases = db.state.sales.length;
-  await assert.rejects(sales.createSale({
+  await assert.rejects(sales.createSale({ cashSessionId: 9,
     receiptNumber: 'REC-TINY', items: [{ productId: 1, quantity: 0.0001 }], paid: 1
   }), error => error.status === 400);
   db.state.sales[0].delivery_fee = 10;
   db.state.sales[0].total = 32;
-  await assert.rejects(sales.createSale({ receiptNumber: 'REC-OVER', items: [{ productId: 1, quantity: 7 }], paid: 100 }), e => e.status === 409);
+  await assert.rejects(sales.createSale({ cashSessionId: 9, receiptNumber: 'REC-OVER', items: [{ productId: 1, quantity: 7 }], paid: 100 }), e => e.status === 409);
   assert.equal(db.state.products[0].stock, stockBeforeInvalidCases, 'failed sale does not change stock');
-  await assert.rejects(sales.createSale({ receiptNumber: 'REC-BAD-METHOD', items: [{ productId: 1, quantity: 1 }], paid: 20, paymentMethod: 'crypto' }), e => e.status === 400);
+  await assert.rejects(sales.createSale({ cashSessionId: 9, receiptNumber: 'REC-BAD-METHOD', items: [{ productId: 1, quantity: 1 }], paid: 20, paymentMethod: 'crypto' }), e => e.status === 400);
   assert.equal(db.state.sales.length, salesBeforeInvalidCases, 'invalid sale payment methods do not create sales');
 
   db.state.products[0].purchase_price = 99;
-  const firstReturn = await sales.returnSale(sale.id, 1, 1, { reason: 'تجربة', restock: true, refundMethod: 'cash', actorUserId: 9 });
+  const firstReturn = await sales.returnSale(sale.id, 1, 1, { cashSessionId: 9, reason: 'تجربة', restock: true, refundMethod: 'cash', actorUserId: 9 });
   assert.equal(firstReturn.cost_amount, 7, 'a later purchase-cost change does not rewrite the original sale return cost');
   assert.equal(firstReturn.refund_method, 'cash', 'the actual cash refund method is persisted');
-  await assert.rejects(sales.returnSale(sale.id, 1, 0.1, { refundMethod: 'crypto' }), e => e.status === 400);
+  await assert.rejects(sales.returnSale(sale.id, 1, 0.1, { cashSessionId: 9, refundMethod: 'crypto' }), e => e.status === 400);
   assert.equal(db.state.returns.length, 1, 'invalid refund methods do not create return records');
   assert.equal(firstReturn.amount, 11, 'item refund applies the product discount but excludes the delivery fee');
   assert.equal(firstReturn.status, 'partial_return');
   assert.equal(db.state.products[0].stock, 8);
   await assert.rejects(sales.returnSale(sale.id, 1, 2), e => e.status === 409);
-  const finalReturn = await sales.returnSale(sale.id, 1, 1, { restock: false, refund_method: 'card' });
+  const finalReturn = await sales.returnSale(sale.id, 1, 1, { cashSessionId: 9, restock: false, refund_method: 'card' });
   assert.equal(finalReturn.refund_method, 'card', 'snake-case refund method is accepted');
   assert.equal(finalReturn.status, 'returned', 'all sold quantities returned means returned even when delivery fee is not refunded');
   assert.equal(finalReturn.status, 'returned');
@@ -167,14 +167,14 @@ async function main() {
   assert.equal((await sales.getSale(sale.id)).returns.length, 2);
 
   db.state.products[0].selling_price = 1;
-  const roundingSale = await sales.createSale({ receiptNumber: 'REC-ROUNDING-REFUND', items: [{ productId: 1, quantity: 1 }], discount: 0.5, paid: 0.5 });
+  const roundingSale = await sales.createSale({ cashSessionId: 9, receiptNumber: 'REC-ROUNDING-REFUND', items: [{ productId: 1, quantity: 1 }], discount: 0.5, paid: 0.5 });
   await assert.rejects(
-    sales.returnSale(roundingSale.id, 1, 0.0001, { restock: false }),
+    sales.returnSale(roundingSale.id, 1, 0.0001, { cashSessionId: 9, restock: false }),
     error => error.status === 400
   );
   let roundingRefundTotal = 0;
   for (let i = 0; i < 100; i++) {
-    const partial = await sales.returnSale(roundingSale.id, 1, 0.01, { restock: false, refundMethod: 'cash' });
+    const partial = await sales.returnSale(roundingSale.id, 1, 0.01, { cashSessionId: 9, restock: false, refundMethod: 'cash' });
     roundingRefundTotal += partial.amount;
   }
   assert.equal(Math.round((roundingRefundTotal + Number.EPSILON) * 100) / 100, 0.5, 'many small partial returns must refund exactly the discounted line total, not over-refund due to per-return rounding');
