@@ -15,11 +15,11 @@ async function main() {
         return {
           cash_sales: 100,
           cash_refunds: 12.5,
-          cash_customer_payments: 0,
-          cash_supplier_payments: 0,
-          cash_expenses: 0,
-          cash_in: 0,
-          cash_out: 0
+          cash_customer_payments: 25,
+          cash_supplier_payments: 8,
+          cash_expenses: 10,
+          cash_in: 5,
+          cash_out: 2
         };
       }
       throw new Error('Unexpected database.one: ' + sql);
