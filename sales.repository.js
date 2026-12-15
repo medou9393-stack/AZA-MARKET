@@ -73,10 +73,8 @@ function createSalesRepository(database) {
           return { ...previous, change: Number(previous.change_amount), replayed: true };
         }
       }
-      if (input.cashSessionId != null) {
-        const cashSession = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [id(input.cashSessionId, 'cash session id')]);
-        if (!cashSession) throw fail('Cash shift is not open', 409);
-      }
+      const cashSession = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [id(input.cashSessionId, 'cash session id')]);
+      if (!cashSession) throw fail('Cash shift is not open', 409);
       if (customerId !== null) {
         const customer = await tx.one("SELECT id FROM aza_app.users WHERE id=$1 AND role='customer' AND active=TRUE FOR UPDATE", [customerId]);
         if (!customer) throw fail('Customer is unavailable', 404);
@@ -140,10 +138,8 @@ function createSalesRepository(database) {
     if (!['cash','card','bank','other','unknown'].includes(refundMethod)) throw fail('Invalid refund method');
     const reason = String(input.reason || '').trim().slice(0, 300);
     return database.transaction(async tx => {
-      if (input.cashSessionId != null) {
-        const cashSession = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [id(input.cashSessionId, 'cash session id')]);
-        if (!cashSession) throw fail('Cash shift is not open', 409);
-      }
+      const cashSession = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [id(input.cashSessionId, 'cash session id')]);
+      if (!cashSession) throw fail('Cash shift is not open', 409);
       const sale = await tx.one('SELECT id,receipt_number,subtotal,discount,delivery_fee,total,status FROM aza_app.sales WHERE id=$1 FOR UPDATE', [saleKey]);
       if (!sale) throw fail('Sale not found', 404);
       if (!['completed', 'partial_return'].includes(sale.status)) throw fail('Sale cannot be returned in its current state', 409);
