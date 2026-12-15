@@ -485,6 +485,7 @@ async function run() {
   const supplierCashPaymentsBefore = db.prepare('SELECT COUNT(*) c FROM supplier_payments').get().c;
   const cashExpensesBefore = db.prepare("SELECT COUNT(*) c FROM expenses WHERE payment_method='cash'").get().c;
   const noShiftCustomerPayment = await admin.post('/admin/customers/' + cashCustomerId + '/payment', { amount: 1, method: 'cash', note: 'بدون وردية' });
+  db.prepare('UPDATE suppliers SET balance=balance+10 WHERE id=?').run(cashSupplierId);
   const noShiftSupplierPayment = await admin.post('/admin/suppliers/' + cashSupplierId + '/payment', { amount: 1, method: 'cash', note: 'بدون وردية' });
   const noShiftCashExpense = await admin.post('/admin/expenses', { title: 'مصروف بلا وردية', amount: 1, payment_method: 'cash' });
   const noShiftCashPurchase = await admin.post('/admin/purchases', { supplier_id: cashSupplierId, reference: 'NO-CASH-SHIFT', paid: 1, paid_method: 'cash', 'items[0][product_id]': 3, 'items[0][quantity]': 1, 'items[0][unit_cost]': 5 });
