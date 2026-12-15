@@ -198,7 +198,7 @@ async function main() {
   const paymentAudit = db.state.auditLogs.find(row => row.action === 'supplier.payment_recorded');
   assert.equal(paymentAudit.actor_user_id, 12);
   assert.equal(paymentAudit.entity_id, String(payment.id));
-  await assert.rejects(suppliers.recordPayment(1, { amount: 40 }), error => error.status === 409);
+  await assert.rejects(suppliers.recordPayment(1, { amount: 40, cashSessionId: 9 }), error => error.status === 409);
   assert.equal(db.state.suppliers[0].balance, 35, 'excess supplier payment is rejected');
   assert.equal(db.rollbacks, 5);
 
