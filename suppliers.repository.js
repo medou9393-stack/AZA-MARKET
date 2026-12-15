@@ -77,6 +77,12 @@ function createSuppliersRepository(database) {
     const method = text(input.method || 'cash', 40).toLowerCase();
     if (!['cash','card','bank','other'].includes(method)) throw Object.assign(new Error('Invalid supplier payment method'), { status: 400 });
     return database.transaction(async tx => {
+      if (method === 'cash') {
+        const cashSessionId = Number(input.cashSessionId);
+        if (!Number.isSafeInteger(cashSessionId) || cashSessionId <= 0) throw Object.assign(new Error('An open cash shift is required for cash supplier payments'), { status: 409 });
+        const session = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [cashSessionId]);
+        if (!session) throw Object.assign(new Error('Cash shift is not open'), { status: 409 });
+      }
       const supplier = await tx.one('SELECT id,balance,active FROM aza_app.suppliers WHERE id=$1 FOR UPDATE', [id]);
       if (!supplier || supplier.active !== true) throw Object.assign(new Error('Supplier is unavailable'), { status: 404 });
       const balance = Math.round((Number(supplier.balance) - value + Number.EPSILON) * 100) / 100;
