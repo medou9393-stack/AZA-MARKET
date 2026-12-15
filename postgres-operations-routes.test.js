@@ -240,7 +240,7 @@ async function main() {
     user: staff, params: { id: '7' }, body: { amount: 30, method: 'cash' }
   });
   assert.equal(response.statusCode, 201);
-  assert.equal(calls.at(-1)[2].cashSessionId, 9, 'cash customer payments are tied to the open shift');
+  assert.equal(calls.at(-1)[3].cashSessionId, 9, 'cash customer payments are tied to the open shift');
 
   response = await invoke(router, 'POST /admin/api/expenses', {
     user: admin, body: { title: 'كهرباء', amount: 120 }
