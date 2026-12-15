@@ -87,12 +87,12 @@ function createReportsRepository(database) {
     const limit = Math.max(1, Math.min(100, Math.trunc(Number(options.limit) || 10)));
     return database.many(
       `WITH sold AS (
-         SELECT si.product_id, si.name_snapshot, SUM(si.quantity) AS quantity,
+         SELECT si.product_id, MAX(si.name_snapshot) AS name_snapshot, SUM(si.quantity) AS quantity,
            SUM(si.line_total) AS revenue, SUM(si.line_cost) AS cost
          FROM aza_app.sale_items si JOIN aza_app.sales s ON s.id=si.sale_id
          WHERE ($1::date IS NULL OR s.created_at >= $1::date)
            AND ($2::date IS NULL OR s.created_at < ($2::date + INTERVAL '1 day'))
-         GROUP BY si.product_id,si.name_snapshot
+         GROUP BY si.product_id
        ), returned AS (
          SELECT r.product_id,SUM(r.quantity) AS quantity,SUM(r.amount) AS revenue,
            SUM(CASE WHEN r.restock IS TRUE THEN r.cost_amount ELSE 0 END) AS cost
