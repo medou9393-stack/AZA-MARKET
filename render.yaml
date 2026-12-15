@@ -1,0 +1,43 @@
+# AZA-MARKET — Render Free demo only.
+# The free filesystem is ephemeral: SQLite data and uploaded images are lost
+# when the service restarts, redeploys, or spins down. Do not use this
+# Blueprint as the production store without a persistent disk.
+services:
+  - type: web
+    name: aza-market-demo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: sh ./render-start.sh
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: TZ
+        value: Africa/Casablanca
+      # Writable, but intentionally temporary on Render Free.
+      - key: DATA_DIR
+        value: /tmp/aza-data
+      - key: SEED_DEMO
+        value: "false"
+      - key: TRUST_PROXY
+        value: "true"
+      # Render generates this once; it is never stored in Git.
+      - key: QR_SECRET
+        generateValue: true
+      # Render prompts for these values when the Blueprint is created.
+      # Enter the admin password only in Render, never in Git or chat.
+      - key: ADMIN_NAME
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PHONE
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
