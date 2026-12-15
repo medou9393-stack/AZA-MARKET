@@ -59,6 +59,7 @@ function fakeDatabase() {
             if (!s) return null;
             [s.name,s.phone,s.address,s.notes,s.active] = values.slice(0,5); return s;
           }
+          if (sql.startsWith('SELECT id FROM aza_app.cash_sessions')) return { id: Number(values[0]) };
           if (sql.includes('FROM aza_app.suppliers') && sql.includes('FOR UPDATE')) return state.suppliers.find(s => s.id === Number(values[0])) || null;
           if (sql.includes('FROM aza_app.purchases WHERE id=$1 FOR UPDATE')) return state.purchases.find(p => p.id === Number(values[0])) || null;
           if (sql.startsWith('UPDATE aza_app.purchases SET supplier_id=')) {
@@ -130,7 +131,7 @@ async function main() {
   assert.equal((await suppliers.listSuppliers({ includeInactive: true })).length, 2);
 
   const received = await purchases.createPurchase({
-    supplierId: 1, reference: 'PUR-001', status: 'received', paid: 5,
+    supplierId: 1, reference: 'PUR-001', status: 'received', paid: 5, cashSessionId: 9,
     items: [{ productId: 1, quantity: 2, unitCost: 7 }, { productId: 1, quantity: 1, unitCost: 7 }, { productId: 2, quantity: 2, unitCost: 4 }]
   });
   assert.equal(received.total, 29);
@@ -191,7 +192,7 @@ async function main() {
   assert.equal(db.state.products[0].stock, 13, 'failed purchase rolls back inventory');
   assert.equal(db.rollbacks, 4);
 
-  const payment = await suppliers.recordPayment(1, { amount: 10, method: 'cash', note: 'دفعة', actorUserId: 12 });
+  const payment = await suppliers.recordPayment(1, { amount: 10, method: 'cash', note: 'دفعة', actorUserId: 12, cashSessionId: 9 });
   assert.equal(payment.balance, 35);
   assert.equal(db.state.payments.length, 2);
   const paymentAudit = db.state.auditLogs.find(row => row.action === 'supplier.payment_recorded');
