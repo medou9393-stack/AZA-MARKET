@@ -133,6 +133,14 @@ async function run() {
   assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
   console.log('PASS picking and ready notification');
 
+  // Cash handover and POS sales require an open cash shift.
+  await admin.goto(BASE + '/admin/cash');
+  await admin.fill('input[name=opening_cash]', '0');
+  await admin.getByRole('button', { name: 'فتح الصندوق' }).click();
+  await admin.waitForLoadState('networkidle');
+  assert.match(admin.url(), /\/admin\/cash\?opened=1$/);
+  console.log('PASS open cash shift');
+
   await admin.goto(`${BASE}/admin/orders/${orderId}`);
   const token = await admin.locator('[data-copy]').getAttribute('data-copy');
   assert.ok(token && !token.includes('0655555555'));
