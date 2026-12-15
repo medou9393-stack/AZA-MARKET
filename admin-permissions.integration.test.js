@@ -139,6 +139,7 @@ async function run() {
     assert.equal(pickingPost.status, 302, 'admin can update order picking');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='order.picking_updated' AND entity_id=?").get(String(pickingOrderId)).count, 1, 'order picking update is recorded in audit log');
 
+    const financeCashSession = cashRegister.openSession({ openingCash: 0 });
     const supplierId = db.prepare("INSERT INTO suppliers (name,balance) VALUES ('مورد اختبار',10)").run().lastInsertRowid;
     const supplierPaymentDenied = await fetch(base + '/admin/suppliers/' + supplierId + '/payment', {
       method: 'POST',
@@ -176,6 +177,7 @@ async function run() {
     });
     assert.equal(customerPayment.status, 302, 'finance staff can record customer payment');
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='customer.payment_recorded' AND entity_id=?").get(String(customerId)).count, 1, 'customer payment is audited');
+    cashRegister.closeSession({ sessionId: financeCashSession.id, countedCash: cashRegister.getOpenSession().expected_cash });
 
     const purchasesBeforeDenied = db.prepare('SELECT COUNT(*) AS count FROM purchases').get().count;
     const stockBeforeDeniedPurchase = db.prepare('SELECT stock FROM products WHERE id=?').get(productId).stock;
