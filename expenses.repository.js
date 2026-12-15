@@ -33,6 +33,12 @@ function createExpensesRepository(database) {
     const paymentMethod = cleanText(input.paymentMethod ?? input.payment_method ?? 'unknown', 20).toLowerCase();
     if (!['cash','card','bank','other','unknown'].includes(paymentMethod)) throw fail('Invalid expense payment method');
     return database.transaction(async tx => {
+      if (paymentMethod === 'cash') {
+        const cashSessionId = Number(input.cashSessionId);
+        if (!Number.isSafeInteger(cashSessionId) || cashSessionId <= 0) throw Object.assign(new Error('An open cash shift is required for cash expenses'), { status: 409 });
+        const session = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [cashSessionId]);
+        if (!session) throw Object.assign(new Error('Cash shift is not open'), { status: 409 });
+      }
       const expense = await tx.one(
         'INSERT INTO aza_app.expenses (title,amount,category,expense_date,payment_method,notes) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5,$6) RETURNING id,title,amount,category,expense_date,payment_method,notes,created_at',
         [title, amount, category, expenseDate, paymentMethod, cleanText(input.notes, 1000)]
