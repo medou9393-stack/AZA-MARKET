@@ -28,6 +28,7 @@ function fakeDatabase() {
       const snapshot = structuredClone(state);
       const tx = {
         async one(sql, values = []) {
+          if (sql.startsWith('SELECT id FROM aza_app.cash_sessions')) return { id: Number(values[0]) };
           if (sql.startsWith('SELECT id,receipt_number,total,change_amount,idempotency_payload_hash FROM aza_app.sales WHERE idempotency_key=$1')) return state.sales.find(s => s.idempotency_key === values[0]) || null;
           if (sql.startsWith('SELECT id FROM aza_app.users')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer' && u.active) || null;
           if (sql.startsWith('SELECT id,balance FROM aza_app.users')) return state.users.find(u => u.id === Number(values[0]) && u.role === 'customer' && u.active) || null;
@@ -180,13 +181,13 @@ async function main() {
 
   const charge = await accounts.recordCharge(7, { amount: 100, actorUserId: 9 });
   assert.equal(charge.balance, 100);
-  const payment = await accounts.recordPayment(7, { amount: 35, method: 'cash', note: 'تسديد', actorUserId: 9 });
+  const payment = await accounts.recordPayment(7, { amount: 35, method: 'cash', note: 'تسديد', actorUserId: 9, cashSessionId: 9 });
   assert.equal(payment.balance, 65);
   assert.equal((await accounts.getBalance(7)).balance, 65);
   assert.equal((await accounts.listPayments(7)).length, 1);
   assert.equal(db.state.audit.filter(x => x.action === 'customer.charged').length, 1);
   assert.equal(db.state.audit.filter(x => x.action === 'customer.payment_recorded').length, 1);
-  await assert.rejects(accounts.recordPayment(999, { amount: 5 }), e => e.status === 404);
+  await assert.rejects(accounts.recordPayment(999, { amount: 5, cashSessionId: 9 }), e => e.status === 404);
   await assert.rejects(accounts.recordCharge(7, { amount: -1 }), e => e.status === 400);
   assert.equal(db.rollbacks, 4);
   console.log('PASS PostgreSQL sales and customer payments repository tests');
