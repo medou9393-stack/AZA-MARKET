@@ -50,6 +50,9 @@ async function main() {
   const productReturnsQuery = db.calls.find(call => call.sql.includes('name_snapshot')).sql;
   assert.ok(productReturnsQuery.includes('r.created_at'));
   assert.ok(productReturnsQuery.includes('FULL OUTER JOIN returned'), 'returns without a sale in the selected period remain visible');
+  assert.ok(productReturnsQuery.includes('MAX(si.name_snapshot)'), 'multiple historical product names must be aggregated before joining returns');
+  assert.ok(productReturnsQuery.includes('GROUP BY si.product_id'), 'sales are aggregated once per product');
+  assert.ok(!productReturnsQuery.includes('GROUP BY si.product_id,si.name_snapshot'), 'historical names must not duplicate product return totals');
   const categoryReturnsQuery = db.calls.filter(call => call.sql.includes('WITH movements'))[1].sql;
   assert.ok(categoryReturnsQuery.includes('r.created_at'));
   await assert.rejects(reports.summary({ from: '2026-02-30' }), error => error.status === 400);
