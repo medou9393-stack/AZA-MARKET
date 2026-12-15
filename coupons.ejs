@@ -1,0 +1,52 @@
+<%- include('admin-header') %>
+<% if(query.created){ %><div class="alert alert-success">تم إنشاء الكوبون.</div><% } %>
+<% if(query.updated){ %><div class="alert alert-success">تم حفظ التعديلات.</div><% } %>
+<% if(error){ %><div class="alert alert-danger"><%= error %></div><% } %>
+<% const c = editing || {}; const dateValue = v => v ? String(v).slice(0,10) : ''; %>
+<div class="admin-grid equal">
+<form class="admin-panel" method="post" action="<%= editing ? '/admin/coupons/' + editing.id + '/edit' : '/admin/coupons' %>">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="admin-panel-head"><h2><%= editing ? 'تعديل الكوبون ' + editing.code : 'إنشاء كوبون / عرض' %></h2></div>
+  <div class="form-row">
+    <div class="form-group"><label>رمز الكوبون</label><input name="code" dir="ltr" required maxlength="40" placeholder="WELCOME10" value="<%= c.code||'' %>"></div>
+    <div class="form-group"><label>الوصف</label><input name="description" maxlength="300" placeholder="مثال: خصم ترحيبي" value="<%= c.description||'' %>"></div>
+  </div>
+  <div class="form-row">
+    <div class="form-group"><label>نوع الخصم</label><select name="discount_type"><option value="percent" <%= c.discount_type==='percent'?'selected':'' %>>نسبة مئوية %</option><option value="fixed" <%= c.discount_type==='fixed'?'selected':'' %>>مبلغ ثابت (د.م.)</option></select></div>
+    <div class="form-group"><label>قيمة الخصم</label><input name="discount_value" type="number" min="0.01" step="0.01" required value="<%= c.discount_value??'' %>"></div>
+  </div>
+  <div class="form-row">
+    <div class="form-group"><label>الحد الأدنى للطلب (د.م.)</label><input name="min_subtotal" type="number" min="0" step="0.01" value="<%= c.min_subtotal??0 %>"></div>
+    <div class="form-group"><label>سقف الخصم (د.م.، اختياري)</label><input name="max_discount" type="number" min="0.01" step="0.01" value="<%= c.max_discount??'' %>"></div>
+  </div>
+  <div class="form-row">
+    <div class="form-group"><label>تاريخ البداية</label><input name="starts_at" type="date" value="<%= dateValue(c.starts_at) %>"></div>
+    <div class="form-group"><label>تاريخ النهاية</label><input name="ends_at" type="date" value="<%= dateValue(c.ends_at) %>"></div>
+  </div>
+  <div class="form-row">
+    <div class="form-group"><label>حد الاستعمال الإجمالي</label><input name="usage_limit" type="number" min="1" step="1" placeholder="بلا حد" value="<%= c.usage_limit??'' %>"></div>
+    <div class="form-group"><label>حد الاستعمال لكل زبون</label><input name="per_customer_limit" type="number" min="1" step="1" placeholder="بلا حد" value="<%= c.per_customer_limit??'' %>"></div>
+  </div>
+  <div class="form-group"><label><input type="checkbox" name="active" value="1" <%= !editing || c.active ? 'checked' : '' %>> كوبون مفعّل</label></div>
+  <button class="btn btn-primary" type="submit"><%= editing ? 'حفظ التعديلات' : 'إنشاء الكوبون' %></button>
+  <% if(editing){ %><a class="btn btn-outline" href="/admin/coupons">إلغاء التعديل</a><% } %>
+</form>
+<div class="admin-panel">
+  <div class="admin-panel-head"><h2>الكوبونات</h2><span class="small muted"><%= coupons.length %> كوبون</span></div>
+  <div class="table-wrap" style="max-height:650px"><table>
+    <thead><tr><th>الرمز</th><th>الخصم</th><th>الشروط</th><th>الاستعمال</th><th>الحالة</th><th></th></tr></thead>
+    <tbody>
+    <% if(!coupons.length){ %><tr><td colspan="6" class="text-center muted">لا توجد كوبونات بعد</td></tr><% } %>
+    <% coupons.forEach(k=>{ %><tr>
+      <td><b dir="ltr"><%= k.code %></b><div class="tiny muted"><%= k.description||'' %></div></td>
+      <td><%= k.discount_type==='percent' ? num(k.discount_value)+'%' : mad(k.discount_value) %><% if(k.max_discount){ %><div class="tiny muted">حتى <%= mad(k.max_discount) %></div><% } %></td>
+      <td class="small"><% if(k.min_subtotal){ %>طلب ≥ <%= mad(k.min_subtotal) %><br><% } %><% if(k.starts_at){ %>من <%= date(k.starts_at) %><br><% } %><% if(k.ends_at){ %>إلى <%= date(k.ends_at) %><% } %></td>
+      <td><%= k.used_count %><%= k.usage_limit ? ' / ' + k.usage_limit : '' %><% if(k.per_customer_limit){ %><div class="tiny muted"><%= k.per_customer_limit %> لكل زبون</div><% } %></td>
+      <td><span class="badge"><%= k.active ? 'مفعّل' : 'موقوف' %></span></td>
+      <td><div class="flex wrap"><a class="btn btn-outline btn-sm" href="/admin/coupons?edit=<%= k.id %>">تعديل</a>
+      <form method="post" action="/admin/coupons/<%= k.id %>/toggle"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn <%= k.active?'btn-danger':'btn-primary' %> btn-sm" type="submit"><%= k.active?'تعطيل':'تفعيل' %></button></form></div></td>
+    </tr><% }) %>
+    </tbody></table></div>
+</div>
+</div>
+<%- include('admin-footer') %>

@@ -3,7 +3,8 @@
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 
-const SECRET = process.env.QR_SECRET || 'aza-market-development-only-change-this-secret';
+const { resolveQrSecret } = require('./security');
+const { secret: SECRET, developmentSecret } = resolveQrSecret();
 
 function sign(data) {
   return crypto.createHmac('sha256', SECRET).update(data).digest('base64url');
@@ -45,4 +46,4 @@ async function qrDataUrl(token) {
   });
 }
 
-module.exports = { makeOrderToken, verifyOrderToken, qrDataUrl, developmentSecret: !process.env.QR_SECRET };
+module.exports = { makeOrderToken, verifyOrderToken, qrDataUrl, developmentSecret };

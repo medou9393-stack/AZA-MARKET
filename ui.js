@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const QRCode = require('qrcode');
 const Database = require('better-sqlite3');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = __dirname;
 const RUNTIME = path.join(__dirname, 'ui-runtime');
 const DB_PATH = path.join(RUNTIME, 'ui.db');
 const PORT = 3200 + Math.floor(Math.random() * 500);
@@ -17,6 +17,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 let server;
 let db;
 let browser;
+let serverOutput = '';
 
 function waitForServer() {
   return new Promise((resolve, reject) => {
@@ -27,7 +28,8 @@ function waitForServer() {
         const response = await fetch(BASE + '/health');
         if (response.ok) { clearInterval(timer); resolve(); }
       } catch (_) {}
-      if (tries > 80) { clearInterval(timer); reject(new Error('UI test server did not start')); }
+      if (server && server.exitCode !== null) { clearInterval(timer); reject(new Error(`UI test server exited (${server.exitCode}): ${serverOutput.slice(-5000)}`)); }
+      if (tries > 80) { clearInterval(timer); reject(new Error('UI test server did not start: ' + serverOutput.slice(-5000))); }
     }, 250);
   });
 }
@@ -35,11 +37,12 @@ function waitForServer() {
 async function run() {
   fs.rmSync(RUNTIME, { recursive: true, force: true });
   fs.mkdirSync(RUNTIME, { recursive: true });
-  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), QR_SECRET: 'ui-test-secret', NODE_ENV: 'test' };
-  const seed = spawnSync(process.execPath, ['db/seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
+  const env = { ...process.env, DB_PATH, DATA_DIR: RUNTIME, UPLOAD_DIR: path.join(RUNTIME, 'uploads'), PORT: String(PORT), HOST: '127.0.0.1', QR_SECRET: 'ui-test-secret', NODE_ENV: 'test', SEED_DEMO: 'true', ADMIN_PASSWORD: 'UiAdmin@12345', CUSTOMER_PASSWORD: 'UiCustomer@12345', STAFF_PASSWORD: 'UiStaff@12345' };
+  const seed = spawnSync(process.execPath, ['seed.js'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  server.stderr.on('data', data => process.stderr.write(data));
+  server.stdout.on('data', data => { serverOutput += data.toString(); });
+  server.stderr.on('data', data => { serverOutput += data.toString(); process.stderr.write(data); });
   await waitForServer();
   db = new Database(DB_PATH);
 
@@ -80,6 +83,14 @@ async function run() {
   await ensureCustomerSession();
   console.log('PASS registration and login');
 
+  db.prepare("INSERT INTO coupons (code,description,discount_type,discount_value,min_subtotal,active) VALUES ('UI5','خصم اختبار','fixed',5,0,1),('OFF10','موقوف','percent',10,0,0),('OLD10','منتهي','percent',10,0,1)").run();
+  db.prepare("UPDATE coupons SET ends_at='2020-01-01T00:00:00.000Z' WHERE code='OLD10'").run();
+  await customer.goto(BASE + '/');
+  await customer.locator('#offers .offer-card').first().waitFor();
+  const offersText = await customer.locator('#offers').innerText();
+  assert.match(offersText, /UI5/); assert.doesNotMatch(offersText, /OFF10|OLD10/);
+  assert.equal(await customer.locator('#offers [data-copy="UI5"]').count(), 1, 'copy-code button');
+  console.log('PASS homepage offers section');
   await customer.goto(BASE + '/products');
   await customer.locator('[data-add]').first().click();
   assert.equal(await customer.locator('[data-cart-count]').first().innerText(), '1');
@@ -88,10 +99,23 @@ async function run() {
   await ensureCustomerSession();
   await customer.goto(BASE + '/cart');
   await customer.locator('#checkout-btn').waitFor();
+  db.prepare("INSERT OR IGNORE INTO coupons (code,description,discount_type,discount_value,active) VALUES ('UI5','خصم اختبار','fixed',5,1)").run();
+  await customer.fill('#coupon-code', 'UI5');
+  await customer.locator('#coupon-apply').click();
+  await customer.locator('#sum-discount-row:not(.hidden)').waitFor();
+  assert.match(await customer.locator('#coupon-message').innerText(), /تم تطبيق الكوبون/);
+  await customer.locator('#coupon-remove').click();
+  await customer.locator('#sum-discount-row.hidden').waitFor({ state: 'hidden' });
+  await customer.fill('#coupon-code', 'UI5');
+  await customer.locator('#coupon-apply').click();
+  await customer.locator('#sum-discount-row:not(.hidden)').waitFor();
+  console.log('PASS coupon apply and remove in cart');
   await customer.locator('#checkout-btn').click();
   await customer.waitForLoadState('networkidle');
   assert.match(customer.url(), /\/account\/orders\/\d+\?created=1$/, (await customer.locator('body').innerText()).slice(-600));
   const orderId = Number(customer.url().match(/\/orders\/(\d+)/)[1]);
+  assert.equal(db.prepare('SELECT coupon_code,discount_amount FROM orders WHERE id=?').get(orderId).coupon_code, 'UI5');
+  assert.equal(db.prepare('SELECT discount_amount FROM orders WHERE id=?').get(orderId).discount_amount, 5);
   console.log('PASS cart and pickup checkout');
 
   const adminContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -101,7 +125,7 @@ async function run() {
     for (let attempt = 0; attempt < 2; attempt++) {
       await admin.goto(BASE + '/login');
       await admin.fill('input[name=email]', 'admin@azamarket.ma');
-      await admin.fill('input[name=password]', 'Admin@12345');
+      await admin.fill('input[name=password]', env.ADMIN_PASSWORD);
       await admin.click('button[type=submit]');
       await admin.waitForLoadState('networkidle');
       if (!admin.url().endsWith('/admin')) continue;
@@ -130,6 +154,14 @@ async function run() {
   assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'READY_FOR_PICKUP');
   console.log('PASS picking and ready notification');
 
+  // Cash handover and POS sales require an open cash shift.
+  await admin.goto(BASE + '/admin/cash');
+  await admin.fill('input[name=opening_cash]', '0');
+  await admin.getByRole('button', { name: 'فتح الصندوق' }).click();
+  await admin.waitForLoadState('networkidle');
+  assert.match(admin.url(), /\/admin\/cash\?opened=1$/);
+  console.log('PASS open cash shift');
+
   await admin.goto(`${BASE}/admin/orders/${orderId}`);
   const token = await admin.locator('[data-copy]').getAttribute('data-copy');
   assert.ok(token && !token.includes('0655555555'));
@@ -138,7 +170,12 @@ async function run() {
   await admin.click('#scan-form button[type=submit]');
   await admin.locator('#scanner-result').waitFor({ state: 'visible' });
   await admin.click('#confirm-handover');
-  await admin.locator('#scanner-status').filter({ hasText: 'تم تأكيد التسليم' }).waitFor();
+  await admin.waitForFunction(() => {
+    const text = document.querySelector('#scanner-status')?.textContent?.trim() || '';
+    return text && !['جاهز للمسح.', 'جارٍ التحقق...', 'تم التحقق من الرمز'].includes(text);
+  });
+  const handoverStatus = await admin.locator('#scanner-status').innerText();
+  assert.match(handoverStatus, /تم تأكيد التسليم/, `QR handover failed: ${handoverStatus}`);
   assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(orderId).status, 'DELIVERED');
   console.log('PASS QR scan and handover');
 
@@ -168,14 +205,51 @@ async function run() {
   await admin.fill('input[name=selling_price]', '3');
   await admin.fill('input[name=stock]', '5');
   await admin.fill('input[name=low_stock_threshold]', '1');
-  await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'public/icons/icon-192.png'));
+  await admin.locator('select[name=unit]').selectOption('kg');
+  // Submit the native browser form so Chromium preserves the multipart
+  // file stream. The test-only origin guard handles Chromium's null Origin
+  // together with Sec-Fetch-Site: same-origin; production remains strict.
+  await admin.locator('input[type=file]').setInputFiles(path.join(ROOT, 'hero-groceries.jpg'));
   await admin.locator('.admin-form button[type=submit]').click();
   await admin.waitForLoadState('networkidle');
-  assert.match(admin.url(), /\/admin\/products\?created=1$/, (await admin.locator('body').innerText()).slice(-600));
+  const uploadResultBody = await admin.locator('body').innerText();
+  if (!/\/admin\/products\?created=1$/.test(admin.url())) {
+    console.error('PRODUCT UPLOAD RESPONSE:', JSON.stringify({ url: admin.url(), body: uploadResultBody }));
+  }
+  assert.match(admin.url(), /\/admin\/products\?created=1$/, uploadResultBody);
   const uploaded = db.prepare('SELECT * FROM products WHERE sku=?').get(sku);
   assert.ok(uploaded.image.startsWith('/uploads/'));
   assert.ok(fs.existsSync(path.join(RUNTIME, 'uploads', path.basename(uploaded.image))));
   console.log('PASS product image upload');
+
+  await customer.goto(BASE + '/products/' + uploaded.id);
+  await customer.fill('#detail-qty', '0.5');
+  await customer.click('#detail-add');
+  await customer.goto(BASE + '/cart');
+  const storefrontQuantity = customer.locator('[data-qty]');
+  await storefrontQuantity.waitFor();
+  assert.equal(await storefrontQuantity.getAttribute('step'), '0.01');
+  assert.equal(await storefrontQuantity.inputValue(), '0.5');
+  await customer.click('#checkout-btn');
+  await customer.waitForURL(/\/account\/orders\/\d+\?created=1$/);
+  const fractionalOrderId = Number(customer.url().match(/\/account\/orders\/(\d+)\?created=1$/)[1]);
+  assert.equal(db.prepare('SELECT quantity_ordered FROM order_items WHERE order_id=? AND product_id=?').get(fractionalOrderId, uploaded.id).quantity_ordered, 0.5);
+  console.log('PASS fractional kilogram storefront checkout');
+
+  await admin.goto(BASE + '/admin/pos');
+  await admin.locator(`[data-pos-add="${uploaded.id}"]`).click();
+  const weightQuantity = admin.locator(`[data-pos-qty="${uploaded.id}"]`);
+  assert.equal(await weightQuantity.getAttribute('step'), '0.01');
+  await weightQuantity.fill('0.5');
+  await weightQuantity.press('Tab');
+  assert.equal(await weightQuantity.inputValue(), '0.5');
+  assert.match(await admin.locator('#pos-total').innerText(), /1,50|1\.50/);
+  await admin.fill('#pos-paid', '1.5');
+  await admin.click('#pos-pay');
+  await admin.waitForURL(/\/admin\/sales\/\d+$/);
+  const posSaleId = Number(admin.url().match(/\/admin\/sales\/(\d+)$/)[1]);
+  assert.equal(db.prepare('SELECT quantity FROM sale_items WHERE sale_id=? AND product_id=?').get(posSaleId, uploaded.id).quantity, 0.5);
+  console.log('PASS fractional kilogram POS sale');
 
   await customer.setViewportSize({ width: 390, height: 844 });
   await customer.goto(BASE + '/');

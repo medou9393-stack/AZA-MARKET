@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = __dirname;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'aza-market.db');
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(DATA_DIR, 'uploads');
@@ -211,6 +211,8 @@ CREATE TABLE IF NOT EXISTS sales (
   cost_total REAL NOT NULL DEFAULT 0,
   gross_profit REAL NOT NULL DEFAULT 0,
   payment_method TEXT NOT NULL DEFAULT 'cash',
+  idempotency_key TEXT,
+  idempotency_payload_hash TEXT,
   status TEXT NOT NULL DEFAULT 'completed' CHECK(status IN ('completed','returned','partial_return')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -237,6 +239,7 @@ CREATE TABLE IF NOT EXISTS sale_returns (
   amount REAL NOT NULL,
   cost_amount REAL NOT NULL DEFAULT 0,
   restock INTEGER NOT NULL DEFAULT 1,
+  refund_method TEXT NOT NULL DEFAULT 'unknown' CHECK(refund_method IN ('cash','card','bank','other','unknown')),
   reason TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -256,10 +259,123 @@ CREATE TABLE IF NOT EXISTS expenses (
   amount REAL NOT NULL CHECK(amount > 0),
   category TEXT NOT NULL DEFAULT 'other',
   expense_date TEXT NOT NULL DEFAULT (date('now')),
+  payment_method TEXT NOT NULL DEFAULT 'unknown' CHECK(payment_method IN ('cash','card','bank','other','unknown')),
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS cash_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opening_cash REAL NOT NULL CHECK(opening_cash >= 0),
+  sales_start_id INTEGER NOT NULL DEFAULT 0,
+  returns_start_id INTEGER NOT NULL DEFAULT 0,
+  customer_payments_start_id INTEGER NOT NULL DEFAULT 0,
+  supplier_payments_start_id INTEGER NOT NULL DEFAULT 0,
+  expenses_start_id INTEGER NOT NULL DEFAULT 0,
+  opened_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  opened_at TEXT NOT NULL DEFAULT (datetime('now')),
+  closing_cash REAL,
+  expected_cash REAL,
+  variance REAL,
+  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  closed_at TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cash_one_open_session ON cash_sessions(status) WHERE status='open';
+
+CREATE TABLE IF NOT EXISTS cash_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES cash_sessions(id) ON DELETE CASCADE,
+  direction TEXT NOT NULL CHECK(direction IN ('in','out')),
+  amount REAL NOT NULL CHECK(amount > 0),
+  reason TEXT NOT NULL,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_cash_movements_session ON cash_movements(session_id,created_at);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_name TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  details TEXT NOT NULL DEFAULT '{}',
+  ip_address TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_user_id,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS coupons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  discount_type TEXT NOT NULL CHECK(discount_type IN ('percent','fixed')),
+  discount_value REAL NOT NULL CHECK(discount_value > 0),
+  min_subtotal REAL NOT NULL DEFAULT 0 CHECK(min_subtotal >= 0),
+  max_discount REAL CHECK(max_discount IS NULL OR max_discount > 0),
+  starts_at TEXT,
+  ends_at TEXT,
+  usage_limit INTEGER CHECK(usage_limit IS NULL OR usage_limit > 0),
+  per_customer_limit INTEGER CHECK(per_customer_limit IS NULL OR per_customer_limit > 0),
+  used_count INTEGER NOT NULL DEFAULT 0 CHECK(used_count >= 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS coupon_redemptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  coupon_id INTEGER NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
+  order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  discount_amount REAL NOT NULL DEFAULT 0 CHECK(discount_amount >= 0),
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','released')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  released_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_coupon_redemptions_coupon ON coupon_redemptions(coupon_id,status);
+CREATE INDEX IF NOT EXISTS idx_coupon_redemptions_user ON coupon_redemptions(coupon_id,user_id,status);
 `);
+
+// Safe, repeatable schema upgrades for existing SQLite installations.
+const salesColumns = new Set(db.prepare('PRAGMA table_info(sales)').all().map(column => column.name));
+if (!salesColumns.has('idempotency_key')) db.exec('ALTER TABLE sales ADD COLUMN idempotency_key TEXT');
+if (!salesColumns.has('idempotency_payload_hash')) db.exec('ALTER TABLE sales ADD COLUMN idempotency_payload_hash TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_idempotency_key ON sales(idempotency_key) WHERE idempotency_key IS NOT NULL');
+const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map(column => column.name));
+if (!userColumns.has('permissions')) db.exec('ALTER TABLE users ADD COLUMN permissions TEXT');
+const expenseColumns = new Set(db.prepare('PRAGMA table_info(expenses)').all().map(column => column.name));
+if (!expenseColumns.has('payment_method')) db.exec("ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'unknown'");
+const returnColumns = new Set(db.prepare('PRAGMA table_info(sale_returns)').all().map(column => column.name));
+if (!returnColumns.has('refund_method')) db.exec("ALTER TABLE sale_returns ADD COLUMN refund_method TEXT NOT NULL DEFAULT 'unknown'");
+const cashSessionColumns = new Set(db.prepare('PRAGMA table_info(cash_sessions)').all().map(column => column.name));
+for (const [name, definition] of Object.entries({
+  sales_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  returns_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  customer_payments_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  supplier_payments_start_id: 'INTEGER NOT NULL DEFAULT 0',
+  expenses_start_id: 'INTEGER NOT NULL DEFAULT 0'
+})) if (!cashSessionColumns.has(name)) db.exec('ALTER TABLE cash_sessions ADD COLUMN ' + name + ' ' + definition);
+const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map(column => column.name));
+if (!orderColumns.has('quoted_total')) db.exec('ALTER TABLE orders ADD COLUMN quoted_total REAL NOT NULL DEFAULT 0');
+if (!orderColumns.has('customer_approval_status')) db.exec("ALTER TABLE orders ADD COLUMN customer_approval_status TEXT NOT NULL DEFAULT 'not_required'");
+if (!orderColumns.has('customer_approved_at')) db.exec('ALTER TABLE orders ADD COLUMN customer_approved_at TEXT');
+db.exec("UPDATE orders SET quoted_total=total WHERE quoted_total=0 AND total>0");
+for (const [name, definition] of Object.entries({
+  coupon_id: 'INTEGER REFERENCES coupons(id) ON DELETE SET NULL',
+  coupon_code: "TEXT NOT NULL DEFAULT ''",
+  coupon_discount_type: 'TEXT',
+  coupon_discount_value: 'REAL',
+  coupon_min_subtotal: 'REAL NOT NULL DEFAULT 0',
+  coupon_max_discount: 'REAL',
+  discount_amount: 'REAL NOT NULL DEFAULT 0'
+})) if (!orderColumns.has(name)) db.exec('ALTER TABLE orders ADD COLUMN ' + name + ' ' + definition);
+if (!salesColumns.has('coupon_code')) db.exec("ALTER TABLE sales ADD COLUMN coupon_code TEXT NOT NULL DEFAULT ''");
 
 try { fs.chmodSync(DB_PATH, 0o600); } catch (_) {}
 
@@ -269,18 +385,61 @@ function transaction(fn) {
   return db.transaction(fn).immediate();
 }
 
+function recordAudit(input = {}) {
+  const action = String(input.action || '').trim();
+  const entityType = String(input.entityType || '').trim();
+  const actorName = String(input.actorName || 'النظام').trim().slice(0, 120);
+  const actorRole = String(input.actorRole || 'system').trim().slice(0, 30);
+  const entityId = input.entityId == null ? null : String(input.entityId).slice(0, 120);
+  const ipAddress = input.ipAddress == null ? null : String(input.ipAddress).slice(0, 64);
+  const details = input.details == null ? {} : input.details;
+  if (!action || action.length > 100 || !entityType || entityType.length > 80 ||
+      !details || typeof details !== 'object' || Array.isArray(details)) {
+    throw Object.assign(new Error('Invalid audit event'), { status: 400 });
+  }
+  const encoded = JSON.stringify(details);
+  if (encoded.length > 10000) throw Object.assign(new Error('Audit details are too large'), { status: 400 });
+  const actorUserId = Number.isSafeInteger(Number(input.actorUserId)) && Number(input.actorUserId) > 0
+    ? Number(input.actorUserId) : null;
+  return db.prepare(`INSERT INTO audit_log
+    (actor_user_id,actor_name,actor_role,action,entity_type,entity_id,details,ip_address)
+    VALUES (?,?,?,?,?,?,?,?)`).run(actorUserId, actorName, actorRole, action, entityType, entityId, encoded, ipAddress);
+}
+
+function listAudit({ limit = 100, query = '' } = {}) {
+  const safeLimit = Math.min(200, Math.max(1, Number.isSafeInteger(Number(limit)) ? Number(limit) : 100));
+  const term = String(query || '').trim().slice(0, 120);
+  return db.prepare(`SELECT id,actor_user_id,actor_name,actor_role,action,entity_type,entity_id,details,ip_address,created_at
+    FROM audit_log
+    WHERE ?='' OR action LIKE ? OR entity_type LIKE ? OR COALESCE(entity_id,'') LIKE ?
+      OR actor_name LIKE ?
+    ORDER BY id DESC LIMIT ?`).all(term, `%${term}%`, `%${term}%`, `%${term}%`, `%${term}%`, safeLimit)
+    .map(row => ({ ...row, details: (() => { try { return JSON.parse(row.details); } catch (_) { return {}; } })() }));
+}
+
 function backup(filename) {
   const safe = (filename || `aza-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`)
     .replace(/[^a-zA-Z0-9._-]/g, '-');
   const target = path.join(BACKUP_DIR, safe);
-  return db.backup(target).then(() => target);
+  return db.backup(target).then(() => {
+    try { fs.chmodSync(target, 0o600); } catch (_) {}
+    const retentionDays = Number(process.env.BACKUP_RETENTION_DAYS || 30);
+    if (Number.isFinite(retentionDays) && retentionDays > 0) {
+      const cutoff = Date.now() - retentionDays * 86400000;
+      for (const name of fs.readdirSync(BACKUP_DIR)) {
+        if (!name.startsWith('daily-') || !name.endsWith('.db')) continue;
+        const file = path.join(BACKUP_DIR, name);
+        try { if (fs.statSync(file).mtimeMs < cutoff) fs.unlinkSync(file); } catch (_) {}
+      }
+    }
+    return target;
+  });
 }
 
 function dailyBackupIfNeeded() {
   const stamp = new Date().toISOString().slice(0, 10);
-  if (!fs.readdirSync(BACKUP_DIR).some(name => name.includes(stamp))) {
-    backup(`daily-${stamp}.db`).catch(error => console.error('Backup failed:', error.message));
-  }
+  if (fs.readdirSync(BACKUP_DIR).some(name => name.includes(stamp))) return Promise.resolve(null);
+  return backup(`daily-${stamp}.db`);
 }
 
-module.exports = { db, transaction, backup, dailyBackupIfNeeded, DB_PATH, DATA_DIR, UPLOAD_DIR, BACKUP_DIR, ROOT };
+module.exports = { db, transaction, recordAudit, listAudit, backup, dailyBackupIfNeeded, DB_PATH, DATA_DIR, UPLOAD_DIR, BACKUP_DIR, ROOT };

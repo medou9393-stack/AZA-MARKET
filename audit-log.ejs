@@ -1,0 +1,21 @@
+<%- include('admin-header') %>
+<div class="admin-panel">
+  <div class="admin-panel-head"><div><h2>سجل تدقيق العمليات الحساسة</h2><p class="small muted">سجل زمني للعمليات الإدارية؛ لا يمكن تعديله من هذه الصفحة.</p></div><span class="badge"><%= entries.length %> عملية</span></div>
+  <form method="get" action="/admin/audit" class="form-row">
+    <div class="form-group grow"><label>بحث في السجل</label><input name="q" value="<%= search %>" maxlength="120" placeholder="نوع العملية أو القسم أو رقم السجل أو اسم المنفذ"></div>
+    <button class="btn btn-primary" type="submit">بحث</button>
+    <a class="btn btn-outline" href="/admin/audit">مسح</a>
+  </form>
+  <div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>المنفذ</th><th>العملية</th><th>القسم / المعرف</th><th>التفاصيل</th><th>IP</th></tr></thead><tbody>
+  <% entries.forEach(entry=>{ %><tr>
+    <td class="small muted"><%= datetime(entry.created_at) %></td>
+    <td><b><%= entry.actor_name %></b><div class="tiny muted"><%= entry.actor_role %></div></td>
+    <td><span class="badge"><%= entry.action %></span></td>
+    <td><%= entry.entity_type %> <span class="muted">#<%= entry.entity_id || '—' %></span></td>
+    <td class="small"><%= JSON.stringify(entry.details) %></td>
+    <td class="tiny muted"><%= entry.ip_address || '—' %></td>
+  </tr><% }) %>
+  <% if(!entries.length){ %><tr><td colspan="6" class="muted">لا توجد عمليات مطابقة.</td></tr><% } %>
+  </tbody></table></div>
+</div>
+<%- include('admin-footer') %>
