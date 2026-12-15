@@ -31,8 +31,18 @@ async function main() {
   const session = await repository.getOpenSession();
 
   assert.equal(session.cash_refunds, 12.5);
-  assert.equal(session.expected_cash, 137.5);
-  assert.match(summarySql, /r\.refund_method='cash'/, 'cash reconciliation uses the actual refund method');
+  assert.equal(session.expected_cash, 147.5, 'expected drawer cash includes opening cash, cash sales, actual cash refunds, customer receipts, supplier payouts, expenses, and manual movements');
+  assert.equal(session.cash_customer_payments, 25);
+  assert.equal(session.cash_supplier_payments, 8);
+  assert.equal(session.cash_expenses, 10);
+  assert.equal(session.cash_in, 5);
+  assert.equal(session.cash_out, 2);
+  assert.match(summarySql, /s\.payment_method='cash'/, 'only cash sales enter the drawer');
+  assert.match(summarySql, /r\.refund_method='cash'/, 'only actual cash refunds leave the drawer');
+  assert.match(summarySql, /cp\.method='cash'/, 'only cash customer payments enter the drawer');
+  assert.match(summarySql, /sp\.method='cash'/, 'only cash supplier payments leave the drawer');
+  assert.match(summarySql, /e\.payment_method='cash'/, 'only cash expenses leave the drawer');
+  assert.match(summarySql, /m\.session_id=\$3/, 'manual movements are scoped to this cash session');
   assert.doesNotMatch(summarySql, /s\.payment_method='cash' AND r\.created_at/, 'refund method is not inferred from the original sale payment');
 
   console.log('PASS PostgreSQL cash register refund-method reconciliation tests');
