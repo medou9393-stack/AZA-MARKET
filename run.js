@@ -559,7 +559,7 @@ async function run() {
     assert.equal(bankExpense.status,302);
     assert.equal(db.prepare("SELECT payment_method FROM expenses WHERE title='مصروف بنكي للاختبار' ORDER BY id DESC LIMIT 1").get().payment_method,'bank');
   });
-  cashRegister.closeSession({ sessionId: financialCashSession.id, countedCash: cashRegister.getOpenSession().expected_cash });
+  cashRegister.closeSession({ sessionId: financialCashSession.id, countedCash: 0 });
 
   const unique = Date.now();
   const register = new Client();
