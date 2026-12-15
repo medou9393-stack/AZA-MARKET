@@ -49,9 +49,16 @@ function createCustomerPaymentsRepository(database) {
   async function recordPayment(id, input = {}) {
     const key = customerId(id);
     const amount = positiveAmount(input.amount);
-    const method = clean(input.method || 'cash', 40);
+    const method = clean(input.method || 'cash', 40).toLowerCase();
+    if (!['cash','card','bank','other'].includes(method)) throw fail('Invalid customer payment method');
     const note = clean(input.note, 300);
     return database.transaction(async tx => {
+      if (method === 'cash') {
+        const cashSessionId = Number(input.cashSessionId);
+        if (!Number.isSafeInteger(cashSessionId) || cashSessionId <= 0) throw fail('An open cash shift is required for cash customer payments', 409);
+        const session = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [cashSessionId]);
+        if (!session) throw fail('Cash shift is not open', 409);
+      }
       const customer = await tx.one("SELECT id,balance FROM aza_app.users WHERE id=$1 AND role='customer' AND active=TRUE FOR UPDATE", [key]);
       if (!customer) throw fail('Customer not found', 404);
       const balance = round(Number(customer.balance) - amount);
