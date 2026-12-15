@@ -121,7 +121,15 @@ function report(period = 'day', anchor) {
   cashFlow.net_cash_movement = cashFlow.cash_sales + cashFlow.customer_cash_in - cashFlow.cash_refunds
     - cashFlow.supplier_cash_out - cashFlow.cash_expenses + cashFlow.manual_cash_in - cashFlow.manual_cash_out;
   for (const key of Object.keys(cashFlow)) cashFlow[key] = Math.round((Number(cashFlow[key])+Number.EPSILON)*100)/100;
-  return { period, anchor: anchor || new Date().toISOString().slice(0, 10), start, end, summary, byCategory, topProducts, daily, expenseRows, paymentMethods, cashFlow };
+  // Show complete drawer reconciliations for shifts that overlap the selected report period.
+  // Shift totals are deliberately not prorated: the cash register page remains the source of truth
+  // for an open shift's live expected balance.
+  const cashSessions = db.prepare(`SELECT id, opened_at, closed_at, opening_cash, expected_cash,
+      closing_cash, variance, status
+    FROM cash_sessions
+    WHERE datetime(opened_at)<=datetime(?) AND (closed_at IS NULL OR datetime(closed_at)>=datetime(?))
+    ORDER BY opened_at DESC LIMIT 50`).all(end, start);
+  return { period, anchor: anchor || new Date().toISOString().slice(0, 10), start, end, summary, byCategory, topProducts, daily, expenseRows, paymentMethods, cashFlow, cashSessions };
 }
 
 module.exports = { dashboard, report, periodRange };
