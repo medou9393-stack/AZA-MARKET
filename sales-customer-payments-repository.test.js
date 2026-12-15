@@ -157,7 +157,7 @@ async function main() {
   assert.equal(firstReturn.amount, 11, 'item refund applies the product discount but excludes the delivery fee');
   assert.equal(firstReturn.status, 'partial_return');
   assert.equal(db.state.products[0].stock, 8);
-  await assert.rejects(sales.returnSale(sale.id, 1, 2), e => e.status === 409);
+  await assert.rejects(sales.returnSale(sale.id, 1, 2, { cashSessionId: 9 }), e => e.status === 409);
   const finalReturn = await sales.returnSale(sale.id, 1, 1, { cashSessionId: 9, restock: false, refund_method: 'card' });
   assert.equal(finalReturn.refund_method, 'card', 'snake-case refund method is accepted');
   assert.equal(finalReturn.status, 'returned', 'all sold quantities returned means returned even when delivery fee is not refunded');
