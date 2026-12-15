@@ -23,7 +23,7 @@ const { qrDataUrl, developmentSecret } = require('./qr');
 const reports = require('./reports');
 const cashRegister = require('./cash-register.sqlite');
 const { PERMISSIONS, normalizePermissions, hasPermission } = require('./staff-permissions');
-const { normalizeCouponInput } = require('./coupons');
+const { normalizeCouponInput, publicOffers } = require('./coupons');
 const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
 const app = express();
@@ -64,6 +64,10 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: isProduction ? 
 // Serve only explicitly allowlisted browser assets stored at the repository root.
 const rootBrowserAssets = {
   '/css/app.css': 'css/app.css',
+  '/fonts/cairo-arabic-400-normal.woff2': 'cairo-arabic-400-normal.woff2',
+  '/fonts/cairo-arabic-600-normal.woff2': 'cairo-arabic-600-normal.woff2',
+  '/fonts/cairo-arabic-700-normal.woff2': 'cairo-arabic-700-normal.woff2',
+  '/fonts/cairo-arabic-800-normal.woff2': 'cairo-arabic-800-normal.woff2',
   '/manifest.webmanifest': 'manifest.webmanifest',
   '/sw.js': 'sw.js',
   '/icons/aza-market.svg': 'icons/aza-market.svg',
@@ -256,7 +260,13 @@ function loginUser(req, res, user) {
 app.get('/', asyncRoute(async (req, res) => {
   const featured = db.prepare(`SELECT p.*,c.name_ar AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id
     WHERE p.active=1 ORDER BY p.id LIMIT 8`).all();
-  res.render('home', { title: 'AZA MARKET | تسوق يومك بثقة', featured });
+  const offerRows = db.prepare(`SELECT * FROM coupons
+    WHERE active=1
+      AND (starts_at IS NULL OR starts_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      AND (ends_at IS NULL OR ends_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      AND (usage_limit IS NULL OR used_count < usage_limit)
+    ORDER BY ends_at IS NULL, ends_at ASC, id DESC LIMIT 6`).all();
+  res.render('home', { title: 'AZA MARKET | تسوق يومك بثقة', featured, offers: publicOffers(offerRows) });
 }));
 
 app.get('/products', (req, res) => {

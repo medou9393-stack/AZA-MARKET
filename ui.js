@@ -83,6 +83,14 @@ async function run() {
   await ensureCustomerSession();
   console.log('PASS registration and login');
 
+  db.prepare("INSERT INTO coupons (code,description,discount_type,discount_value,min_subtotal,active) VALUES ('UI5','خصم اختبار','fixed',5,0,1),('OFF10','موقوف','percent',10,0,0),('OLD10','منتهي','percent',10,0,1)").run();
+  db.prepare("UPDATE coupons SET ends_at='2020-01-01T00:00:00.000Z' WHERE code='OLD10'").run();
+  await customer.goto(BASE + '/');
+  await customer.locator('#offers .offer-card').first().waitFor();
+  const offersText = await customer.locator('#offers').innerText();
+  assert.match(offersText, /UI5/); assert.doesNotMatch(offersText, /OFF10|OLD10/);
+  assert.equal(await customer.locator('#offers [data-copy="UI5"]').count(), 1, 'copy-code button');
+  console.log('PASS homepage offers section');
   await customer.goto(BASE + '/products');
   await customer.locator('[data-add]').first().click();
   assert.equal(await customer.locator('[data-cart-count]').first().innerText(), '1');
@@ -91,13 +99,13 @@ async function run() {
   await ensureCustomerSession();
   await customer.goto(BASE + '/cart');
   await customer.locator('#checkout-btn').waitFor();
-  db.prepare("INSERT INTO coupons (code,description,discount_type,discount_value,active) VALUES ('UI5','خصم اختبار','fixed',5,1)").run();
+  db.prepare("INSERT OR IGNORE INTO coupons (code,description,discount_type,discount_value,active) VALUES ('UI5','خصم اختبار','fixed',5,1)").run();
   await customer.fill('#coupon-code', 'UI5');
   await customer.locator('#coupon-apply').click();
   await customer.locator('#sum-discount-row:not(.hidden)').waitFor();
   assert.match(await customer.locator('#coupon-message').innerText(), /تم تطبيق الكوبون/);
   await customer.locator('#coupon-remove').click();
-  await customer.locator('#sum-discount-row.hidden').waitFor();
+  await customer.locator('#sum-discount-row.hidden').waitFor({ state: 'hidden' });
   await customer.fill('#coupon-code', 'UI5');
   await customer.locator('#coupon-apply').click();
   await customer.locator('#sum-discount-row:not(.hidden)').waitFor();

@@ -1,6 +1,6 @@
 'use strict';
 
-function createPostgresStorefrontRouter({ express, catalog, storeSettings } = {}) {
+function createPostgresStorefrontRouter({ express, catalog, storeSettings, coupons } = {}) {
   if (!express || typeof express.Router !== 'function') throw new TypeError('Express is required');
   if (!catalog || ['listCategories', 'listFeatured', 'listProducts', 'getActiveProduct', 'getRelatedProducts', 'searchProducts']
     .some(method => typeof catalog[method] !== 'function')) {
@@ -21,11 +21,14 @@ function createPostgresStorefrontRouter({ express, catalog, storeSettings } = {}
   };
 
   router.get('/', asyncRoute(async (req, res) => {
-    const [categories, featured] = await Promise.all([catalog.listCategories(), catalog.listFeatured(8)]);
+    const [categories, featured, offers] = await Promise.all([
+      catalog.listCategories(), catalog.listFeatured(8),
+      coupons && typeof coupons.listActiveOffers === 'function' ? coupons.listActiveOffers({ limit: 6 }) : []
+    ]);
     res.locals = res.locals || {};
     res.locals.categories = categories;
     res.locals.currentPath = req.path;
-    return res.render('home', { title: 'AZA MARKET | تسوق يومك بثقة', categories, featured });
+    return res.render('home', { title: 'AZA MARKET | تسوق يومك بثقة', categories, featured, offers });
   }));
 
   router.get('/cart', (req, res) => res.render('cart', { title: 'سلة التسوق', user: req.user || null }));

@@ -92,7 +92,7 @@ function createPostgresRuntime({
   };
   const routers = {
     auth: createPostgresAuthRouter({ express, authService, isProduction, authRateLimit }),
-    storefront: createPostgresStorefrontRouter({ express, catalog: repositories.catalog, storeSettings: repositories.storeSettings }),
+    storefront: createPostgresStorefrontRouter({ express, catalog: repositories.catalog, storeSettings: repositories.storeSettings, coupons: repositories.coupons }),
     publicOrders: createPostgresOrderPublicRouter({ express, orders: repositories.orders, requireAuth, authRateLimit }),
     account: createPostgresAccountRouter({
       express, orders: repositories.orders, notifications: repositories.notifications,

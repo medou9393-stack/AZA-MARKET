@@ -1,7 +1,7 @@
 'use strict';
 
 const { createAuditRepository } = require('./audit.repository');
-const { normalizeCouponInput } = require('./coupons');
+const { normalizeCouponInput, publicOffers } = require('./coupons');
 
 /** Coupon administration for the isolated aza_app PostgreSQL schema. */
 function createCouponsRepository(database) {
@@ -30,6 +30,19 @@ function createCouponsRepository(database) {
       `SELECT ${columns} FROM aza_app.coupons WHERE ($1::boolean OR active=TRUE) ORDER BY active DESC,id DESC LIMIT $2`,
       [includeInactive !== false, safeLimit]
     );
+  }
+
+  async function listActiveOffers({ limit = 6 } = {}) {
+    const rows = await database.many(
+      `SELECT ${columns} FROM aza_app.coupons
+       WHERE active=TRUE
+         AND (starts_at IS NULL OR starts_at <= NOW())
+         AND (ends_at IS NULL OR ends_at >= NOW())
+         AND (usage_limit IS NULL OR used_count < usage_limit)
+       ORDER BY ends_at ASC NULLS LAST, id DESC LIMIT $1`,
+      [Math.max(1, Math.min(24, Math.trunc(Number(limit) || 6)))]
+    );
+    return publicOffers(rows, { limit });
   }
 
   async function createCoupon(input = {}) {
@@ -94,7 +107,7 @@ function createCouponsRepository(database) {
     });
   }
 
-  return Object.freeze({ listCoupons, createCoupon, updateCoupon, setCouponActive });
+  return Object.freeze({ listCoupons, listActiveOffers, createCoupon, updateCoupon, setCouponActive });
 }
 
 module.exports = { createCouponsRepository };

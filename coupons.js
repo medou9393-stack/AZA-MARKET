@@ -114,4 +114,37 @@ function validateCouponForUse(coupon, { subtotal, totalUses = 0, customerUses = 
   return discount;
 }
 
-module.exports = { round, normalizeCouponCode, normalizeCouponInput, couponDiscount, validateCouponForUse, couponError };
+// A coupon is a public homepage offer only while enabled, inside its date
+// window, and not exhausted against its total usage limit.
+function isActiveOffer(coupon, now = new Date()) {
+  if (!coupon) return false;
+  if (!(coupon.active === true || coupon.active === 1)) return false;
+  const at = now instanceof Date ? now : new Date(now);
+  if (coupon.starts_at && at < new Date(coupon.starts_at)) return false;
+  if (coupon.ends_at && at > new Date(coupon.ends_at)) return false;
+  if (coupon.usage_limit != null && Number(coupon.used_count || 0) >= Number(coupon.usage_limit)) return false;
+  return true;
+}
+
+// Public-safe offer shape for the homepage (no usage internals beyond terms).
+function publicOffers(rows, { now = new Date(), limit = 6 } = {}) {
+  return (rows || [])
+    .filter(row => isActiveOffer(row, now))
+    .sort((a, b) => {
+      const ea = a.ends_at ? new Date(a.ends_at).getTime() : Infinity;
+      const eb = b.ends_at ? new Date(b.ends_at).getTime() : Infinity;
+      return ea - eb || Number(b.id || 0) - Number(a.id || 0);
+    })
+    .slice(0, Math.max(0, limit))
+    .map(row => ({
+      code: row.code,
+      description: row.description || '',
+      discount_type: row.discount_type,
+      discount_value: Number(row.discount_value),
+      min_subtotal: Number(row.min_subtotal || 0),
+      max_discount: row.max_discount == null ? null : Number(row.max_discount),
+      ends_at: row.ends_at || null
+    }));
+}
+
+module.exports = { round, normalizeCouponCode, normalizeCouponInput, couponDiscount, validateCouponForUse, couponError, isActiveOffer, publicOffers };

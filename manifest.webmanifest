@@ -7,8 +7,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#080d0b",
-  "theme_color": "#080d0b",
+  "background_color": "#f7f4ec",
+  "theme_color": "#07110c",
   "icons": [
     {
       "src": "/icons/aza-market.svg",

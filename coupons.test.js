@@ -10,7 +10,7 @@ process.env.DATA_DIR = tmp;
 process.env.DB_PATH = path.join(tmp, 'test.db');
 process.env.UPLOAD_DIR = path.join(tmp, 'uploads');
 
-const { normalizeCouponInput, couponDiscount, validateCouponForUse } = require('./coupons');
+const { normalizeCouponInput, couponDiscount, validateCouponForUse, isActiveOffer, publicOffers } = require('./coupons');
 const { db } = require('./database');
 const commerce = require('./commerce');
 
@@ -29,6 +29,22 @@ assert.throws(() => validateCouponForUse(null, { subtotal: 100 }), /غير مو�
 assert.throws(() => validateCouponForUse({ active: 0, discount_type: 'fixed', discount_value: 5 }, { subtotal: 100 }), /موقوف/);
 assert.throws(() => validateCouponForUse({ active: 1, discount_type: 'fixed', discount_value: 5, ends_at: '2020-01-01T00:00:00Z' }, { subtotal: 100 }), /انتهت صلاحية/);
 assert.throws(() => validateCouponForUse({ active: 1, discount_type: 'fixed', discount_value: 5, starts_at: '2999-01-01T00:00:00Z' }, { subtotal: 100 }), /لم يبدأ/);
+// Homepage offers: only enabled, in-window, non-exhausted coupons are public.
+{
+  const now = new Date('2026-12-15T12:00:00Z');
+  const base = { discount_type: 'percent', discount_value: 10, min_subtotal: 100, max_discount: 50, active: 1, used_count: 0 };
+  const rows = [
+    { ...base, id: 1, code: 'LIVE10' },
+    { ...base, id: 2, code: 'OFF10', active: 0 },
+    { ...base, id: 3, code: 'OLD10', ends_at: '2026-12-01T00:00:00Z' },
+    { ...base, id: 4, code: 'SOON10', starts_at: '2027-01-01T00:00:00Z' },
+    { ...base, id: 5, code: 'GONE10', usage_limit: 3, used_count: 3 },
+    { ...base, id: 6, code: 'LAST10', usage_limit: 3, used_count: 2, ends_at: '2026-12-20T00:00:00Z' }
+  ];
+  assert.equal(isActiveOffer(rows[0], now), true);
+  assert.deepEqual(publicOffers(rows, { now }).map(o => o.code), ['LAST10', 'LIVE10'], 'active-only, soonest ending first');
+  assert.equal(publicOffers(rows, { now })[0].used_count, undefined, 'no usage internals exposed');
+}
 console.log('PASS coupon rules');
 
 // --- SQLite order flow ---
@@ -113,6 +129,9 @@ console.log('PASS coupon picking recalculation and sale snapshot');
   assert.ok(calls.some(([sql]) => /audit_log/.test(sql)), 'coupon creation is audited');
   await repo.setCouponActive(7, false, { actorUserId: 1 });
   assert.ok(calls.some(([sql]) => /UPDATE aza_app\.coupons SET active/.test(sql)));
+  const offers = await repo.listActiveOffers();
+  assert.ok(Array.isArray(offers));
+  assert.ok(calls.some(([sql]) => /used_count < usage_limit/.test(sql)), 'active offers query filters exhausted');
   const list = await repo.listCoupons();
   assert.equal(list[0].code, 'PG10');
   console.log('PASS PostgreSQL coupons repository');

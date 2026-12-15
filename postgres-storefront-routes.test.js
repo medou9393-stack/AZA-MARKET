@@ -54,12 +54,14 @@ async function main() {
       return { delivery_fee_per_600: '12.50', free_delivery_threshold: '900', delivery_enabled: true, pickup_enabled: false, notify_new_orders: false, notify_low_stock: false, updated_by: 987, updated_at: 'private' };
     }
   };
-  const router = createPostgresStorefrontRouter({ express, catalog, storeSettings });
+  const coupons = { async listActiveOffers() { calls.push(['offers']); return [{ code: 'LIVE10', discount_type: 'percent', discount_value: 10 }]; } };
+  const router = createPostgresStorefrontRouter({ express, catalog, storeSettings, coupons });
 
   const home = await invoke(router, '/', { path: '/' });
   assert.equal(home.res.rendered.view, 'home');
   assert.equal(home.res.rendered.data.featured.length, 1);
   assert.equal(home.res.locals.categories[0].slug, 'fruits');
+  assert.equal(home.res.rendered.data.offers[0].code, 'LIVE10', 'homepage receives active offers');
 
   const guestCart = await invoke(router, '/cart', { path: '/cart' });
   assert.equal(guestCart.res.rendered.view, 'cart');
