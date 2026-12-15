@@ -98,6 +98,7 @@ async function main() {
   const db = fakeDatabase();
   const sales = createSalesRepository(db);
   const accounts = createCustomerPaymentsRepository(db);
+  await assert.rejects(sales.createSale({ receiptNumber: 'REC-NO-SHIFT', items: [{ productId: 1, quantity: 1 }], paid: 12 }), error => error.status === 409);
   assert.throws(() => createSalesRepository({}), /transactional/);
   assert.throws(() => createCustomerPaymentsRepository({}), /transactional/);
 
@@ -116,6 +117,7 @@ async function main() {
   assert.equal(db.state.products[0].stock, 8);
   assert.equal(db.state.movements.length, 1);
   assert.equal(db.state.audit.at(-1).action, 'sale.created');
+  await assert.rejects(sales.returnSale(sale.id, 1, 1, { refundMethod: 'cash' }), error => error.status === 409);
 
   const retryKey = '33333333-3333-4333-8333-333333333333';
   const retryableSale = await sales.createSale({ cashSessionId: 9,
