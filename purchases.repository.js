@@ -58,6 +58,12 @@ function createPurchasesRepository(database) {
     if (!['cash','card','bank','other'].includes(paymentMethod)) throw fail('Invalid purchase payment method');
 
     return database.transaction(async tx => {
+      if (status === 'received' && paidInput > 0 && paymentMethod === 'cash') {
+        const cashSessionId = Number(input.cashSessionId);
+        if (!Number.isSafeInteger(cashSessionId) || cashSessionId <= 0) throw fail('An open cash shift is required for cash purchase payments', 409);
+        const session = await tx.one("SELECT id FROM aza_app.cash_sessions WHERE id=$1 AND status='open' FOR UPDATE", [cashSessionId]);
+        if (!session) throw fail('Cash shift is not open', 409);
+      }
       const supplier = await tx.one(
         'SELECT id,balance,active FROM aza_app.suppliers WHERE id=$1 FOR UPDATE',
         [supplierId]
