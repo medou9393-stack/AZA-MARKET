@@ -105,6 +105,7 @@ async function run() {
   console.log('Running AZA MARKET integration tests...');
   const customer = await login('customer@example.com', env.CUSTOMER_PASSWORD);
   const admin = await login('admin@azamarket.ma', env.ADMIN_PASSWORD);
+  const cashRegister = require('./cash-register.sqlite');
 
   const debtCustomer = db.prepare("SELECT id,balance FROM users WHERE email='customer@example.com'").get();
   const chargeAuditCount = db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='customer.balance_charged'").get().c;
@@ -214,6 +215,7 @@ async function run() {
     assert.ok(db.prepare("SELECT COUNT(*) c FROM notifications WHERE order_id=? AND title LIKE '%جاهز%'").get(orderId).c >= 1);
   });
 
+  const handoverCashSession = cashRegister.openSession({ openingCash: 0 });
   const handover = await admin.json('/api/admin/scan/confirm', { token });
   test('QR handover deducts actual stock and creates sale exactly once', () => {
     assert.equal(handover.status, 200, handover.text);
@@ -225,6 +227,7 @@ async function run() {
   });
   const duplicate = await admin.json('/api/admin/scan/confirm', { token });
   test('duplicate delivery confirmation is prevented', () => { assert.equal(duplicate.status, 409); });
+  cashRegister.closeSession({ sessionId: handoverCashSession.id, countedCash: cashRegister.getOpenSession().expected_cash });
 
   const delivery = await customer.json('/api/orders', { fulfillment: 'delivery', address: 'مراكش، حي النخيل', items: [{ product_id: 1, quantity: 10 }] });
   test('delivery fee is charged only when delivery is selected', () => {
@@ -275,6 +278,7 @@ async function run() {
   const availableBeforeReservation = db.prepare('SELECT stock-reserved AS available FROM products WHERE id=1').get().available;
   const reservedOrder = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 5 }] });
   await admin.post(`/admin/orders/${reservedOrder.json.id}/action`, { action: 'confirm' });
+  const posCashSession = cashRegister.openSession({ openingCash: 0 });
   const reservedPos = await admin.json('/api/admin/pos', { items: [{ product_id: 1, quantity: 41 }], paid: 1000, discount: 0 });
   const duplicateReservedPos = await admin.json('/api/admin/pos', { items: [{ product_id: 1, quantity: 21 }, { product_id: 1, quantity: 20 }], paid: 1000, discount: 0 });
   test('POS cannot sell stock reserved for an online order', () => {
@@ -393,6 +397,15 @@ async function run() {
     assert.equal(Math.round((roundingRefundTotal + Number.EPSILON) * 100) / 100, 0.5);
     assert.equal(db.prepare('SELECT status FROM sales WHERE id=?').get(roundingSale.json.id).status, 'returned');
   });
+  cashRegister.closeSession({ sessionId: posCashSession.id, countedCash: cashRegister.getOpenSession().expected_cash });
+  const posWithoutShift = await admin.json('/api/admin/pos', { items: [{ product_id: 2, quantity: 1 }], paid: 10, discount: 0 });
+  const returnCountBeforeNoShift = db.prepare('SELECT COUNT(*) c FROM sale_returns WHERE sale_id=?').get(pos.json.id).c;
+  const returnWithoutShift = await admin.post('/admin/sales/' + pos.json.id + '/return', { product_id: 2, quantity: 1, reason: 'بدون وردية', restock: '1' });
+  test('SQLite POS sales and returns are blocked without an open cash shift', () => {
+    assert.equal(posWithoutShift.status, 409);
+    assert.equal(returnWithoutShift.status, 409);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM sale_returns WHERE sale_id=?').get(pos.json.id).c, returnCountBeforeNoShift);
+  });
 
   test('financial report reconciles sales, returns, cost and expenses', () => {
     const anchor = new Date().toISOString().slice(0, 10);
@@ -431,7 +444,6 @@ async function run() {
     assert.equal(report.paymentMethods.reduce((sum,p)=>sum+p.collected,0), Math.round(collected*100)/100);
   });
 
-  const cashRegister = require('./cash-register.sqlite');
   const cashCustomerId = db.prepare("SELECT id FROM users WHERE email='customer@example.com'").get().id;
   const cashSupplierId = db.prepare('SELECT id FROM suppliers ORDER BY id LIMIT 1').get().id;
   const cashProductId = db.prepare('SELECT id FROM products WHERE id=2').get().id;
@@ -468,6 +480,25 @@ async function run() {
     assert.equal(cashPage.status,200,cashPage.text.slice(0,300));
     assert.match(cashPage.text,/سجل الورديات السابقة/);
   });
+
+  const customerCashPaymentsBefore = db.prepare('SELECT COUNT(*) c FROM customer_payments').get().c;
+  const supplierCashPaymentsBefore = db.prepare('SELECT COUNT(*) c FROM supplier_payments').get().c;
+  const cashExpensesBefore = db.prepare("SELECT COUNT(*) c FROM expenses WHERE payment_method='cash'").get().c;
+  const noShiftCustomerPayment = await admin.post('/admin/customers/' + cashCustomerId + '/payment', { amount: 1, method: 'cash', note: 'بدون وردية' });
+  const noShiftSupplierPayment = await admin.post('/admin/suppliers/' + cashSupplierId + '/payment', { amount: 1, method: 'cash', note: 'بدون وردية' });
+  const noShiftCashExpense = await admin.post('/admin/expenses', { title: 'مصروف بلا وردية', amount: 1, payment_method: 'cash' });
+  const noShiftCashPurchase = await admin.post('/admin/purchases', { supplier_id: cashSupplierId, reference: 'NO-CASH-SHIFT', paid: 1, paid_method: 'cash', 'items[0][product_id]': 3, 'items[0][quantity]': 1, 'items[0][unit_cost]': 5 });
+  test('SQLite cash payments, supplier settlements, expenses and purchases are blocked without a shift', () => {
+    assert.equal(noShiftCustomerPayment.status, 409);
+    assert.equal(noShiftSupplierPayment.status, 302);
+    assert.equal(noShiftCashExpense.status, 409);
+    assert.equal(noShiftCashPurchase.status, 302);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM customer_payments').get().c, customerCashPaymentsBefore);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM supplier_payments').get().c, supplierCashPaymentsBefore);
+    assert.equal(db.prepare("SELECT COUNT(*) c FROM expenses WHERE payment_method='cash'").get().c, cashExpensesBefore);
+    assert.equal(db.prepare("SELECT COUNT(*) c FROM purchases WHERE reference='NO-CASH-SHIFT'").get().c, 0);
+  });
+  const financialCashSession = cashRegister.openSession({ openingCash: 0 });
 
   const p3 = db.prepare('SELECT * FROM products WHERE id=3').get();
   const supplierBefore = db.prepare('SELECT balance FROM suppliers WHERE id=1').get().balance;
@@ -527,6 +558,7 @@ async function run() {
     assert.equal(bankExpense.status,302);
     assert.equal(db.prepare("SELECT payment_method FROM expenses WHERE title='مصروف بنكي للاختبار' ORDER BY id DESC LIMIT 1").get().payment_method,'bank');
   });
+  cashRegister.closeSession({ sessionId: financialCashSession.id, countedCash: cashRegister.getOpenSession().expected_cash });
 
   const unique = Date.now();
   const register = new Client();
