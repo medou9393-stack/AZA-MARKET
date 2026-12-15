@@ -105,6 +105,8 @@ async function run() {
     assert.equal(deniedExpenseDelete.status, 403, 'expense managers cannot delete expenses without administrator role');
     assert.ok(db.prepare('SELECT id FROM expenses WHERE id=?').get(protectedExpenseId), 'denied expense deletion leaves expense intact');
 
+    const cashRegister = require('./cash-register.sqlite');
+    const cashSession = cashRegister.openSession({ openingCash: 0 });
     const posSale = await fetch(base + '/api/admin/pos', {
       method: 'POST',
       headers: { cookie: sessions.get('admin').cookie, 'content-type': 'application/json', 'x-csrf-token': sessions.get('admin').csrf },
@@ -113,6 +115,7 @@ async function run() {
     assert.equal(posSale.status, 201, 'admin can complete POS sale');
     const saleData = await posSale.json();
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='sale.created' AND entity_id=?").get(String(saleData.id)).count, 1, 'POS sale is recorded in audit log');
+    cashRegister.closeSession({ sessionId: cashSession.id, countedCash: cashRegister.getOpenSession().expected_cash });
 
     const expensePost = await fetch(base + '/admin/expenses', {
       method: 'POST',
