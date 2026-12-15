@@ -18,6 +18,7 @@ function fakeDb() {
         auditRows.push(row);
         return row;
       }
+      if (sql.startsWith('SELECT id FROM aza_app.cash_sessions')) return { id: Number(values[0]) };
       if (sql.startsWith('INSERT INTO aza_app.expenses')) {
         const row = { id: id++, title: values[0], amount: values[1], category: values[2], expense_date: values[3] || '2026-12-09', payment_method: values[4], notes: values[5] };
         rows.push(row); return row;
@@ -42,7 +43,7 @@ async function main() {
   const db = fakeDb();
   const repo = createExpensesRepository(db);
   const rent = await repo.createExpense({ title: 'كراء المحل', amount: 2500, category: 'rent', expenseDate: '2026-12-01', paymentMethod: 'bank', actorUserId: 9 });
-  await repo.createExpense({ title: 'الكهرباء', amount: 320, category: 'utilities', expenseDate: '2026-12-05', paymentMethod: 'cash' });
+  await repo.createExpense({ title: 'الكهرباء', amount: 320, category: 'utilities', expenseDate: '2026-12-05', paymentMethod: 'cash', cashSessionId: 9 });
   await repo.createExpense({ title: 'النقل', amount: 80, category: 'transport', expenseDate: '2026-11-29' });
   assert.equal(db.auditRows.length, 3);
   assert.equal(db.auditRows[0].actor_user_id, 9);
