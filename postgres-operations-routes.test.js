@@ -167,6 +167,16 @@ async function main() {
   response = await invoke(router, 'POST /admin/api/sales', { user: staff, body: { receiptNumber: 'NO-SHIFT', paid: 10, items: [{ productId: 1, quantity: 1 }], idempotency_key: '55555555-5555-4555-8555-555555555555' } });
   assert.equal(response.statusCode, 409, 'POS sale requires an open cash shift');
   assert.equal(calls.slice(beforeClosedShiftSale).some(call => call[0] === 'sales' && call[1] === 'createSale'), false);
+  const beforeCashPaymentWithoutShift = calls.length;
+  response = await invoke(router, 'POST /admin/api/suppliers/:id/payments', { user: admin, params: { id: '1' }, body: { amount: 5, method: 'cash' } });
+  assert.equal(response.statusCode, 409, 'cash supplier payments require an open shift');
+  response = await invoke(router, 'POST /admin/api/customers/:id/payments', { user: staff, params: { id: '7' }, body: { amount: 5, method: 'cash' } });
+  assert.equal(response.statusCode, 409, 'cash customer payments require an open shift');
+  response = await invoke(router, 'POST /admin/api/expenses', { user: admin, body: { title: 'مصروف نقدي', amount: 5, paymentMethod: 'cash' } });
+  assert.equal(response.statusCode, 409, 'cash expenses require an open shift');
+  response = await invoke(router, 'POST /admin/api/purchases', { user: admin, body: { supplierId: 1, reference: 'NO-CASH-SHIFT', paid: 5, paymentMethod: 'cash', items: [{ productId: 1, quantity: 1, unitCost: 5 }] } });
+  assert.equal(response.statusCode, 409, 'cash purchase payments require an open shift');
+  assert.equal(calls.slice(beforeCashPaymentWithoutShift).some(call => ['suppliers','customerPayments','expenses','purchases'].includes(call[0]) && ['recordPayment','createExpense','createPurchase'].includes(call[1])), false, 'cash-affecting repositories are not called without an open shift');
   cashShiftOpen = true;
 
   response = await invoke(router, 'GET /admin/api/suppliers/:id/payments', { user: admin, params: { id: '1' } });
@@ -179,6 +189,7 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'recordPayment');
   assert.equal(calls.at(-1)[2], '1');
   assert.equal(calls.at(-1)[3].actorUserId, admin.id);
+  assert.equal(calls.at(-1)[3].cashSessionId, 9, 'cash supplier payments are tied to the open shift');
 
   response = await invoke(router, 'GET /admin/api/suppliers/:id/payments', { user: admin, params: { id: '1' } });
   assert.equal(calls.at(-1)[1], 'listPayments');
@@ -208,6 +219,12 @@ async function main() {
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
 
+  response = await invoke(router, 'POST /admin/api/purchases', {
+    user: admin, body: { supplierId: 1, reference: 'PO-CASH', paid: 3, paymentMethod: 'cash', items: [{ productId: 1, quantity: 1, unitCost: 3 }] }
+  });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[2].cashSessionId, 9, 'cash paid at purchase receipt is tied to the open shift');
+
   response = await invoke(router, 'POST /admin/api/purchases/:id', { user: admin, params: { id: '8' }, body: { supplierId: 1, reference: 'PO-EDIT', items: [{ productId: 1, quantity: 2, unitCost: 3 }] } });
   assert.equal(calls.at(-1)[1], 'updateDraft');
   assert.equal(calls.at(-1)[2], '8');
@@ -219,11 +236,22 @@ async function main() {
   assert.equal(calls.at(-1)[1], 'receiveDraft');
   assert.equal(calls.at(-1)[3], admin.id);
 
+  response = await invoke(router, 'POST /admin/api/customers/:id/payments', {
+    user: staff, params: { id: '7' }, body: { amount: 30, method: 'cash' }
+  });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[2].cashSessionId, 9, 'cash customer payments are tied to the open shift');
+
   response = await invoke(router, 'POST /admin/api/expenses', {
     user: admin, body: { title: 'كهرباء', amount: 120 }
   });
   assert.equal(response.statusCode, 201);
   assert.equal(calls.at(-1)[2].actorUserId, admin.id);
+  response = await invoke(router, 'POST /admin/api/expenses', {
+    user: admin, body: { title: 'شراء نقدي', amount: 15, payment_method: 'cash' }
+  });
+  assert.equal(response.statusCode, 201);
+  assert.equal(calls.at(-1)[2].cashSessionId, 9, 'cash expenses are tied to the open shift');
 
   response = await invoke(router, 'GET /admin/api/reports/summary', { user: admin, query: { from: '2026-12-01' } });
   assert.equal(response.statusCode, 200);
