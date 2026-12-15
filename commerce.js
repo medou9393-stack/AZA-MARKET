@@ -5,6 +5,11 @@ const { db, transaction } = require('./database');
 const { makeOrderToken, verifyOrderToken } = require('./qr');
 
 function round(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
+function requireOpenCashSession() {
+  const session = db.prepare("SELECT id FROM cash_sessions WHERE status='open' LIMIT 1").get();
+  if (!session) throw Object.assign(new Error('يجب فتح وردية الصندوق قبل تسجيل العملية النقدية'), { status: 409 });
+  return session;
+}
 function deliveryFee(subtotal, fulfillment) {
   return fulfillment === 'delivery' ? Math.ceil(Number(subtotal) / 600) * 10 : 0;
 }
@@ -206,6 +211,9 @@ function finalizeOrder(orderId, actorName, viaQr = false) {
     if (!['READY_FOR_PICKUP', 'OUT_FOR_DELIVERY'].includes(order.status)) throw Object.assign(new Error('الطلب غير جاهز للتسليم'), { status: 409 });
     if (viaQr && order.fulfillment === 'delivery' && order.status !== 'OUT_FOR_DELIVERY') throw Object.assign(new Error('طلب التوصيل لم يُرسل بعد'), { status: 409 });
     if (viaQr && order.fulfillment === 'pickup' && order.status !== 'READY_FOR_PICKUP') throw Object.assign(new Error('طلب الاستلام ليس جاهزاً'), { status: 409 });
+    const paymentMethod = ['cash','card','bank','other'].includes(String(order.payment_method||'cash').toLowerCase())
+      ? String(order.payment_method||'cash').toLowerCase() : 'unknown';
+    if (paymentMethod === 'cash') requireOpenCashSession();
     const items = db.prepare('SELECT * FROM order_items WHERE order_id=? AND quantity_actual>0').all(orderId);
     if (items.some(i => !i.reviewed)) throw Object.assign(new Error('يجب إكمال فرز الطلب أولاً'), { status: 409 });
     let costTotal = 0;
@@ -218,8 +226,6 @@ function finalizeOrder(orderId, actorName, viaQr = false) {
       stockMovement(item.product_id, 'sale', -item.quantity_actual, 'order', orderId, 'خصم بعد إتمام البيع');
     }
     const receipt = uniqueRef('REC');
-    const paymentMethod = ['cash','card','bank','other'].includes(String(order.payment_method||'cash').toLowerCase())
-      ? String(order.payment_method||'cash').toLowerCase() : 'unknown';
     const result = db.prepare(`INSERT INTO sales
       (receipt_number,order_id,customer_id,subtotal,delivery_fee,total,paid,cost_total,gross_profit,payment_method)
       VALUES (?,?,?,?,?,?,?,?,?, ?)`).run(receipt, orderId, order.user_id, order.products_subtotal,
@@ -268,6 +274,7 @@ function createPosSale({ items, paid, discount = 0, customerId = null, cashierNa
       return { id: previous.id, receipt_number: previous.receipt_number, total: previous.total,
         change: previous.change_amount, replayed: true };
     }
+    requireOpenCashSession();
     if (!Array.isArray(items) || !items.length) throw Object.assign(new Error('السلة فارغة'), { status: 400 });
     const combined = new Map();
     for (const raw of items) {
@@ -322,6 +329,7 @@ function createPosSale({ items, paid, discount = 0, customerId = null, cashierNa
 
 function returnSale(saleId, productId, quantity, reason, restock, actorName, audit = null, refundMethod = 'unknown') {
   return transaction(() => {
+    requireOpenCashSession();
     const sale = db.prepare('SELECT * FROM sales WHERE id=?').get(saleId);
     if (!sale) throw Object.assign(new Error('البيع غير موجود'), { status: 404 });
     const item = db.prepare('SELECT * FROM sale_items WHERE sale_id=? AND product_id=?').get(saleId, productId);
@@ -376,6 +384,7 @@ function receivePurchase({ supplierId, reference, paid = 0, paidMethod = 'cash',
     }
     const paymentMethod = String(paidMethod || 'cash').toLowerCase();
     if (!['cash','card','bank','other'].includes(paymentMethod)) throw Object.assign(new Error('طريقة أداء المشتريات غير صالحة'), { status: 400 });
+    if (cash > 0 && paymentMethod === 'cash') requireOpenCashSession();
     const result = db.prepare(`INSERT INTO purchases (supplier_id,reference,total,paid,notes) VALUES (?,?,?,?,?)`)
       .run(supplierId, reference || uniqueRef('PUR'), total, cash, String(notes || '').slice(0, 500));
     const insert = db.prepare('INSERT INTO purchase_items (purchase_id,product_id,quantity,unit_cost,total) VALUES (?,?,?,?,?)');
