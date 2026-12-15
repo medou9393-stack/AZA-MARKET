@@ -440,6 +440,9 @@ async function run() {
       - COALESCE((SELECT SUM(amount) FROM cash_movements WHERE direction='out' AND date(created_at)=date(?)),0) AS net
     `).get(anchor,anchor,anchor,anchor,anchor,anchor,anchor).net;
     assert.equal(report.cashFlow.net_cash_movement, Math.round(cashExpected*100)/100);
+    const overlappingSessions = db.prepare("SELECT id FROM cash_sessions WHERE datetime(opened_at)<=datetime(?) AND (closed_at IS NULL OR datetime(closed_at)>=datetime(?)) ORDER BY opened_at DESC LIMIT 50").all(report.end, report.start);
+    assert.deepEqual(report.cashSessions.map(session => session.id), overlappingSessions.map(session => session.id));
+    assert.ok(report.cashSessions.every(session => ['open','closed'].includes(session.status)));
     const collected = db.prepare("SELECT COALESCE(SUM(paid-change_amount),0) AS total FROM sales WHERE date(created_at)=date(?)").get(anchor).total;
     assert.equal(report.paymentMethods.reduce((sum,p)=>sum+p.collected,0), Math.round(collected*100)/100);
   });
