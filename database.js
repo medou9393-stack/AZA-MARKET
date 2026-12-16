@@ -52,8 +52,8 @@ CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id,purpose);
 CREATE TABLE IF NOT EXISTS store_settings (
   id INTEGER PRIMARY KEY CHECK(id=1),
   store_name TEXT NOT NULL DEFAULT 'AZA MARKET',
-  city TEXT NOT NULL DEFAULT 'مراكش',
-  address TEXT NOT NULL DEFAULT 'مراكش، المغرب',
+  city TEXT NOT NULL DEFAULT 'آيت ملول',
+  address TEXT NOT NULL DEFAULT 'آيت ملول، المغرب',
   phone TEXT NOT NULL DEFAULT '0612 34 56 78',
   email TEXT NOT NULL DEFAULT 'hello@azamarket.ma',
   opening_hours TEXT NOT NULL DEFAULT 'يومياً من 08:00 إلى 22:00',
@@ -387,8 +387,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS auth_tokens (
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id,purpose);
 CREATE TABLE IF NOT EXISTS store_settings (
   id INTEGER PRIMARY KEY CHECK(id=1),
-  store_name TEXT NOT NULL DEFAULT 'AZA MARKET', city TEXT NOT NULL DEFAULT 'مراكش',
-  address TEXT NOT NULL DEFAULT 'مراكش، المغرب', phone TEXT NOT NULL DEFAULT '0612 34 56 78',
+  store_name TEXT NOT NULL DEFAULT 'AZA MARKET', city TEXT NOT NULL DEFAULT 'آيت ملول',
+  address TEXT NOT NULL DEFAULT 'آيت ملول، المغرب', phone TEXT NOT NULL DEFAULT '0612 34 56 78',
   email TEXT NOT NULL DEFAULT 'hello@azamarket.ma',
   opening_hours TEXT NOT NULL DEFAULT 'يومياً من 08:00 إلى 22:00',
   updated_at TEXT NOT NULL DEFAULT (datetime('now')) );

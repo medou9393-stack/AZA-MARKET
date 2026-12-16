@@ -187,7 +187,7 @@ app.use((req, res, next) => {
   res.locals.query = req.query;
   res.locals.appName = 'AZA MARKET';
   res.locals.store = db.prepare('SELECT * FROM store_settings WHERE id=1').get() ||
-    { store_name:'AZA MARKET', city:'مراكش', address:'مراكش، المغرب', phone:'0612 34 56 78', email:'hello@azamarket.ma', opening_hours:'يومياً من 08:00 إلى 22:00' };
+    { store_name:'AZA MARKET', city:'آيت ملول', address:'آيت ملول، المغرب', phone:'0612 34 56 78', email:'hello@azamarket.ma', opening_hours:'يومياً من 08:00 إلى 22:00' };
   if (Math.random() < 0.01) db.prepare("DELETE FROM sessions WHERE expires_at<datetime('now')").run();
   next();
 });
