@@ -37,12 +37,12 @@ function resolveQrSecret(env = process.env) {
   return { secret: configured, developmentSecret: false };
 }
 
-function createRateLimiter({ windowMs = 15 * 60000, max = 15, maxKeys = 10000 } = {}) {
+function createRateLimiter({ windowMs = 15 * 60000, max = 15, maxKeys = 10000, keyFn = null, json = false } = {}) {
   const attempts = new Map();
   return function rateLimit(req, res, next) {
     const now = Date.now();
     const identity = String(req.body?.email || '').trim().toLowerCase().slice(0, 120);
-    const key = `${req.ip || 'unknown'}|${identity}`;
+    const key = keyFn ? String(keyFn(req)) : `${req.ip || 'unknown'}|${identity}`;
     let record = attempts.get(key);
     if (!record || record.reset <= now) {
       if (attempts.size >= maxKeys) {
@@ -55,6 +55,7 @@ function createRateLimiter({ windowMs = 15 * 60000, max = 15, maxKeys = 10000 } 
     record.count += 1;
     if (record.count > max) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((record.reset - now) / 1000))));
+      if (json) return res.status(429).json({ error: 'طلبات كثيرة. يرجى الانتظار قبل المحاولة مجدداً.' });
       return res.status(429).render('error', { title: 'محاولات كثيرة', message: 'يرجى الانتظار قبل المحاولة مجدداً.' });
     }
     return next();

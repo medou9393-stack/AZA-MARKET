@@ -34,7 +34,7 @@ if (sameEmail && process.env.ADMIN_RESET_PASSWORD === 'true') {
 } else if (existingAdmins.length && process.env.ADMIN_ALLOW_ADDITIONAL !== 'true') {
   throw new Error('An admin already exists (set ADMIN_ALLOW_ADDITIONAL=true to add another)');
 } else {
-  db.prepare("INSERT INTO users (name,email,phone,password_hash,role) VALUES (?,?,?,?,'admin')")
+  db.prepare("INSERT INTO users (name,email,phone,password_hash,role,email_verified_at) VALUES (?,?,?,?,'admin',datetime('now'))")
     .run(name, email, phone, hashPassword(password));
   console.log(`Admin created: ${email}`);
 }

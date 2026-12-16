@@ -34,8 +34,32 @@ CREATE TABLE IF NOT EXISTS users (
   address TEXT DEFAULT '',
   balance REAL NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
+  email_verified_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK(purpose IN ('password_reset','email_verify')),
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id,purpose);
+
+CREATE TABLE IF NOT EXISTS store_settings (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  store_name TEXT NOT NULL DEFAULT 'AZA MARKET',
+  city TEXT NOT NULL DEFAULT 'مراكش',
+  address TEXT NOT NULL DEFAULT 'مراكش، المغرب',
+  phone TEXT NOT NULL DEFAULT '0612 34 56 78',
+  email TEXT NOT NULL DEFAULT 'hello@azamarket.ma',
+  opening_hours TEXT NOT NULL DEFAULT 'يومياً من 08:00 إلى 22:00',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT OR IGNORE INTO store_settings (id) VALUES (1);
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -349,6 +373,26 @@ if (!salesColumns.has('idempotency_payload_hash')) db.exec('ALTER TABLE sales AD
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_idempotency_key ON sales(idempotency_key) WHERE idempotency_key IS NOT NULL');
 const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map(column => column.name));
 if (!userColumns.has('permissions')) db.exec('ALTER TABLE users ADD COLUMN permissions TEXT');
+if (!userColumns.has('email_verified_at')) {
+  db.exec('ALTER TABLE users ADD COLUMN email_verified_at TEXT');
+  // Existing and admin-created accounts predate verification: keep them working.
+  db.exec("UPDATE users SET email_verified_at=datetime('now') WHERE email_verified_at IS NULL");
+}
+db.exec(`CREATE TABLE IF NOT EXISTS auth_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK(purpose IN ('password_reset','email_verify')),
+  token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')) );
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id,purpose);
+CREATE TABLE IF NOT EXISTS store_settings (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  store_name TEXT NOT NULL DEFAULT 'AZA MARKET', city TEXT NOT NULL DEFAULT 'مراكش',
+  address TEXT NOT NULL DEFAULT 'مراكش، المغرب', phone TEXT NOT NULL DEFAULT '0612 34 56 78',
+  email TEXT NOT NULL DEFAULT 'hello@azamarket.ma',
+  opening_hours TEXT NOT NULL DEFAULT 'يومياً من 08:00 إلى 22:00',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')) );
+INSERT OR IGNORE INTO store_settings (id) VALUES (1);`);
 const expenseColumns = new Set(db.prepare('PRAGMA table_info(expenses)').all().map(column => column.name));
 if (!expenseColumns.has('payment_method')) db.exec("ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'unknown'");
 const returnColumns = new Set(db.prepare('PRAGMA table_info(sale_returns)').all().map(column => column.name));

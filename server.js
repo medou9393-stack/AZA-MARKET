@@ -25,6 +25,8 @@ const cashRegister = require('./cash-register.sqlite');
 const { PERMISSIONS, normalizePermissions, hasPermission } = require('./staff-permissions');
 const { normalizeCouponInput, publicOffers } = require('./coupons');
 const { timingSafeStringEqual, safeRedirectPath, csvCell, createRateLimiter } = require('./security');
+const { sendMail, isMailerConfigured } = require('./mailer');
+const { uploadBackupToS3, isBackupS3Configured } = require('./backup-remote');
 const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
 const app = express();
@@ -145,7 +147,7 @@ app.use((req, res, next) => {
   const cookie = req.cookies?.aza_session;
   const token = String(req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith('aza_session='))?.slice(12);
   if (token) {
-    session = db.prepare(`SELECT s.*,u.name,u.email,u.phone,u.role,u.address,u.active,u.balance,u.permissions
+    session = db.prepare(`SELECT s.*,u.name,u.email,u.phone,u.role,u.address,u.active,u.balance,u.permissions,u.email_verified_at
       FROM sessions s LEFT JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`).get(sha256(token));
     if (session) session.rawToken = token;
     if (session && session.expires_at < new Date().toISOString()) {
@@ -164,7 +166,7 @@ app.use((req, res, next) => {
   req.session = session;
   req.user = session.user_id ? {
     id: session.user_id, name: session.name, email: session.email, phone: session.phone,
-    role: session.role, address: session.address, balance: session.balance,
+    role: session.role, address: session.address, balance: session.balance, email_verified_at: session.email_verified_at,
     permissions: (() => { try { return normalizePermissions(session.permissions); } catch (_) { return []; } })()
   } : null;
   res.locals.user = req.user;
@@ -184,6 +186,8 @@ app.use((req, res, next) => {
   res.locals.currentPath = req.path;
   res.locals.query = req.query;
   res.locals.appName = 'AZA MARKET';
+  res.locals.store = db.prepare('SELECT * FROM store_settings WHERE id=1').get() ||
+    { store_name:'AZA MARKET', city:'مراكش', address:'مراكش، المغرب', phone:'0612 34 56 78', email:'hello@azamarket.ma', opening_hours:'يومياً من 08:00 إلى 22:00' };
   if (Math.random() < 0.01) db.prepare("DELETE FROM sessions WHERE expires_at<datetime('now')").run();
   next();
 });
@@ -240,6 +244,36 @@ function auditRequest(req, action, entityType, entityId, details = {}) {
 }
 
 const authRateLimit = createRateLimiter({ windowMs: 15 * 60000, max: 15 });
+const orderRateLimit = createRateLimiter({ windowMs: 60 * 60000, json: true,
+  max: Math.max(1, Number(process.env.ORDER_RATE_LIMIT_MAX || 20)),
+  keyFn: req => `order|${req.user?.id || 'anon'}|${req.ip || 'unknown'}` });
+const APP_BASE_URL = String(process.env.APP_BASE_URL || '').replace(/\/$/, '');
+function appUrl(req, pathName) { return (APP_BASE_URL || `${req.protocol}://${req.get('host')}`) + pathName; }
+function issueAuthToken(userId, purpose, ttlMinutes) {
+  const token = randomToken(32);
+  db.prepare('UPDATE auth_tokens SET used_at=datetime(\'now\') WHERE user_id=? AND purpose=? AND used_at IS NULL').run(userId, purpose);
+  db.prepare('INSERT INTO auth_tokens (user_id,purpose,token_hash,expires_at) VALUES (?,?,?,?)')
+    .run(userId, purpose, sha256(token), new Date(Date.now() + ttlMinutes * 60000).toISOString());
+  return token;
+}
+function consumeAuthToken(token, purpose) {
+  const row = db.prepare(`SELECT t.*,u.email,u.active FROM auth_tokens t JOIN users u ON u.id=t.user_id
+    WHERE t.token_hash=? AND t.purpose=? AND t.used_at IS NULL AND t.expires_at>?`)
+    .get(sha256(String(token || '')), purpose, new Date().toISOString());
+  if (!row || !row.active) return null;
+  const done = db.prepare('UPDATE auth_tokens SET used_at=datetime(\'now\') WHERE id=? AND used_at IS NULL').run(row.id);
+  return done.changes ? row : null;
+}
+async function mailAuthLink(req, user, purpose) {
+  const isReset = purpose === 'password_reset';
+  const token = issueAuthToken(user.id, purpose, isReset ? 60 : 24 * 60);
+  const link = appUrl(req, `${isReset ? '/reset-password' : '/verify-email'}?token=${encodeURIComponent(token)}`);
+  await sendMail({ to: user.email,
+    subject: isReset ? 'AZA MARKET — إعادة تعيين كلمة المرور' : 'AZA MARKET — تأكيد البريد الإلكتروني',
+    text: isReset
+      ? `مرحباً ${user.name || ''}\n\nطلبت إعادة تعيين كلمة المرور. الرابط صالح لمدة ساعة واحدة ولمرة واحدة:\n${link}\n\nإلا ما طلبتيش هادشي، تجاهل هاد الإيميل.`
+      : `مرحباً ${user.name || ''}\n\nأكّد بريدك الإلكتروني باش تكمل الطلبات في AZA MARKET. الرابط صالح 24 ساعة:\n${link}` });
+}
 
 function loginUser(req, res, user) {
   const old = sha256(req.session.rawToken || req.session.token);
@@ -318,7 +352,7 @@ app.post('/login', authRateLimit, (req, res) => {
 });
 
 app.get('/register', (req, res) => res.render('register', { title: 'إنشاء حساب', error: null }));
-app.post('/register', authRateLimit, (req, res) => {
+app.post('/register', authRateLimit, asyncRoute(async (req, res) => {
   const name = String(req.body.name || '').trim();
   const email = String(req.body.email || '').trim().toLowerCase();
   const phone = String(req.body.phone || '').replace(/[\s-]/g, '');
@@ -331,16 +365,52 @@ app.post('/register', authRateLimit, (req, res) => {
   else if (password.length < 12) error = 'كلمة المرور يجب أن تحتوي على 12 حرفاً على الأقل.';
   if (error) return res.status(400).render('register', { title: 'إنشاء حساب', error });
   try {
-    const result = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address) VALUES (?,?,?,?,'customer',?)`)
-      .run(name, email, phone, hashPassword(password), address);
+    // Verification is enforced when a mailer is configured. Without SMTP the
+    // account is auto-verified so the store never locks customers out with
+    // no way to receive the link (documented softer rule).
+    const verifiedAt = isMailerConfigured() ? null : new Date().toISOString();
+    const result = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address,email_verified_at) VALUES (?,?,?,?,'customer',?,?)`)
+      .run(name, email, phone, hashPassword(password), address, verifiedAt);
     const user = db.prepare('SELECT * FROM users WHERE id=?').get(result.lastInsertRowid);
     loginUser(req, res, user);
+    if (!verifiedAt) { try { await mailAuthLink(req, user, 'email_verify'); } catch (e) { console.error('Verify mail failed:', e.message); } }
     res.redirect('/account');
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) return res.status(409).render('register', { title: 'إنشاء حساب', error: 'هذا البريد الإلكتروني مسجل بالفعل.' });
     throw e;
   }
+}));
+
+app.get('/forgot-password', (req, res) => res.render('forgot-password', { title: 'نسيت كلمة المرور', sent: false }));
+app.post('/forgot-password', authRateLimit, asyncRoute(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const user = db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(email);
+  if (user) { try { await mailAuthLink(req, user, 'password_reset'); } catch (e) { console.error('Reset mail failed:', e.message); } }
+  // Generic response either way: no account enumeration.
+  res.render('forgot-password', { title: 'نسيت كلمة المرور', sent: true });
+}));
+app.get('/reset-password', (req, res) => res.render('reset-password', { title: 'إعادة تعيين كلمة المرور', token: String(req.query.token || ''), error: null, done: false }));
+app.post('/reset-password', authRateLimit, (req, res) => {
+  const password = String(req.body.password || '');
+  if (password.length < 12) return res.status(400).render('reset-password', { title: 'إعادة تعيين كلمة المرور', token: String(req.body.token || ''), error: 'كلمة المرور يجب أن تحتوي على 12 حرفاً على الأقل.', done: false });
+  const row = consumeAuthToken(req.body.token, 'password_reset');
+  if (!row) return res.status(400).render('reset-password', { title: 'إعادة تعيين كلمة المرور', token: '', error: 'الرابط غير صالح أو منتهي. اطلب رابطاً جديداً.', done: false });
+  transaction(() => {
+    db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password), row.user_id);
+    db.prepare('DELETE FROM sessions WHERE user_id=?').run(row.user_id);
+  });
+  res.render('reset-password', { title: 'إعادة تعيين كلمة المرور', token: '', error: null, done: true });
 });
+app.get('/verify-email', (req, res) => {
+  const row = consumeAuthToken(req.query.token, 'email_verify');
+  if (!row) return res.status(400).render('error', { title: 'رابط غير صالح', message: 'رابط التأكيد غير صالح أو منتهي. سجل الدخول واطلب رابطاً جديداً من حسابك.' });
+  db.prepare("UPDATE users SET email_verified_at=datetime('now') WHERE id=?").run(row.user_id);
+  res.redirect('/account?verified=1');
+});
+app.post('/account/resend-verification', requireAuth, authRateLimit, asyncRoute(async (req, res) => {
+  if (!req.user.email_verified_at) { try { await mailAuthLink(req, req.user, 'email_verify'); } catch (e) { console.error('Verify mail failed:', e.message); } }
+  res.redirect('/account?verification_sent=1');
+}));
 
 app.post('/logout', (req, res) => {
   db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha256(req.session.rawToken || req.session.token));
@@ -421,7 +491,10 @@ app.post('/api/coupons/validate', requireAuth, (req, res) => {
   res.json({ code: coupon.code, subtotal, discount, delivery_fee: fee, total: commerce.round(subtotal - discount + fee) });
 });
 
-app.post('/api/orders', requireAuth, (req, res) => {
+app.post('/api/orders', requireAuth, orderRateLimit, (req, res) => {
+  if (req.user.role === 'customer' && !req.user.email_verified_at) {
+    return res.status(403).json({ error: 'خاصك تأكد بريدك الإلكتروني قبل الطلب. شوف حسابك لإعادة إرسال رابط التأكيد.' });
+  }
   const result = commerce.createOrder({
     user: req.user, customerName: req.body.customer_name, phone: req.body.phone,
     address: req.body.address, fulfillment: req.body.fulfillment, notes: req.body.notes, items: req.body.items,
@@ -768,7 +841,7 @@ app.post('/admin/purchases', requirePermission(PERMISSIONS.PURCHASES_MANAGE), (r
 
 // ---------- Customers, expenses, reports ----------
 app.get('/admin/customers', requirePermission(PERMISSIONS.CUSTOMERS_MANAGE), (req, res) => {
-  const customers = db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.role,u.address,u.active,u.balance,u.permissions,u.created_at,COUNT(o.id) AS orders_count,COALESCE(SUM(CASE WHEN o.status='DELIVERED' THEN o.total ELSE 0 END),0) AS spent
+  const customers = db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.role,u.address,u.active,u.balance,u.permissions,u.email_verified_at,u.created_at,COUNT(o.id) AS orders_count,COALESCE(SUM(CASE WHEN o.status='DELIVERED' THEN o.total ELSE 0 END),0) AS spent
     FROM users u LEFT JOIN orders o ON o.user_id=u.id WHERE u.role='customer' GROUP BY u.id ORDER BY u.id DESC`).all();
   const payments = db.prepare('SELECT cp.*,u.name customer_name FROM customer_payments cp JOIN users u ON u.id=cp.customer_id ORDER BY cp.id DESC LIMIT 50').all();
   res.render('customers', { title:'العملاء', customers, payments });
@@ -924,7 +997,7 @@ app.post('/admin/staff', requireAdmin, (req, res) => {
     if (phone.length < 8 || phone.length > 32) throw new Error('رقم الهاتف غير صحيح.');
     if (password.length < 12 || password.length > 256) throw new Error('كلمة المرور يجب أن تكون بين 12 و256 حرفاً.');
     transaction(() => {
-      const result = db.prepare("INSERT INTO users (name,email,phone,password_hash,role,permissions) VALUES (?,?,?,?,'staff',?)")
+      const result = db.prepare("INSERT INTO users (name,email,phone,password_hash,role,permissions,email_verified_at) VALUES (?,?,?,?,'staff',?,datetime('now'))")
         .run(name,email,phone,hashPassword(password),JSON.stringify(permissions));
       auditRequest(req, 'staff.created', 'user', result.lastInsertRowid, { permissions });
     });
@@ -978,16 +1051,48 @@ app.post('/admin/staff/:id/deactivate', requireAdmin, (req, res) => {
   res.redirect('/admin/staff?deactivated=1');
 });
 
+// ---------- Store settings ----------
+app.get('/admin/settings', requireAdmin, (req, res) => {
+  res.render('admin-settings', { title: 'إعدادات المتجر', store: res.locals.store, saved: req.query.saved === '1', error: null });
+});
+app.post('/admin/settings', requireAdmin, (req, res) => {
+  const fields = {
+    store_name: String(req.body.store_name || '').trim().slice(0, 120),
+    city: String(req.body.city || '').trim().slice(0, 80),
+    address: String(req.body.address || '').trim().slice(0, 300),
+    phone: String(req.body.phone || '').trim().slice(0, 40),
+    email: String(req.body.email || '').trim().toLowerCase().slice(0, 160),
+    opening_hours: String(req.body.opening_hours || '').trim().slice(0, 120)
+  };
+  if (!fields.store_name || !fields.city || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) {
+    return res.status(400).render('admin-settings', { title: 'إعدادات المتجر', store: { ...res.locals.store, ...fields }, saved: false, error: 'الاسم والمدينة وبريد إلكتروني صحيح مطلوبة.' });
+  }
+  transaction(() => {
+    db.prepare(`UPDATE store_settings SET store_name=?,city=?,address=?,phone=?,email=?,opening_hours=?,updated_at=datetime('now') WHERE id=1`)
+      .run(fields.store_name, fields.city, fields.address, fields.phone, fields.email, fields.opening_hours);
+    auditRequest(req, 'store.settings_updated', 'store_settings', 1, { city: fields.city });
+  });
+  res.redirect('/admin/settings?saved=1');
+});
+
 // ---------- Backups ----------
 app.get('/admin/backups', requireAdmin, (req,res) => {
   const files = fs.readdirSync(BACKUP_DIR).filter(f=>f.endsWith('.db')).sort().reverse()
     .map(name => ({ name, size: fs.statSync(path.join(BACKUP_DIR,name)).size }));
-  res.render('backups', { title:'النسخ الاحتياطية', files, dbPath:process.env.DB_PATH || 'SQLite WAL' });
+  res.render('backups', { title:'النسخ الاحتياطية', files, dbPath:process.env.DB_PATH || 'SQLite WAL', remoteConfigured: isBackupS3Configured(), uploaded: req.query.uploaded, uploadError: req.query.upload_error });
 });
 app.post('/admin/backups', requireAdmin, asyncRoute(async (req,res) => {
   const target = await backup();
   auditRequest(req, 'backup.created', 'backup', path.basename(target));
   res.redirect('/admin/backups?created=1');
+}));
+app.post('/admin/backups/upload', requireAdmin, asyncRoute(async (req,res) => {
+  try {
+    const target = await backup();
+    const result = await uploadBackupToS3(target);
+    auditRequest(req, 'backup.uploaded', 'backup', result.key);
+    res.redirect('/admin/backups?uploaded=1');
+  } catch (e) { res.redirect('/admin/backups?upload_error=' + encodeURIComponent(e.message)); }
 }));
 app.get('/admin/backups/:file', requireAdmin, (req,res) => {
   const file = path.basename(req.params.file);
@@ -1015,7 +1120,10 @@ app.use((err,req,res,_next) => {
 
 function startServer() {
   // Keep the startup backup alive until shutdown has safely completed it.
-  const startupBackup = Promise.resolve(dailyBackupIfNeeded()).catch(error => {
+  const startupBackup = Promise.resolve(dailyBackupIfNeeded()).then(async file => {
+    if (file && isBackupS3Configured()) await uploadBackupToS3(file);
+    return file;
+  }).catch(error => {
     console.error('Backup failed:', error.message);
     return null;
   });

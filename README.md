@@ -244,3 +244,21 @@ backup.js                 نسخ احتياطي يدوي
 Dockerfile                نشر Docker
 docker-compose.yml        تشغيل الإنتاج الأساسي
 ```
+
+## Account recovery, verification, store settings, off-box backups
+
+- Password reset: `/forgot-password` emails a single-use, hashed, 1-hour token;
+  resetting revokes all sessions. Email verification: new customers must verify
+  before ordering when a mailer is configured (`SMTP_HOST` etc. in `.env.example`);
+  without SMTP, accounts are auto-verified so nobody is locked out with no way to
+  receive the link. Existing/admin-created accounts are migrated as verified.
+- Orders are rate-limited per account+IP (`ORDER_RATE_LIMIT_MAX`, default 20/hour,
+  HTTP 429 with `Retry-After`).
+- Store contact details (city, address, phone, email, hours) are editable by the
+  admin at `/admin/settings` and shown in the header, homepage and footer.
+- Off-box backups: set `BACKUP_S3_BUCKET` (or reuse `S3_BUCKET`) plus the `S3_*`
+  connection vars. Daily startup backups upload automatically; manual upload is in
+  Admin → Backups or `node backup.js --upload`. Remote retention:
+  `BACKUP_REMOTE_RETENTION_DAYS` (default 30). Restore (app stopped):
+  `node restore-backup.js --key backups/<file>.db --target <path.db> [--force]`;
+  integrity is checked before replacing anything.
