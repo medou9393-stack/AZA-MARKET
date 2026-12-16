@@ -15,7 +15,7 @@ const helmet = require('helmet');
 const compression = require('compression');
 const multer = require('multer');
 const { createMultipartCsrfOriginGuard } = require('./multipart-csrf');
-const { db, transaction, recordAudit, listAudit, backup, dailyBackupIfNeeded, UPLOAD_DIR, BACKUP_DIR } = require('./database');
+const { db, transaction, recordAudit, listAudit, backup, dailyBackupIfNeeded, DATA_DIR, UPLOAD_DIR, BACKUP_DIR } = require('./database');
 const { saveImage, getImage, isS3Configured, publicBaseUrl } = require('./storage');
 const { hashPassword, verifyPassword, randomToken, sha256 } = require('./auth');
 const commerce = require('./commerce');
@@ -99,7 +99,7 @@ app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', dotfiles: 'deny',
 app.get('/health', (_req, res) => {
   try {
     db.prepare('SELECT 1 AS ok').get();
-    res.json({ status: 'ok', service: 'aza-market', storage: isS3Configured ? 's3' : 'local', time: new Date().toISOString() });
+    res.json({ status: 'ok', service: 'aza-market', storage: isS3Configured ? 's3' : 'local', persistent_data: !String(DATA_DIR).startsWith('/tmp'), time: new Date().toISOString() });
   } catch (_) {
     res.status(503).json({ status: 'error', service: 'aza-market' });
   }

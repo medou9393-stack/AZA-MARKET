@@ -1,13 +1,15 @@
 #!/bin/sh
-# Render Free demo startup.
-# Data lives under DATA_DIR on an ephemeral filesystem and may disappear on
-# restart, redeploy, or spin-down. This script therefore recreates the empty
-# schema/categories and, when configured, the first admin on each fresh boot.
+# Startup for Railway/Render.
+# Persistent storage: when a Railway Volume is attached, Railway injects
+# RAILWAY_VOLUME_MOUNT_PATH; DATA_DIR then lives on that volume and survives
+# restart/redeploy/spin-down. Without a volume (or explicit DATA_DIR), data
+# falls back to ephemeral /tmp and may disappear, so schema/categories and
+# the first admin are recreated idempotently on each fresh boot.
 set -eu
 
 cd "$(dirname "$0")"
 
-DATA_DIR="${DATA_DIR:-/tmp/aza-data}"
+DATA_DIR="${DATA_DIR:-${RAILWAY_VOLUME_MOUNT_PATH:-/tmp/aza-data}}"
 export DATA_DIR
 mkdir -p "$DATA_DIR" "$DATA_DIR/uploads" "$DATA_DIR/backups"
 
@@ -26,15 +28,15 @@ if [ -n "${ADMIN_NAME:-}" ] && [ -n "${ADMIN_EMAIL:-}" ] && \
     db.close();
     process.exit(row ? 0 : 1);
   '; then
-    echo "Render demo admin already exists; continuing."
+    echo "Admin already exists; continuing."
   elif node create-admin.js; then
-    echo "Render demo admin is ready."
+    echo "Admin is ready."
   else
-    echo "Admin creation failed. Check ADMIN_NAME, ADMIN_EMAIL, ADMIN_PHONE, and ADMIN_PASSWORD in Render." >&2
+    echo "Admin creation failed. Check ADMIN_NAME, ADMIN_EMAIL, ADMIN_PHONE, and ADMIN_PASSWORD in the hosting variables." >&2
     exit 1
   fi
 elif [ -n "${ADMIN_NAME:-}${ADMIN_EMAIL:-}${ADMIN_PHONE:-}${ADMIN_PASSWORD:-}" ]; then
-  echo "Admin not created: set all of ADMIN_NAME, ADMIN_EMAIL, ADMIN_PHONE, and ADMIN_PASSWORD in Render." >&2
+  echo "Admin not created: set all of ADMIN_NAME, ADMIN_EMAIL, ADMIN_PHONE, and ADMIN_PASSWORD in the hosting variables." >&2
 else
   echo "Admin not created: ADMIN_* environment variables are not set." >&2
 fi
