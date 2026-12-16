@@ -89,8 +89,9 @@ const rootBrowserAssets = {
   '/images/category-drinks.jpg': 'category-drinks.jpg'
 };
 for (const [url, filename] of Object.entries(rootBrowserAssets)) {
+  const revalidate = url.endsWith('.css') || url.endsWith('.js');
   app.get(url, (_req, res) => res.sendFile(path.join(__dirname, filename), {
-    maxAge: isProduction ? '7d' : 0
+    maxAge: isProduction && !revalidate ? '7d' : 0
   }));
 }
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', dotfiles: 'deny', setHeaders: res => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"); } }));

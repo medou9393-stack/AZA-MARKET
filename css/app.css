@@ -376,7 +376,7 @@ td a:hover{color:var(--emerald-dark)}
   .admin-shell{grid-template-columns:1fr}
   .admin-sidebar{position:fixed;z-index:120;inset-block:0;inset-inline-start:0;width:min(300px,86vw);transform:translateX(105%);transition:transform .25s ease;box-shadow:var(--shadow-lg)}
   html[dir="rtl"] .admin-sidebar{transform:translateX(105%)}
-  .admin-sidebar.open{transform:none}
+  html[dir="rtl"] .admin-sidebar.open,.admin-sidebar.open{transform:none}
   .mobile-menu{display:grid;place-items:center}
   .admin-topbar{padding:.85rem 1rem}.admin-content{padding:1.25rem 1rem 2.5rem}
   .top-date{display:none}
