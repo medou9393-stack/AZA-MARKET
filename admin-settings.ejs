@@ -1,0 +1,13 @@
+<%- include('admin-header') %>
+<div class="admin-toolbar"><div><h2 style="margin:0;font-size:18px">إعدادات المتجر</h2><p class="small muted" style="margin:4px 0 0">هاد المعلومات كتبان في الفوتر والهيدر والصفحة الرئيسية.</p></div></div>
+<% if(saved){ %><div class="alert alert-success">تحفظات الإعدادات.</div><% } %>
+<% if(error){ %><div class="alert alert-danger"><%= error %></div><% } %>
+<form class="admin-panel" method="post" action="/admin/settings"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+<div class="form-row"><div class="form-group"><label>اسم المتجر</label><input name="store_name" value="<%= store.store_name %>" required maxlength="120"></div>
+<div class="form-group"><label>المدينة</label><input name="city" value="<%= store.city %>" required maxlength="80"></div></div>
+<div class="form-group"><label>العنوان</label><input name="address" value="<%= store.address %>" maxlength="300"></div>
+<div class="form-row"><div class="form-group"><label>رقم الهاتف</label><input name="phone" value="<%= store.phone %>" maxlength="40" dir="ltr"></div>
+<div class="form-group"><label>البريد الإلكتروني</label><input name="email" type="email" value="<%= store.email %>" required maxlength="160" dir="ltr"></div></div>
+<div class="form-group"><label>أوقات العمل</label><input name="opening_hours" value="<%= store.opening_hours %>" maxlength="120"></div>
+<button class="btn btn-primary" type="submit">حفظ الإعدادات</button></form>
+<%- include('admin-footer') %>

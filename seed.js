@@ -93,12 +93,12 @@ function seed() {
   }
 
   transaction(() => {
-    const user = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address)
-      VALUES (?,?,?,?,?,?)`).run('مدير AZA MARKET', 'admin@azamarket.ma', '0612345678', hashPassword(adminPassword), 'admin', 'الدار البيضاء، المغرب');
-    db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address)
-      VALUES (?,?,?,?,?,?)`).run('عميل تجريبي', 'customer@example.com', '0623456789', hashPassword(customerPassword), 'customer', 'مراكش، حي النخيل');
-    db.prepare(`INSERT INTO users (name,email,phone,password_hash,role)
-      VALUES (?,?,?,?,?)`).run('موظف التحضير', 'staff@azamarket.ma', '0634567890', hashPassword(staffPassword), 'staff');
+    const user = db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address,email_verified_at)
+      VALUES (?,?,?,?,?,?,datetime('now'))`).run('مدير AZA MARKET', 'admin@azamarket.ma', '0612345678', hashPassword(adminPassword), 'admin', 'الدار البيضاء، المغرب');
+    db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,address,email_verified_at)
+      VALUES (?,?,?,?,?,?,datetime('now'))`).run('عميل تجريبي', 'customer@example.com', '0623456789', hashPassword(customerPassword), 'customer', 'مراكش، حي النخيل');
+    db.prepare(`INSERT INTO users (name,email,phone,password_hash,role,email_verified_at)
+      VALUES (?,?,?,?,?,datetime('now'))`).run('موظف التحضير', 'staff@azamarket.ma', '0634567890', hashPassword(staffPassword), 'staff');
 
     const catIds = {};
     const insertCat = db.prepare(`INSERT INTO categories (name_ar,name_fr,slug,icon,sort_order,image)
