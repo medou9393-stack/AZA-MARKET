@@ -26,6 +26,7 @@ const { PERMISSIONS, normalizePermissions, hasPermission } = require('./staff-pe
 const { normalizeCouponInput, publicOffers } = require('./coupons');
 const { timingSafeStringEqual, safeRedirectPath, csvCell, createRateLimiter } = require('./security');
 const { sendMail, isMailerConfigured } = require('./mailer');
+const { CASH_AT_HANDOVER_ONLY, isCashAtHandoverOrder } = require('./storefront-payment');
 const { uploadBackupToS3, isBackupS3Configured } = require('./backup-remote');
 const { mad, num, date, datetime, unitLabels, statusLabels, categoryLabels, orderRef, receiptRef } = require('./format');
 
@@ -495,6 +496,7 @@ app.post('/api/orders', requireAuth, orderRateLimit, (req, res) => {
   if (req.user.role === 'customer' && !req.user.email_verified_at) {
     return res.status(403).json({ error: 'خاصك تأكد بريدك الإلكتروني قبل الطلب. شوف حسابك لإعادة إرسال رابط التأكيد.' });
   }
+  if (!isCashAtHandoverOrder(req.body)) return res.status(400).json({ error: CASH_AT_HANDOVER_ONLY });
   const result = commerce.createOrder({
     user: req.user, customerName: req.body.customer_name, phone: req.body.phone,
     address: req.body.address, fulfillment: req.body.fulfillment, notes: req.body.notes, items: req.body.items,

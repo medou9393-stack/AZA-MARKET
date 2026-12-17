@@ -84,9 +84,9 @@ function createOrder({ user, customerName, phone, address, fulfillment, notes, i
     const total = round(subtotal - discount + fee);
     const orderNumber = uniqueRef('AZA');
     const result = db.prepare(`INSERT INTO orders
-      (order_number,user_id,customer_name,phone,address,fulfillment,products_subtotal,delivery_fee,total,quoted_total,notes,
+      (order_number,user_id,customer_name,phone,address,fulfillment,payment_method,payment_status,products_subtotal,delivery_fee,total,quoted_total,notes,
        coupon_id,coupon_code,coupon_discount_type,coupon_discount_value,coupon_min_subtotal,coupon_max_discount,discount_amount)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      VALUES (?,?,?,?,?,?,'cash','unpaid',?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       orderNumber, user?.id || null, customerName || user?.name || '', phone || user?.phone || '',
       address || user?.address || '', fulfillment, subtotal, fee, total, total, String(notes || '').slice(0, 1000),
       coupon?.id || null, coupon?.code || '', coupon?.discount_type || null, coupon?.discount_value ?? null,

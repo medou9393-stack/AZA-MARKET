@@ -166,10 +166,10 @@ function createOrdersRepository(database) {
       const total = round(subtotal - discount + deliveryFee);
       const order = await tx.one(
         `INSERT INTO aza_app.orders
-         (order_number,user_id,customer_name,phone,address,fulfillment,status,
+         (order_number,user_id,customer_name,phone,address,fulfillment,status,payment_method,payment_status,
           products_subtotal,delivery_fee,total,quoted_total,notes,
           coupon_id,coupon_code,coupon_discount_type,coupon_discount_value,coupon_min_subtotal,coupon_max_discount,discount_amount)
-         VALUES ($1,$2,$3,$4,$5,$6,'NEW',$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+         VALUES ($1,$2,$3,$4,$5,$6,'NEW','cash','unpaid',$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17)
          RETURNING id, order_number, status, products_subtotal, delivery_fee, discount_amount, coupon_code, total, quoted_total`,
         [orderNumber, userId, customerName, phone, address,
           fulfillment, subtotal, deliveryFee, total, String(input.notes || '').slice(0, 1000),

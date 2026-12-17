@@ -46,7 +46,7 @@ async function run() {
   await waitForServer();
   db = new Database(DB_PATH);
 
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
   const errors = [];
   const customerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const customer = await customerContext.newPage();
@@ -99,6 +99,14 @@ async function run() {
   await ensureCustomerSession();
   await customer.goto(BASE + '/cart');
   await customer.locator('#checkout-btn').waitFor();
+  assert.match(await customer.locator('#checkout-payment').innerText(), /نقداً عند الاستلام أو التوصيل فقط/);
+  assert.equal(await customer.locator('#checkout-form [name=payment_method], #checkout-form [autocomplete=cc-number]').count(), 0);
+  if (process.env.AZA_CHECKOUT_SCREENSHOT) {
+    await customer.setViewportSize({ width: 390, height: 844 });
+    await customer.locator('.store-header').evaluate(el => { el.style.position = 'static'; });
+    await customer.locator('#checkout-form').screenshot({ path: process.env.AZA_CHECKOUT_SCREENSHOT });
+    await customer.setViewportSize({ width: 1280, height: 900 });
+  }
   db.prepare("INSERT OR IGNORE INTO coupons (code,description,discount_type,discount_value,active) VALUES ('UI5','خصم اختبار','fixed',5,1)").run();
   await customer.fill('#coupon-code', 'UI5');
   await customer.locator('#coupon-apply').click();
@@ -116,7 +124,8 @@ async function run() {
   const orderId = Number(customer.url().match(/\/orders\/(\d+)/)[1]);
   assert.equal(db.prepare('SELECT coupon_code,discount_amount FROM orders WHERE id=?').get(orderId).coupon_code, 'UI5');
   assert.equal(db.prepare('SELECT discount_amount FROM orders WHERE id=?').get(orderId).discount_amount, 5);
-  console.log('PASS cart and pickup checkout');
+  assert.match(await customer.locator('.order-detail-grid aside').innerText(), /نقداً عند الاستلام/);
+  console.log('PASS cash-only cart and pickup checkout');
 
   const adminContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const admin = await adminContext.newPage();

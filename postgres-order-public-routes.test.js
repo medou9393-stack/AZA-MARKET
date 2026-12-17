@@ -74,6 +74,13 @@ async function main() {
   assert.equal(calls.find(call => call[0] === 'create')[1].phone, '0612345678', 'phone comes from the authenticated account, not the browser');
   assert.equal(calls.find(call => call[0] === 'create')[1].items[0].product_id, 2);
 
+  const unsupported = await invoke(router, 'POST /api/orders', {
+    user: { id: 7, name: 'Customer', phone: '0612345678' },
+    body: { fulfillment: 'pickup', paymentMethod: 'card', items: [{ product_id: 2, quantity: 1 }] }
+  });
+  assert.equal(unsupported.statusCode, 400);
+  assert.match(unsupported.jsonBody.error, /الدفع نقداً فقط/);
+
   const unauthenticated = await invoke(router, 'POST /api/orders', {
     body: { fulfillment: 'pickup', items: [{ id: 2, quantity: 1 }] }
   });

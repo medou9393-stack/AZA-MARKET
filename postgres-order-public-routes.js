@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomBytes } = require('node:crypto');
+const { CASH_AT_HANDOVER_ONLY, isCashAtHandoverOrder } = require('./storefront-payment');
 
 function createPostgresOrderPublicRouter({
   express,
@@ -45,6 +46,7 @@ function createPostgresOrderPublicRouter({
   router.post('/api/orders', requireAuth, asyncRoute(async (req, res) => {
     const user = req.user;
     if (!user || !user.id) return res.status(401).json({ error: 'يجب تسجيل الدخول لإتمام الطلب.' });
+    if (!isCashAtHandoverOrder(req.body)) return res.status(400).json({ error: CASH_AT_HANDOVER_ONLY });
     const order = await orders.createOrder({
       orderNumber: createOrderNumber(),
       userId: user.id,

@@ -151,11 +151,19 @@ async function run() {
   });
 
   const p1 = db.prepare('SELECT * FROM products WHERE id=1').get();
+  const ordersBeforePaymentCheck = db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
+  const unsupported = await customer.json('/api/orders', { fulfillment: 'pickup', payment_method: 'card', items: [{ product_id: 1, quantity: 5 }] });
+  test('storefront declines non-cash payment choices without creating an order', () => {
+    assert.equal(unsupported.status, 400, unsupported.text);
+    assert.match(unsupported.json.error, /الدفع نقداً فقط/);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, ordersBeforePaymentCheck);
+  });
   const created = await customer.json('/api/orders', { fulfillment: 'pickup', items: [{ product_id: 1, quantity: 5 }] });
   test('customer creates pickup order with zero delivery fee', () => {
     assert.equal(created.status, 201, created.text);
     assert.equal(created.json.delivery_fee, 0);
     assert.equal(created.json.total, p1.selling_price * 5);
+    assert.deepEqual(db.prepare('SELECT payment_method,payment_status FROM orders WHERE id=?').get(created.json.id), { payment_method: 'cash', payment_status: 'unpaid' });
   });
   const orderId = created.json.id;
   test('new order does not reserve stock before confirmation', () => {
@@ -232,6 +240,7 @@ async function run() {
   const delivery = await customer.json('/api/orders', { fulfillment: 'delivery', address: 'مراكش، حي النخيل', items: [{ product_id: 1, quantity: 10 }] });
   test('delivery fee is charged only when delivery is selected', () => {
     assert.equal(delivery.status, 201); assert.equal(delivery.json.subtotal, 120); assert.equal(delivery.json.delivery_fee, 10); assert.equal(delivery.json.total, 130);
+    assert.deepEqual(db.prepare('SELECT payment_method,payment_status FROM orders WHERE id=?').get(delivery.json.id), { payment_method: 'cash', payment_status: 'unpaid' });
   });
   await admin.post(`/admin/orders/${delivery.json.id}/action`, { action: 'confirm' });
   const beforeCancel = db.prepare('SELECT reserved FROM products WHERE id=1').get().reserved;
